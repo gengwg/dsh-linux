@@ -12,6 +12,7 @@ import { watchInstall } from './install-watch.js'
 import { createRestartCoordinator, runningSessionsScript, withTimeout } from './idle-restart.js'
 import { aboutPanelOptions } from './about.js'
 import { installPageKeysScript } from './page-keys.js'
+import { opensInBrowser } from './external-link.js'
 import { ensureSessionScript, onceWithin, pageReadyScript, selectRowScript, shiftTitle, wantsOncall } from './oncall-launch.js'
 
 const here = import.meta.dirname
@@ -133,16 +134,16 @@ function sameOrigin(url, origin) {
   try { return !!origin && new URL(url).origin === origin } catch { return false }
 }
 
-// Navigation stays on the app origin; https links open in the system browser;
+// Navigation stays on the app origin; http(s) links open in the system browser;
 // everything else is refused. Attached once per webContents.
 function hardenWebContents(contents, originOf) {
   const guard = (event, url) => {
     if (sameOrigin(url, originOf())) return
     event.preventDefault()
-    if (/^https:\/\//.test(url)) shell.openExternal(url)
+    if (opensInBrowser(url)) shell.openExternal(url)
   }
   contents.setWindowOpenHandler(({ url }) => {
-    if (!sameOrigin(url, originOf()) && /^https:\/\//.test(url)) shell.openExternal(url)
+    if (!sameOrigin(url, originOf()) && opensInBrowser(url)) shell.openExternal(url)
     return { action: 'deny' }
   })
   contents.on('will-navigate', guard)

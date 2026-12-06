@@ -104,5 +104,5 @@ Built in: dsh's official bundles plus this repo's bundle and plugins. Offered (s
 Not shipped, offered or tested by this repo. To install one, clone it and add the directory from the app's **Plugins** page (**Add plugin**); the deb has no `dsh` command for the CLI steps in a plugin's README.
 
 - [dsh-agent-router](https://github.com/gengwg/dsh-agent-router): picks a subagent's model when it is started, from keyword rules you write, so routine delegated work can run on a cheaper model while your session keeps its own. It routes nothing until you add rules, and never changes the model of your own prompts.
-- [dsh-message-links](https://github.com/gengwg/dsh-message-links): turns web addresses in the messages you send into links. Masked secrets stay masked. This app opens only `https://` links.
+- [dsh-message-links](https://github.com/gengwg/dsh-message-links): turns web addresses in the messages you send into links. Masked secrets stay masked.
 - [dsh-session-nav](https://github.com/gengwg/dsh-session-nav): Alt+Up/Down moves to the previous or next session and Alt+Shift+Up/Down to the previous or next workspace, in sidebar order. The keys are not listed under Settings, because dsh's shortcut service refuses arrow keys on Linux.
