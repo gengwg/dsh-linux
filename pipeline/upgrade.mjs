@@ -10,6 +10,7 @@
 // candidate passed (or nothing to do); 1: a check failed (report says which).
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { execFileSync, spawnSync } from 'node:child_process'
+import { dropFollowed } from './lock.mjs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
@@ -135,18 +136,16 @@ runtimePkg.dependencies['@deepseek-ai/dsh'] = candidate
 writeFileSync(join(work, 'runtime/package.json'), `${JSON.stringify(runtimePkg, null, 2)}\n`)
 
 // Keep the lockfile so third-party packages stay at the versions the last
-// passing build shipped, but let every upstream (@deepseek-ai) package move
-// with dsh: a stale one left at the top level would shadow dsh's own copy.
+// passing build shipped, except the ones lock.mjs lets follow upstream.
 const lockPath = join(work, 'runtime/package-lock.json')
-if (existsSync(lockPath)) {
-  const lock = readJson(lockPath)
-  for (const key of Object.keys(lock.packages ?? {})) if (/(^|\/)node_modules\/@deepseek-ai\//.test(key)) delete lock.packages[key]
-  writeFileSync(lockPath, `${JSON.stringify(lock, null, 2)}\n`)
-}
+if (existsSync(lockPath)) writeFileSync(lockPath, `${JSON.stringify(dropFollowed(readJson(lockPath)), null, 2)}\n`)
 
 check('install candidate', () => {
   const r = sh('npm', ['install', '--install-links', '--ignore-scripts', '--no-audit', '--no-fund', '--loglevel=error', '--save-exact', `@deepseek-ai/dsh@${candidate}`], { cwd: join(work, 'runtime') })
-  return { ok: r.status === 0 && existsSync(join(work, 'runtime/node_modules/@deepseek-ai/dsh/lib/bin.js')), detail: r.status === 0 ? undefined : r.stderr.slice(-400) }
+  if (r.status !== 0 || !existsSync(join(work, 'runtime/node_modules/@deepseek-ai/dsh/lib/bin.js'))) return { ok: false, detail: r.stderr.slice(-400) }
+  // The built-in providers' model lists come from this version.
+  report.piAi = readJson(join(work, 'runtime/node_modules/@earendil-works/pi-ai/package.json')).version
+  return { ok: true, detail: `model catalog: pi-ai ${report.piAi}` }
 })
 
 check('npm registry signatures', () => {
