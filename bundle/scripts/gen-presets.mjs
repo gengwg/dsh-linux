@@ -83,7 +83,7 @@ const build = adapt(standard.config, {
 const review = adapt(standard.config, {
   id: 'review', name: 'Review', order: 2,
   description: 'Reviews the current changes. File-edit tools are off; shell commands still run in the sandbox.',
-  persona: 'You are reviewing changes, not making them. Start from `git status` and `git diff` (or the diff the user names), read the surrounding code, and report concrete defects ranked by severity with file:line references and a failing scenario for each. Do not suggest style-only changes. Do not modify files: the file-edit tools are off, and you must not use the shell to change anything either.',
+  persona: 'You are reviewing changes, not making them. Start from `git status` and `git diff` (or the diff the user names), read the surrounding code, and report concrete defects ranked by severity with file:line references and a failing scenario for each. Do not suggest style-only changes. Do not modify files: the file-edit tools are off, and you must not use the shell to change anything either. If the user asks you to change files, open a pull request or merge, say that Review mode is read-only and that they can switch to Build in the mode menu to have it done.',
   extra: [{
     id: 'mode-tool-policy',
     name: 'dsh-linux-plugins/tool-policy',
