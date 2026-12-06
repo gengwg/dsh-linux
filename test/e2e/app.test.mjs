@@ -372,6 +372,57 @@ test('app: Ctrl+N starts a new session, also from the message box', { skip: !can
   }
 })
 
+test('app: desktop keys work on Linux: Ctrl+B, Ctrl+K, Ctrl+O and Ctrl+,', { skip: !canRun }, async () => {
+  const h = makeHome({ bundles: BUNDLES, files: { 'proj/README.md': 'hello\n' } })
+  mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
+  writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
+  const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+  // Count workspace pickers: openWorkspace uses one, Ctrl+O must open another.
+  const calls = join(h.home, 'zenity-calls')
+  writeFileSync(join(h.home, 'bin/zenity'), `#!/bin/sh\necho x >> "${calls}"\necho "${h.home}/proj"\n`)
+  delete env.DISPLAY
+  const app = await launchApp({ env, command: appCommand })
+  const composer = `document.querySelector('[contenteditable=true]')`
+  const toggleLabel = `document.querySelector('[data-sidebar-toggle]')?.getAttribute('aria-label')`
+  try {
+    const page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
+    await openWorkspace(page)
+    await page.typeInto('[contenteditable=true]', 'draft text')
+    await page.evaluate(`${composer}.focus(); document.execCommand('selectAll')`)
+    await page.press('b', { code: 'KeyB', keyCode: 66, modifiers: 2 })
+    await page.waitFor(`${toggleLabel} === 'Open sidebar'`, { what: 'Ctrl+B to collapse the sidebar' })
+    // The key belongs to the sidebar, not to bold text in the message box.
+    assert.equal(await page.evaluate(`!!${composer}.querySelector('b,strong') || ${composer}.innerText.trim()`), 'draft text')
+    await page.press('b', { code: 'KeyB', keyCode: 66, modifiers: 2 })
+    await page.waitFor(`${toggleLabel} === 'Collapse sidebar'`, { what: 'Ctrl+B to open the sidebar again' })
+
+    await page.evaluate(`${composer}.focus()`)
+    await page.press('k', { code: 'KeyK', keyCode: 75, modifiers: 2 })
+    await page.waitFor(`document.activeElement?.getAttribute('placeholder') === 'Search session names'`, { what: 'Ctrl+K to focus session search' })
+    await page.press('Escape', { code: 'Escape', keyCode: 27 })
+
+    const pickers = () => readFileSync(calls, 'utf8').trim().split('\n').length
+    assert.equal(pickers(), 1)
+    await page.evaluate(`${composer}.focus()`)
+    await page.press('o', { code: 'KeyO', keyCode: 79, modifiers: 2 })
+    const deadline = Date.now() + 10_000
+    while (pickers() < 2 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 200))
+    assert.equal(pickers(), 2, 'Ctrl+O should open the workspace picker')
+
+    await page.evaluate(`${composer}.focus()`)
+    await page.press(',', { code: 'Comma', keyCode: 188, modifiers: 2 })
+    await page.waitFor(`[...document.querySelectorAll('[role=dialog]')].some((d) => d.getClientRects().length && d.innerText.startsWith('Settings'))`, { what: 'Ctrl+, to open Settings' })
+    // Inside a dialog the keys are left alone, so Ctrl+B does not fold the sidebar behind it.
+    await page.waitFor(`document.activeElement?.closest('[role=dialog]') !== null`, { what: 'focus inside Settings' })
+    await page.press('b', { code: 'KeyB', keyCode: 66, modifiers: 2 })
+    await new Promise((r) => setTimeout(r, 800))
+    assert.equal(await page.evaluate(toggleLabel), 'Collapse sidebar')
+  } finally {
+    await app.kill()
+    h.cleanup()
+  }
+})
+
 test('app: first run, one pasted OpenRouter key, keyring, ready to chat', { skip: !canRun || !['secret-tool', 'dbus-run-session', 'gnome-keyring-daemon'].every(have) }, async () => {
   const h = makeHome({ bundles: BUNDLES, files: {
     'proj/.git/HEAD': 'ref: refs/heads/main\n',

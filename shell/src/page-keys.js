@@ -5,22 +5,41 @@
 // Enter (allow once) and Esc (reject) only while the card has focus, and the
 // card never takes focus on its own, so a stray Enter while typing cannot approve.
 //
-// Ctrl+N starts a new session, the key dsh's own desktop apps use; dsh's
-// browser profile for Linux has none. It presses the sidebar's New session
-// button, not a session row that happens to be titled "New Session".
+// Ctrl+N (new session), Ctrl+B (left sidebar), Ctrl+K (search sessions),
+// Ctrl+O (add workspace) and Ctrl+, (settings) are the keys dsh's own desktop
+// apps use; its browser profile for Linux has none of them, because a browser
+// keeps them for itself. Each presses the button that does the same thing.
+// They do nothing while focus is in a dialog or menu, as in dsh's desktop apps.
 export const installPageKeysScript = `(() => {
   if (window.__dshLinuxPageKeys) return
   window.__dshLinuxPageKeys = true
   const only = (event, code, shift) => event.ctrlKey && event.shiftKey === shift && !event.altKey && !event.metaKey && event.code === code
+  const button = (label) => document.querySelector('button[aria-label="' + label + '"]')
+  // Settings sits in the account menu, which renders its items after the click;
+  // look for up to two seconds, then leave the menu open for the user.
+  const openSettings = () => {
+    const until = performance.now() + 2000
+    const pick = () => {
+      const item = [...document.querySelectorAll('[role=menuitem]')].find((i) => i.getClientRects().length && i.innerText.trim() === 'Settings')
+      if (item) item.click()
+      else if (performance.now() < until) requestAnimationFrame(pick)
+    }
+    requestAnimationFrame(pick)
+  }
   window.addEventListener('keydown', (event) => {
-    let target
+    let target, then
     if (only(event, 'KeyA', true)) target = document.querySelector('[data-approval-key]:not([aria-busy="true"]) [data-approval-scroll]')
-    else if (only(event, 'KeyN', false)) target = document.querySelector('button[aria-label="New session"]')
+    else if (only(event, 'KeyN', false)) target = button('New session')
+    else if (only(event, 'KeyB', false)) target = document.querySelector('[data-sidebar-toggle]')
+    else if (only(event, 'KeyK', false)) target = button('Search sessions')
+    else if (only(event, 'KeyO', false)) target = button('Add workspace')
+    else if (only(event, 'Comma', false)) { target = button('Account menu'); then = openSettings }
     else return
+    if (event.target instanceof Element && event.target.closest('[role=dialog],[role=menu],[role=listbox]')) return
     event.preventDefault()
     event.stopPropagation()
     if (event.repeat || !target) return
-    if (target.tagName === 'BUTTON') { target.click(); return }
+    if (target.tagName === 'BUTTON') { target.click(); then?.(); return }
     target.scrollIntoView({ block: 'nearest' })
     target.focus()
   }, true)
