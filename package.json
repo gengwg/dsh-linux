@@ -5,8 +5,8 @@
   "license": "MIT",
   "scripts": {
     "setup": "node scripts/fetch-vendor.mjs && ./scripts/dev-install.sh && npm --prefix shell install",
-    "test": "npm --prefix plugins test && node --test shell/test/*.test.js && node --test --test-concurrency=1 test/e2e/*.test.mjs pipeline/test/*.test.mjs",
-    "test:unit": "npm --prefix plugins test && node --test shell/test/*.test.js",
+    "test": "npm --prefix plugins test && node --test shell/test/*.test.js bundle/test/*.test.js && node --test --test-concurrency=1 test/e2e/*.test.mjs pipeline/test/*.test.mjs",
+    "test:unit": "npm --prefix plugins test && node --test shell/test/*.test.js bundle/test/*.test.js",
     "test:e2e": "node --test --test-concurrency=1 test/e2e/*.test.mjs",
     "test:ubuntu": "test/container/run-in-ubuntu.sh ubuntu:26.04 && test/container/run-in-ubuntu.sh ubuntu:24.04",
     "start": "shell/node_modules/.bin/electron shell --no-sandbox",
