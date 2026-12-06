@@ -16,20 +16,26 @@ export function fakeZenity(h) {
 
 export const clickExpr = (label) => `(() => { const b = [...document.querySelectorAll('button,[role=menuitem],[role=option]')].find((b) => ((b.getAttribute('aria-label') || '') + ' ' + b.innerText).includes(${JSON.stringify(label)})); if (!b) return false; b.click(); return true })()`
 
+// dsh's own strings for the steps below, in the languages the tests run in.
+export const UI = {
+  en: { notice: 'Preview Notice', continue: 'Continue', choose: 'Choose workspace' },
+  zh: { notice: '预览版说明', continue: '继续', choose: '选择工作区' },
+}
+
 // dsh shows a one-time preview notice; it can appear before or after the
 // workspace opens, and it sits over the composer until dismissed.
-export async function dismissNotice(page) {
+export async function dismissNotice(page, ui = UI.en) {
   for (let i = 0; i < 8; i++) {
-    if (await page.evaluate('document.body.innerText.includes("Preview Notice")')) await page.evaluate(clickExpr('Continue'))
+    if (await page.evaluate(`document.body.innerText.includes(${JSON.stringify(ui.notice)})`)) await page.evaluate(clickExpr(ui.continue))
     await sleep(250)
   }
 }
 
-export async function openWorkspace(page) {
-  await page.waitFor('document.body.innerText.includes("Choose workspace")', { what: 'the dsh web UI', timeoutMs: 90_000 })
-  await dismissNotice(page)
-  assert.ok(await page.evaluate(clickExpr('Choose workspace')))
+export async function openWorkspace(page, ui = UI.en) {
+  await page.waitFor(`document.body.innerText.includes(${JSON.stringify(ui.choose)})`, { what: 'the dsh web UI', timeoutMs: 90_000 })
+  await dismissNotice(page, ui)
+  assert.ok(await page.evaluate(clickExpr(ui.choose)))
   await page.waitFor('!!document.querySelector("[contenteditable=true]")', { what: 'the composer' })
-  await dismissNotice(page)
-  await page.waitFor('!document.body.innerText.includes("Preview Notice")', { what: 'the preview notice to close' })
+  await dismissNotice(page, ui)
+  await page.waitFor(`!document.body.innerText.includes(${JSON.stringify(ui.notice)})`, { what: 'the preview notice to close' })
 }

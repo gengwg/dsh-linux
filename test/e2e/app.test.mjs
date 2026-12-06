@@ -9,7 +9,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { launchApp, attach } from '../support/cdp.mjs'
 import { startMockLlm } from '../support/mock-llm.mjs'
 import { makeHome, mockProviderPatch, vendorEngram, approveImports, fakeClaudePlugins, fakeSsh } from '../support/dsh-env.mjs'
-import { fakeZenity, clickExpr, openWorkspace } from '../support/app-ui.mjs'
+import { fakeZenity, clickExpr, openWorkspace, UI } from '../support/app-ui.mjs'
 
 const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux-bundle']
 const fixture = resolve(import.meta.dirname, '../support/mcp-fixture.mjs')
@@ -372,11 +372,17 @@ test('app: Ctrl+N starts a new session, also from the message box', { skip: !can
   }
 })
 
-test('app: desktop keys work on Linux: Ctrl+B, Ctrl+K, Ctrl+O and Ctrl+,', { skip: !canRun }, async () => {
+// dsh's own strings, in English and in Chinese: the keys must work in both.
+const KEY_UI = {
+  en: { env: { LANG: 'en_US.UTF-8', LANGUAGE: 'en_US' }, search: 'Search session names', settings: 'Settings', newSession: 'New session' },
+  zh: { env: { LANG: 'zh_CN.UTF-8', LANGUAGE: 'zh_CN' }, search: '搜索会话名称', settings: '设置', newSession: '新建会话' },
+}
+
+for (const [lang, ui] of Object.entries(KEY_UI)) test(`app (${lang}): desktop keys work on Linux: Ctrl+B, Ctrl+K, Ctrl+O, Ctrl+, and Ctrl+N`, { skip: !canRun }, async () => {
   const h = makeHome({ bundles: BUNDLES, files: { 'proj/README.md': 'hello\n' } })
   mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
   writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
-  const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+  const env = { ...h.env(), ...ui.env, PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
   // Count workspace pickers: openWorkspace uses one, Ctrl+O must open another.
   const calls = join(h.home, 'zenity-calls')
   writeFileSync(join(h.home, 'bin/zenity'), `#!/bin/sh\necho x >> "${calls}"\necho "${h.home}/proj"\n`)
@@ -386,19 +392,20 @@ test('app: desktop keys work on Linux: Ctrl+B, Ctrl+K, Ctrl+O and Ctrl+,', { ski
   const toggleLabel = `document.querySelector('[data-sidebar-toggle]')?.getAttribute('aria-label')`
   try {
     const page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
-    await openWorkspace(page)
+    await openWorkspace(page, UI[lang])
+    const toggleOpen = await page.evaluate(toggleLabel)
     await page.typeInto('[contenteditable=true]', 'draft text')
     await page.evaluate(`${composer}.focus(); document.execCommand('selectAll')`)
     await page.press('b', { code: 'KeyB', keyCode: 66, modifiers: 2 })
-    await page.waitFor(`${toggleLabel} === 'Open sidebar'`, { what: 'Ctrl+B to collapse the sidebar' })
+    await page.waitFor(`${toggleLabel} !== ${JSON.stringify(toggleOpen)}`, { what: 'Ctrl+B to collapse the sidebar' })
     // The key belongs to the sidebar, not to bold text in the message box.
     assert.equal(await page.evaluate(`!!${composer}.querySelector('b,strong') || ${composer}.innerText.trim()`), 'draft text')
     await page.press('b', { code: 'KeyB', keyCode: 66, modifiers: 2 })
-    await page.waitFor(`${toggleLabel} === 'Collapse sidebar'`, { what: 'Ctrl+B to open the sidebar again' })
+    await page.waitFor(`${toggleLabel} === ${JSON.stringify(toggleOpen)}`, { what: 'Ctrl+B to open the sidebar again' })
 
     await page.evaluate(`${composer}.focus()`)
     await page.press('k', { code: 'KeyK', keyCode: 75, modifiers: 2 })
-    await page.waitFor(`document.activeElement?.getAttribute('placeholder') === 'Search session names'`, { what: 'Ctrl+K to focus session search' })
+    await page.waitFor(`document.activeElement?.getAttribute('placeholder') === ${JSON.stringify(ui.search)}`, { what: 'Ctrl+K to focus session search' })
     await page.press('Escape', { code: 'Escape', keyCode: 27 })
 
     const pickers = () => readFileSync(calls, 'utf8').trim().split('\n').length
@@ -409,14 +416,21 @@ test('app: desktop keys work on Linux: Ctrl+B, Ctrl+K, Ctrl+O and Ctrl+,', { ski
     while (pickers() < 2 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 200))
     assert.equal(pickers(), 2, 'Ctrl+O should open the workspace picker')
 
+    // Ctrl+N's own test sends messages in English; here it only has to press the button.
+    await page.evaluate(`(() => { window.__newSessionPressed = false; for (const b of document.querySelectorAll('button[aria-label=${JSON.stringify(ui.newSession)}]')) b.addEventListener('click', () => { window.__newSessionPressed = true }, true) })()`)
+    await page.evaluate(`${composer}.focus()`)
+    await page.press('n', { code: 'KeyN', keyCode: 78, modifiers: 2 })
+    await page.waitFor('window.__newSessionPressed === true', { what: 'Ctrl+N to press New session', timeoutMs: 5_000 })
+
+    await page.waitFor('!!document.querySelector("[contenteditable=true]")', { what: 'the composer' })
     await page.evaluate(`${composer}.focus()`)
     await page.press(',', { code: 'Comma', keyCode: 188, modifiers: 2 })
-    await page.waitFor(`[...document.querySelectorAll('[role=dialog]')].some((d) => d.getClientRects().length && d.innerText.startsWith('Settings'))`, { what: 'Ctrl+, to open Settings' })
+    await page.waitFor(`[...document.querySelectorAll('[role=dialog]')].some((d) => d.getClientRects().length && d.innerText.startsWith(${JSON.stringify(ui.settings)}))`, { what: 'Ctrl+, to open Settings' })
     // Inside a dialog the keys are left alone, so Ctrl+B does not fold the sidebar behind it.
     await page.waitFor(`document.activeElement?.closest('[role=dialog]') !== null`, { what: 'focus inside Settings' })
     await page.press('b', { code: 'KeyB', keyCode: 66, modifiers: 2 })
     await new Promise((r) => setTimeout(r, 800))
-    assert.equal(await page.evaluate(toggleLabel), 'Collapse sidebar')
+    assert.equal(await page.evaluate(toggleLabel), toggleOpen)
   } finally {
     await app.kill()
     h.cleanup()
