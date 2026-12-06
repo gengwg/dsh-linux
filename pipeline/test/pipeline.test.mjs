@@ -55,7 +55,7 @@ test('a pass is reused only for the same clean commit and an equally thorough ru
   const tree = join(dir, 'repo')
   mkdirSync(join(tree, 'pipeline'), { recursive: true })
   mkdirSync(join(tree, 'runtime'), { recursive: true })
-  writeFileSync(join(tree, 'pipeline/upgrade.mjs'), readFileSync(join(repo, 'pipeline/upgrade.mjs')))
+  for (const f of ['upgrade.mjs', 'lock.mjs']) writeFileSync(join(tree, 'pipeline', f), readFileSync(join(repo, 'pipeline', f)))
   writeFileSync(join(tree, 'runtime/package.json'), readFileSync(join(repo, 'runtime/package.json')))
   const git = (...args) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: tree, encoding: 'utf8' })
   git('init', '-q'); git('add', '.'); git('commit', '-q', '-m', 'x')
