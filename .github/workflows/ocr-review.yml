@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   review:
-    uses: gengwg/ci-workflows/.github/workflows/ocr-review.yml@c88fa4c09d50367df9a4d804bdae36917e0e10f5  # main
+    uses: gengwg/ci-workflows/.github/workflows/ocr-review.yml@c88fa4c09d50367df9a4d804bdae36917e0e10f5  # reviewed main revision
     with:
       llm_url: ${{ vars.OCR_LLM_URL }}
       llm_model: ${{ vars.OCR_LLM_MODEL }}
