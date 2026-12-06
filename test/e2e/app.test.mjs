@@ -437,6 +437,37 @@ for (const [lang, ui] of Object.entries(KEY_UI)) test(`app (${lang}): desktop ke
   }
 })
 
+test('app: typing while nothing has focus goes into the message box', { skip: !canRun }, async () => {
+  const h = makeHome({ bundles: BUNDLES, files: { 'proj/README.md': 'hello\n' } })
+  mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
+  writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
+  const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+  delete env.DISPLAY
+  const app = await launchApp({ env, command: appCommand })
+  const composerText = `document.querySelector('[contenteditable=true]').innerText.trim()`
+  try {
+    const page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
+    await openWorkspace(page)
+    await page.typeInto('[contenteditable=true]', 'draft')
+    // Focus on the page itself, then on a sidebar button: typing still lands in the message box, after the draft.
+    await page.evaluate('document.activeElement.blur()')
+    await page.typeKeys('abc')
+    await page.waitFor(`${composerText} === 'draftabc'`, { what: 'typing from the page to reach the message box' })
+    await page.evaluate(`document.querySelector('button[aria-label="Add workspace"]').focus()`)
+    await page.typeKeys('9z')
+    await page.waitFor(`${composerText} === 'draftabc9z'`, { what: 'typing from a button to reach the message box' })
+    // Typing in another field stays there.
+    await page.evaluate(`document.querySelector('button[aria-label="Search sessions"]').click()`)
+    await page.waitFor(`document.activeElement?.getAttribute('placeholder') === 'Search session names'`, { what: 'session search' })
+    await page.typeKeys('qq')
+    assert.equal(await page.evaluate('document.activeElement.value'), 'qq')
+    assert.equal(await page.evaluate(composerText), 'draftabc9z')
+  } finally {
+    await app.kill()
+    h.cleanup()
+  }
+})
+
 test('app: first run, one pasted OpenRouter key, keyring, ready to chat', { skip: !canRun || !['secret-tool', 'dbus-run-session', 'gnome-keyring-daemon'].every(have) }, async () => {
   const h = makeHome({ bundles: BUNDLES, files: {
     'proj/.git/HEAD': 'ref: refs/heads/main\n',

@@ -133,5 +133,15 @@ async function connect(wsUrl, url) {
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, modifiers, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode })
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, modifiers, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode })
   }
-  return { url, send, evaluate, waitFor, typeInto, press, close: () => ws.close() }
+  // Real key events that carry text, as a keyboard sends them; letters and digits only.
+  const typeKeys = async (text) => {
+    for (const ch of text) {
+      const upper = ch.toUpperCase()
+      const code = /[a-z]/i.test(ch) ? `Key${upper}` : `Digit${ch}`
+      const keyCode = upper.charCodeAt(0)
+      await send('Input.dispatchKeyEvent', { type: 'keyDown', key: ch, code, text: ch, unmodifiedText: ch, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode })
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', key: ch, code, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode })
+    }
+  }
+  return { url, send, evaluate, waitFor, typeInto, press, typeKeys, close: () => ws.close() }
 }
