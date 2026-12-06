@@ -161,7 +161,7 @@ async function runSetup(useKeyring) {
   if (setupWindow && !setupWindow.isDestroyed()) { setupWindow.focus(); throw new Error('setup already open') }
   const ctx = { runtimeDir: paths.runtime, env, useKeyring, dshHome: dshHome(env) }
   const win = setupWindow = new BrowserWindow({
-    width: 820, height: 900, title: 'DSH for Linux: set up', backgroundColor: '#111316', show: false, autoHideMenuBar: true,
+    width: 820, height: 900, title: 'DSH for Linux: set up', backgroundColor: '#151517', show: false, autoHideMenuBar: true,
     webPreferences: { preload: join(here, 'preload-setup.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false },
   })
   hardenWebContents(win.webContents, () => undefined)
@@ -255,7 +255,7 @@ async function openMain(useKeyring) {
     const ses = session.fromPartition('persist:dsh-linux')
     lockDownSession(ses)
     mainWindow = new BrowserWindow({
-      width: 1440, height: 920, minWidth: 720, minHeight: 520, title: 'DSH for Linux', backgroundColor: '#111316', show: false,
+      width: 1440, height: 920, minWidth: 720, minHeight: 520, title: 'DSH for Linux', backgroundColor: '#151517', show: false,
       icon: existsSync(paths.icon) ? paths.icon : undefined,
       webPreferences: { session: ses, sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false, spellcheck: true },
     })
