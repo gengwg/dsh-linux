@@ -15,13 +15,14 @@ export const installPageKeysScript = `(() => {
   window.__dshLinuxPageKeys = true
   const only = (event, code, shift) => event.ctrlKey && event.shiftKey === shift && !event.altKey && !event.metaKey && event.code === code
   const button = (label) => document.querySelector('button[aria-label="' + label + '"]')
-  // Settings sits in the account menu, which renders its items after the click.
+  // Settings sits in the account menu, which renders its items after the click;
+  // look for up to two seconds, then leave the menu open for the user.
   const openSettings = () => {
-    let tries = 0
+    const until = performance.now() + 2000
     const pick = () => {
       const item = [...document.querySelectorAll('[role=menuitem]')].find((i) => i.getClientRects().length && i.innerText.trim() === 'Settings')
       if (item) item.click()
-      else if (++tries < 30) requestAnimationFrame(pick)
+      else if (performance.now() < until) requestAnimationFrame(pick)
     }
     requestAnimationFrame(pick)
   }
