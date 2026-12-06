@@ -12,7 +12,7 @@ image="${1:-ubuntu:26.04}"
 deb="${DEB:-$(ls dist/dsh-linux_*_amd64.deb | tail -1)}"
 deb="${deb#$PWD/}"
 exec docker run --rm --cap-add SYS_ADMIN --security-opt seccomp=unconfined --security-opt apparmor=unconfined --security-opt systempaths=unconfined \
-  -v "$PWD/$deb:/pkg/$(basename "$deb"):ro" -v "$PWD/test:/src/test:ro" "$image" sh -euc '
+  -v "$PWD/$deb:/pkg/$(basename "$deb"):ro" -v "$PWD/test:/src/test:ro" -v "$PWD/shell/src:/src/shell/src:ro" "$image" sh -euc '
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -qq >/dev/null
     apt-get install -y -qq "/pkg/$(ls /pkg)" xvfb xauth dbus-x11 gnome-keyring >/dev/null
