@@ -5,7 +5,7 @@
 [hidden] { display: none !important; }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); font: 14px/22px var(--dsw-font-family); }
-main { max-width: 680px; margin: 0 auto; padding: 32px 28px 28px; display: flex; flex-direction: column; gap: 16px; }
+main { max-width: 680px; margin: 0 auto; padding: 32px 28px 16px; display: flex; flex-direction: column; gap: 16px; }
 header { display: flex; align-items: center; gap: 8px; font-weight: 500; color: var(--dsw-alias-label-secondary); }
 h1 { margin: 8px 0 0; font-size: 22px; line-height: 30px; font-weight: 500; }
 h2 { margin: 0 0 6px; font-size: 16px; line-height: 24px; font-weight: 500; }
@@ -27,8 +27,10 @@ li:last-child { border-bottom: 0; }
 li .src { font: 12px var(--ds-font-family-code); color: var(--dsw-alias-label-tertiary); }
 .check { display: flex; gap: 10px; align-items: center; margin-top: 12px; font-size: 14px; font-weight: 400; color: var(--dsw-alias-label-primary); }
 input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--dsw-alias-brand-primary); }
-/* The way forward stays on screen however long the page gets. */
-.actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; position: sticky; bottom: 0; z-index: 1; margin: 0 -28px -28px; padding: 12px 28px 16px; background: var(--dsw-alias-bg-base); border-top: 0.5px solid var(--dsw-alias-border-l2); }
+/* The way forward stays on screen however long the page gets; the bar spans
+   the window while its buttons line up with the column above. */
+footer { position: sticky; bottom: 0; z-index: 1; background: var(--dsw-alias-bg-base); border-top: 0.5px solid var(--dsw-alias-border-l2); }
+.actions { max-width: 680px; margin: 0 auto; padding: 12px 28px 16px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 /* Buttons as upstream's settings pages draw them. */
 button { font: inherit; cursor: pointer; height: 36px; padding: 0 14px; border-radius: var(--dsw-radius-md); border: 0; }
 button:disabled { opacity: 0.4; cursor: default; }

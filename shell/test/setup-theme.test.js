@@ -12,7 +12,7 @@ const sheets = [...html.matchAll(/<link rel="stylesheet" href="([^"]+)">/g)].map
 const upstream = sheets.filter((href) => href.includes('/@deepseek-ai/dsh-client-ui-theme/'))
 
 test('setup page loads the upstream theme sheets, and they exist in the runtime', () => {
-  assert.deepEqual(upstream.map((h) => h.split('/').pop()), ['design-platform.css', 'base.css'])
+  assert.deepEqual(upstream.map((h) => h.split('/').pop()), ['design-platform.css', 'base.css', 'scrollbar.css'])
   for (const href of upstream) {
     assert.match(href, /^\.\.\/\.\.\/runtime\/node_modules\//)
     assert.ok(existsSync(join(ui, href)), `${href} is missing from the runtime`)

@@ -394,6 +394,10 @@ test('app: first run, one pasted OpenRouter key, keyring, ready to chat', { skip
     assert.match(text, /~\/\.claude\/CLAUDE\.md/)
     assert.match(text, /grafana/, 'MCP servers from other tools are offered')
     assert.equal(await setup.evaluate('document.querySelector("#mcp input").checked'), false, 'imports must be opt-in')
+    // Upstream's thin scrollbar, and a bottom bar as wide as the window, not the column.
+    assert.equal(await setup.evaluate('innerWidth - document.documentElement.clientWidth'), 5, 'the page scrollbar is not upstream\'s')
+    const bar = JSON.parse(await setup.evaluate('JSON.stringify((({ left, right }) => ({ left, right, width: document.documentElement.clientWidth }))(document.querySelector(".actions").parentElement.getBoundingClientRect()))'))
+    assert.deepEqual([bar.left, bar.right], [0, bar.width], 'the bottom bar stops short of the window edges')
     // No keys in ~/.dsh/.credentials.yaml here: the copy option must not show, not even as an empty box.
     assert.equal(await setup.evaluate('document.getElementById("legacy").getClientRects().length'), 0, 'the legacy-key option is visible with nothing to copy')
     await setup.typeInto('#key', 'sk-or-v1-0123456789abcdef0123')
