@@ -1,6 +1,6 @@
 {
   "name": "dsh-linux-plugins",
-  "version": "0.3.0-beta.6",
+  "version": "0.3.0-beta.7",
   "private": true,
   "description": "First-party dsh plugins of the DSH Linux client: tool policy, connector approvals, context import, keyring credentials, GitLab merge requests in the change-request panel, read-only user services for Debug mode, skills of enabled Claude Code plugins, on-call host diagnostics. Upstream @deepseek-ai packages come from the dsh install beside it (runtime/), never from its own dependencies.",
   "type": "module",
