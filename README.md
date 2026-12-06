@@ -98,3 +98,9 @@ Also keep your ssh config from forwarding your agent to the build user; it runs 
 ## Plugins
 
 Built in: dsh's official bundles plus this repo's bundle and plugins. Offered (see `packaging/curated.json`): official `@deepseek-ai` plugins only for now. A plugin is listed only if it is official or reviewed, MIT/Apache-2.0/BSD licensed, active in the last 60 days, and passes the pipeline against the pinned dsh. Every third-party binary is pinned with its owner's checksum in `packaging/sources.json`.
+
+### Optional add-ons
+
+Not shipped, offered or tested by this repo. To install one, clone it and add the directory from the app's **Plugins** page (**Add plugin**); the deb has no `dsh` command for the CLI steps in a plugin's README.
+
+- [dsh-agent-router](https://github.com/gengwg/dsh-agent-router): picks a subagent's model when it is started, from keyword rules you write, so routine delegated work can run on a cheaper model while your session keeps its own. It routes nothing until you add rules, and never changes the model of your own prompts.
