@@ -11,6 +11,10 @@
 // keeps them for itself. Each presses the button that does the same thing,
 // found by its English or Chinese label (dsh's own strings for both).
 // They do nothing while focus is in a dialog or menu, as in dsh's desktop apps.
+//
+// Typing a character while focus is outside any text field (on the page, a
+// sidebar row or a button) moves focus to the end of the message box first, so
+// the character lands there, as in other agent apps. Space is left to buttons.
 export const installPageKeysScript = `(() => {
   if (window.__dshLinuxPageKeys) return
   window.__dshLinuxPageKeys = true
@@ -27,6 +31,22 @@ export const installPageKeysScript = `(() => {
     }
     requestAnimationFrame(pick)
   }
+  const inDialog = (el) => el instanceof Element && !!el.closest('[role=dialog],[role=menu],[role=listbox]')
+  const typing = (el) => el instanceof Element && (el.isContentEditable || !!el.closest('input,textarea,select'))
+  const toComposer = (event) => {
+    if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing || event.defaultPrevented) return
+    if (event.key.length !== 1 || event.key === ' ') return
+    const active = document.activeElement
+    if (typing(active) || inDialog(active)) return
+    const composer = [...document.querySelectorAll('[contenteditable=true]')].find((c) => c.getClientRects().length && !inDialog(c))
+    if (!composer) return
+    composer.focus()
+    const range = document.createRange()
+    range.selectNodeContents(composer)
+    range.collapse(false)
+    getSelection().removeAllRanges()
+    getSelection().addRange(range)
+  }
   window.addEventListener('keydown', (event) => {
     let target, then
     if (only(event, 'KeyA', true)) target = document.querySelector('[data-approval-key]:not([aria-busy="true"]) [data-approval-scroll]')
@@ -35,8 +55,8 @@ export const installPageKeysScript = `(() => {
     else if (only(event, 'KeyK', false)) target = button('Search sessions', '搜索会话')
     else if (only(event, 'KeyO', false)) target = button('Add workspace', '添加工作区')
     else if (only(event, 'Comma', false)) { target = button('Account menu', '账号菜单'); then = openSettings }
-    else return
-    if (event.target instanceof Element && event.target.closest('[role=dialog],[role=menu],[role=listbox]')) return
+    else { toComposer(event); return }
+    if (inDialog(event.target)) return
     event.preventDefault()
     event.stopPropagation()
     if (event.repeat || !target) return
