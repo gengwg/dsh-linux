@@ -1,0 +1,32 @@
+// dsh's own plugin compatibility preflight, run against the runtime under test
+// ($DSH_LINUX_RUNTIME). Without DSH_LINUX_COMPAT_SPEC it is the known-bad
+// control: a plugin declaring an old dsh must be refused and nothing installed.
+// With it, that package must install cleanly. A failure says whether dsh's
+// preflight refused the package or the install broke for another reason (no
+// pnpm, network): only the first means the package is incompatible.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { existsSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { makeHome, runDsh } from '../../test/support/dsh-env.mjs'
+
+const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux-bundle']
+const spec = process.env.DSH_LINUX_COMPAT_SPEC
+
+test(spec ? `compatible: ${spec}` : 'incompatible plugin is refused', async () => {
+  const h = makeHome({ bundles: BUNDLES })
+  try {
+    const target = spec ?? resolve(import.meta.dirname, '../../test/fixtures/incompatible-plugin')
+    const r = await runDsh(h, ['add', target], { plugin: true, timeoutMs: 300_000 })
+    const out = `${r.stdout}${r.stderr}`
+    const refused = /installation rejected: .* is incompatible with dsh/.test(out)
+    if (spec) {
+      if (r.code !== 0) assert.fail(`${refused ? 'refused by dsh preflight' : 'install failed'}: ${out.slice(-1500)}`)
+    } else {
+      assert.notEqual(r.code, 0)
+      assert.ok(refused, out.slice(-1500))
+      assert.match(out, /nothing was installed/)
+      assert.ok(!existsSync(join(h.dir, 'node_modules/dsh-linux-fixture-incompatible')))
+    }
+  } finally { h.cleanup() }
+})

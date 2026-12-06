@@ -1,0 +1,29 @@
+{
+  "name": "dsh-linux-plugins",
+  "version": "0.3.0-beta.4",
+  "private": true,
+  "description": "First-party dsh plugins of the DSH Linux client: tool policy, connector approvals, context import, keyring credentials, GitLab merge requests in the change-request panel, read-only user services for Debug mode, skills of enabled Claude Code plugins, on-call host diagnostics. Upstream @deepseek-ai packages come from the dsh install beside it (runtime/), never from its own dependencies.",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    "./tool-policy": "./src/tool-policy.js",
+    "./connector-approvals": "./src/connector-approvals.js",
+    "./context": "./src/context.js",
+    "./keyring": "./src/keyring.js",
+    "./forge-gitlab": "./src/forge-gitlab.js",
+    "./user-services": "./src/user-services.js",
+    "./claude-plugin-skills": "./src/claude-plugin-skills.js",
+    "./oncall-hosts": "./src/oncall-hosts.js",
+    "./settings": "./src/settings.js",
+    "./package.json": "./package.json",
+    "./settings.cjs": "./src/settings.cjs",
+    "./secret-paths": "./src/secret-paths.js",
+    "./secret-paths.cjs": "./src/secret-paths.cjs"
+  },
+  "files": [
+    "src"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  }
+}

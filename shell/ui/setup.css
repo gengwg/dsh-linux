@@ -1,0 +1,36 @@
+:root { color-scheme: dark; }
+/* A class that sets display must not override the hidden attribute. */
+[hidden] { display: none !important; }
+* { box-sizing: border-box; }
+body { margin: 0; background: #111316; color: #E6E8EB; font: 14px/1.5 Inter, system-ui, sans-serif; }
+main { max-width: 720px; margin: 0 auto; padding: 40px 28px 32px; display: flex; flex-direction: column; gap: 18px; }
+header { display: flex; align-items: center; gap: 10px; font-weight: 700; color: #B8C0CA; }
+h1 { margin: 4px 0 0; font-size: 30px; letter-spacing: -0.4px; }
+h2 { margin: 0 0 8px; font-size: 15px; }
+h3 { margin: 14px 0 2px; font-size: 13px; color: #C3CAD3; }
+.lead { margin: 0; color: #9AA3AE; }
+.card { background: #161A1F; border: 1px solid #262B32; border-radius: 14px; padding: 18px 20px; }
+label { display: block; font-size: 13px; color: #B8C0CA; margin-bottom: 6px; }
+input[type=password], input[type=url], select { width: 100%; height: 44px; background: #0F1114; border: 1px solid #2E343C; border-radius: 10px; color: #E6E8EB; font: 13px 'JetBrains Mono', ui-monospace, monospace; padding: 0 12px; }
+input:focus, select:focus, button:focus-visible { outline: 2px solid #7AA7FF; outline-offset: 1px; }
+.hint { margin: 8px 0 0; font-size: 12.5px; color: #8A939E; }
+.secure { color: #8FD3A8; }
+.or { margin: 16px 0 8px; font-size: 12.5px; color: #9AA3AE; text-transform: uppercase; letter-spacing: 0.6px; }
+a { color: #9DBDFF; } a:hover { color: #C4D7FF; }
+ul { list-style: none; margin: 0; padding: 0; }
+li { padding: 8px 0; border-bottom: 1px solid #23272D; display: flex; gap: 10px; align-items: baseline; }
+li:last-child { border-bottom: 0; }
+li .src { font: 12px 'JetBrains Mono', ui-monospace, monospace; color: #8A939E; }
+.check { display: flex; gap: 10px; align-items: center; margin-top: 12px; color: #C3CAD3; }
+input[type=checkbox] { width: 18px; height: 18px; accent-color: #7AA7FF; }
+.actions { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+/* The way forward stays on screen however long the page gets. */
+.actions { position: sticky; bottom: 0; z-index: 1; margin: 0 -28px -32px; padding: 14px 28px 18px; background: #111316; border-top: 1px solid #23272D; }
+button { font: inherit; cursor: pointer; border-radius: 10px; min-height: 44px; padding: 0 20px; }
+.primary { background: #7AA7FF; color: #0B1220; font-weight: 600; border: 0; }
+.primary:disabled { background: #2A3140; color: #6F7782; cursor: default; }
+.secondary { margin-top: 10px; background: transparent; color: #C4D7FF; border: 1px solid #3F5B8C; }
+.link { background: none; border: 0; color: #9AA3AE; text-decoration: underline; padding: 0 4px; }
+.error { margin: 0; color: #F0A3A3; min-height: 1.5em; }
+.spaced { margin-top: 12px; }
+label .src { margin-left: 6px; font: 11.5px 'JetBrains Mono', ui-monospace, monospace; color: #6F7782; }

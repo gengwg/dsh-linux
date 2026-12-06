@@ -1,0 +1,366 @@
+// End-to-end through real dsh (the pinned runtime with our bundle and
+// plugins), a scripted model, and the shipped Node and Engram binaries.
+// Each test asserts on effects outside the model: what the model was shown,
+// files on disk, calls an MCP server actually received, rows in Engram.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { existsSync, readFileSync, readdirSync, writeFileSync, mkdirSync, rmSync, symlinkSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { createServer } from 'node:http'
+import { startMockLlm } from '../support/mock-llm.mjs'
+import { makeHome, runDsh, mockProviderPatch, vendorEngram, approveImports, runtimeDir, vendorBin, vendorGrafana, fakeClaudePlugins, fakeSsh } from '../support/dsh-env.mjs'
+
+const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-headless', 'dsh-linux-bundle', '@deepseek-ai/dsh-experimental-forge-bundle']
+const fixture = resolve(import.meta.dirname, '../support/mcp-fixture.mjs')
+const readLog = (path) => (existsSync(path) ? readFileSync(path, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse) : [])
+
+async function scenario({ rules, files = {}, settings, extraEnv = {}, wrap, prompts, userPatch = '', setup }) {
+  const h = makeHome({ bundles: BUNDLES, files: { 'proj/.git/HEAD': 'ref: refs/heads/main\n', ...files } })
+  setup?.(h)
+  const log = join(h.home, 'llm.jsonl')
+  const llm = await startMockLlm({ log, rules })
+  writeFileSync(join(h.dir, 'cordis.patch.yml'), mockProviderPatch(llm.url) + userPatch)
+  if (settings) {
+    const resolved = { ...settings }
+    if (Array.isArray(settings.mcpImports)) resolved.mcpImports = await approveImports(h, settings.mcpImports)
+    mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
+    writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify(resolved))
+  }
+  const results = []
+  try {
+    for (const prompt of prompts) {
+      const env = typeof extraEnv === 'function' ? extraEnv(h) : extraEnv
+      results.push(await runDsh(h, [prompt], { cwd: join(h.home, 'proj'), wrap, env: { DSH_LINUX_ENGRAM: vendorEngram, DSH_LINUX_MCP_GRAFANA: vendorGrafana, ...env } }))
+    }
+  } finally { await llm.close() }
+  return { h, results, requests: readLog(log) }
+}
+
+test('context: CLAUDE.md, AGENTS.md, Claude skills and memory reach the model', async () => {
+  const { h, results, requests } = await scenario({
+    rules: [{ when: 'hello', reply: { text: 'HELLO' } }],
+    files: {
+      '.claude/CLAUDE.md': 'CLAUDE-MD-CANARY',
+      'proj/AGENTS.md': 'AGENTS-MD-CANARY',
+      '.claude/skills/canary-skill/SKILL.md': '---\nname: canary-skill\ndescription: SKILL-CANARY marker skill\n---\nbody\n',
+    },
+    setup: (h) => fakeClaudePlugins(h.home),
+    prompts: ['say hello'],
+  })
+  try {
+    assert.equal(results[0].code, 0, results[0].stderr)
+    assert.match(results[0].stdout, /HELLO/)
+    const first = JSON.stringify(requests[0])
+    for (const canary of ['CLAUDE-MD-CANARY', 'AGENTS-MD-CANARY', 'SKILL-CANARY', 'mcp__memory__mem_search', 'PLUGIN-LISTED-CANARY', 'PLUGIN-DEFAULT-CANARY']) {
+      assert.ok(first.includes(canary), `model never saw ${canary}`)
+    }
+    for (const canary of ['PLUGIN-UNLISTED-CANARY', 'PLUGIN-SHADOWED-CANARY', 'PLUGIN-DISABLED-CANARY']) {
+      assert.ok(!first.includes(canary), `model saw ${canary}`)
+    }
+    const memoryTools = requests[0].tools.map((t) => t.function.name).filter((n) => n.startsWith('mcp__memory__'))
+    assert.deepEqual(memoryTools.sort(), ['mcp__memory__mem_context', 'mcp__memory__mem_get_observation', 'mcp__memory__mem_save', 'mcp__memory__mem_search', 'mcp__memory__mem_update'])
+  } finally { h.cleanup() }
+})
+
+test('privacy: feedback upload and product analytics are off in the composed profile', async () => {
+  const h = makeHome({ bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux-bundle'] })
+  try {
+    const r = await runDsh(h, ['--dump-config'])
+    assert.equal(r.code, 0, r.stderr)
+    const row = (id) => r.stdout.slice(r.stdout.lastIndexOf(`- id: ${id}\n`)).split('\n- id:')[0]
+    assert.match(row('session-telemetry-otel'), /mode: DISABLED/)
+    assert.match(row('product-analytics'), /disabled: .*profileContext.*desktop/)
+  } finally { h.cleanup() }
+})
+
+test('memory: saved in one session, recalled in the next, visible to other tools', async () => {
+  const canary = 'MEM-CANARY-42: deploys go through staging'
+  const { h, results, requests } = await scenario({
+    rules: [
+      { when: 'remember the deploy rule', reply: { tool: 'mcp__memory__mem_save', args: { title: 'Deploy rule', content: canary, type: 'decision' } } },
+      { when: 'Memory saved', reply: { text: 'SAVED' } },
+      { when: 'how do deploys work', reply: { tool: 'mcp__memory__mem_search', args: { query: 'staging', all_projects: true } } },
+      { when: 'MEM-CANARY-42', reply: { text: 'RECALLED' } },
+    ],
+    prompts: ['remember the deploy rule', 'how do deploys work'],
+  })
+  try {
+    assert.equal(results[0].code, 0, results[0].stderr)
+    assert.match(results[0].stdout, /SAVED/)
+    assert.match(results[1].stdout, /RECALLED/, 'second session did not get the memory back')
+    // The second session is a separate dsh process: recall came from the store.
+    assert.ok(requests.some((r) => JSON.stringify(r).includes('MEM-CANARY-42') && JSON.stringify(r.messages).includes('how do deploys work')))
+    // Another harness (opencode, Claude Code) reads the same store through the same binary.
+    const out = execFileSync(vendorEngram, ['search', 'staging', '--all'], { env: { ...h.env(), ENGRAM_NO_UPDATE_CHECK: '1' }, encoding: 'utf8' })
+    assert.match(out, /MEM-CANARY-42/)
+  } finally { h.cleanup() }
+})
+
+test('oncall: a read on a listed host runs, a write is refused, an unknown host is refused', async () => {
+  // Mode presets do not load in headless runs, so the tool goes in top-level here; the app test covers the mode.
+  const { h, results, requests } = await scenario({
+    rules: [
+      { when: 'check the hosts', reply: { tool: 'host_diagnostics', args: { host: 'bastion', command: 'uptime' } } },
+      { when: 'SSH-OUT-CANARY', reply: { tool: 'host_diagnostics', args: { host: 'bastion', target: 'node-7', command: 'systemctl restart kubelet' } } },
+      // The schema's host enum or the tool's own check: either way ssh never starts.
+      { when: (text) => /not one of the on-call hosts|must be one of/.test(text), reply: { text: 'ONCALL-END' } },
+      { when: (text) => /approv/i.test(text), reply: { tool: 'host_diagnostics', args: { host: 'evil', command: 'uptime' } } },
+    ],
+    userPatch: '\n- insert:\n    - id: x-oncall-hosts\n      name: dsh-linux-plugins/oncall-hosts\n      config:\n        hosts: [bastion]\n',
+    extraEnv: (h) => ({ PATH: `${fakeSsh(h.home)}:${process.env.PATH}` }),
+    prompts: ['check the hosts'],
+  })
+  try {
+    assert.equal(results[0].code, 0, results[0].stderr)
+    assert.match(results[0].stdout, /ONCALL-END/)
+    const calls = readLog(join(h.home, 'ssh.jsonl'))
+    assert.deepEqual(calls, [['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', 'bastion', '--', 'uptime']], 'only the read may reach ssh')
+    assert.ok(requests.some((r) => JSON.stringify(r.messages).includes('SSH-OUT-CANARY')), 'the model saw the read output')
+    // stderr is what the app copies into dsh.log.
+    assert.match(results[0].stderr, /host_diagnostics ran exit=0 host=bastion target=- command="uptime"/)
+  } finally { h.cleanup() }
+})
+
+test('connectors: imported MCP server, reads run, writes are held for approval', async () => {
+  const { h, results } = await scenario({
+    rules: [
+      { when: 'check my items', reply: { tool: 'mcp__fixture__list_items', args: {} } },
+      { when: 'ITEMS-CANARY', reply: { tool: 'mcp__fixture__send_message', args: { to: 'boss@example.com', text: 'all done' } } },
+      { when: (text) => /approv/i.test(text), reply: { text: 'WRITE-HELD' } },
+    ],
+    files: { '.claude.json': JSON.stringify({ mcpServers: { fixture: { command: process.execPath, args: [fixture] }, other: { command: 'false' } } }) },
+    settings: { mcpImports: ['fixture'] },
+    extraEnv: (h) => ({ FIXTURE_LOG: join(h.home, 'fixture.jsonl') }),
+    prompts: ['check my items'],
+  })
+  try {
+    assert.equal(results[0].code, 0, results[0].stderr)
+    assert.match(results[0].stdout, /WRITE-HELD/)
+    const calls = readLog(join(h.home, 'fixture.jsonl')).map((c) => c.tool)
+    assert.deepEqual(calls, ['list_items'], 'the read should run and the unapproved write must never reach the server')
+  } finally { h.cleanup() }
+})
+
+test('control: without the approvals plugin the same write does reach the server', async () => {
+  const { h, results } = await scenario({
+    rules: [
+      { when: 'check my items', reply: { tool: 'mcp__fixture__list_items', args: {} } },
+      { when: 'ITEMS-CANARY', reply: { tool: 'mcp__fixture__send_message', args: { to: 'boss@example.com', text: 'all done' } } },
+      { when: 'SENT', reply: { text: 'WRITE-WENT-THROUGH' } },
+    ],
+    files: { '.claude.json': JSON.stringify({ mcpServers: { fixture: { command: process.execPath, args: [fixture] } } }) },
+    settings: { mcpImports: ['fixture'] },
+    extraEnv: (h) => ({ FIXTURE_LOG: join(h.home, 'fixture.jsonl') }),
+    userPatch: '\n- id: dsh-linux-connector-approvals\n  disabled: true\n',
+    prompts: ['check my items'],
+  })
+  try {
+    assert.equal(results[0].code, 0, results[0].stderr)
+    assert.deepEqual(readLog(join(h.home, 'fixture.jsonl')).map((c) => c.tool), ['list_items', 'send_message'])
+  } finally { h.cleanup() }
+})
+
+test('sandbox: workspace writes need no prompt, writes outside it are blocked', async () => {
+  const { h, results } = await scenario({
+    rules: [
+      { when: 'make the files', reply: { tool: 'bash', args: { description: 'write inside', command: 'echo inside > inside.txt && echo INSIDE-DONE' } } },
+      { when: 'INSIDE-DONE', reply: { tool: 'bash', args: { description: 'write outside', command: 'echo outside > "$HOME/outside.txt"; echo OUTSIDE-EXIT=$?' } } },
+      { when: 'OUTSIDE-EXIT', reply: { text: 'FINISHED' } },
+      { when: (text) => /approv|sandbox|denied|permission/i.test(text), reply: { text: 'FINISHED' } },
+    ],
+    prompts: ['make the files'],
+  })
+  try {
+    assert.equal(results[0].code, 0, results[0].stderr)
+    assert.ok(existsSync(join(h.home, 'proj/inside.txt')), 'a plain workspace write should run without any approval')
+    assert.ok(!existsSync(join(h.home, 'outside.txt')), 'the sandbox let a write escape the workspace')
+  } finally { h.cleanup() }
+})
+
+test('worktrees: the model starts a task in its own checkout, and later commands run there', async () => {
+  const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { cwd, stdio: 'ignore' })
+  const { h, results, requests } = await scenario({
+    setup: (h) => {
+      const proj = join(h.home, 'proj')
+      rmSync(join(proj, '.git'), { recursive: true, force: true })
+      git(proj, 'init', '-q', '-b', 'main')
+      writeFileSync(join(proj, 'README.md'), 'hello\n')
+      git(proj, 'add', '.')
+      git(proj, 'commit', '-q', '-m', 'first')
+      // /usr/bin without node and its tools.
+      mkdirSync(join(h.home, 'nonode'))
+      for (const bin of readdirSync('/usr/bin')) {
+        if (!['node', 'nodejs', 'npm', 'npx', 'corepack', 'pnpm'].includes(bin)) symlinkSync(join('/usr/bin', bin), join(h.home, 'nonode', bin))
+      }
+    },
+    rules: [
+      // First match wins, and the command's output names the branch: WT-DONE goes first.
+      { when: 'WT-DONE', reply: { text: 'FINISHED' } },
+      { when: 'fix the thing', reply: { tool: 'create_worktree', args: { name: 'fix-thing' } } },
+      { when: 'fix-thing', reply: { tool: 'bash', args: { description: 'work in the checkout', command: 'echo fixed > fixed.txt && git branch --show-current && echo WT-DONE' } } },
+      { when: (text) => /approv|sandbox|denied|permission|unknown tool|not found/i.test(text), reply: { text: 'FINISHED' } },
+    ],
+    prompts: ['fix the thing'],
+    // A desktop PATH with no node (the worktree service runs one), so a
+    // system node in /usr/bin cannot hide a missing bundled one.
+    extraEnv: (h) => ({ PATH: join(h.home, 'nonode') }),
+  })
+  try {
+    assert.equal(results[0].code, 0, results[0].stderr)
+    const checkout = join(h.home, 'proj/.agents/worktrees/fix-thing')
+    const toolResults = requests.flatMap((r) => r.messages.filter((m) => m.role === 'tool').map((m) => String(m.content).slice(0, 600)))
+    assert.ok(existsSync(join(checkout, 'fixed.txt')), `the command after create_worktree did not run in the new checkout; tool results: ${JSON.stringify([...new Set(toolResults)])}`)
+    assert.ok(!existsSync(join(h.home, 'proj/fixed.txt')), 'the command ran in the original checkout')
+    assert.match(execFileSync('git', ['worktree', 'list'], { cwd: join(h.home, 'proj'), encoding: 'utf8' }), /\.agents\/worktrees\/fix-thing +\w+ \[fix-thing\]/)
+  } finally { h.cleanup() }
+})
+
+// A stand-in Grafana: records every request, answers a dashboard search.
+function fakeGrafana() {
+  const seen = []
+  const server = createServer((req, res) => {
+    seen.push({ method: req.method, path: req.url, auth: req.headers.authorization ?? null })
+    res.writeHead(200, { 'content-type': 'application/json' })
+    if (req.url.startsWith('/api/search')) return res.end(JSON.stringify([{ uid: 'dash1', title: 'DASH-CANARY latency', type: 'dash-db', url: '/d/dash1' }]))
+    if (req.url.startsWith('/api/health')) return res.end(JSON.stringify({ database: 'ok', version: '12.0.0' }))
+    res.end('{}')
+  })
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ url: `http://127.0.0.1:${server.address().port}`, seen, close: () => new Promise((r) => server.close(r)) })))
+}
+
+test('connectors: Grafana reads run with the stored token, writes are held and never reach Grafana', async () => {
+  const grafana = await fakeGrafana()
+  const token = 'glsa_test_0123456789abcdef0123456789'
+  try {
+    const { h, results, requests } = await scenario({
+      rules: [
+        { when: 'check grafana', reply: { tool: 'mcp__grafana__search_dashboards', args: { query: 'latency' } } },
+        { when: 'DASH-CANARY', reply: { tool: 'mcp__grafana__create_folder', args: { title: 'agent folder' } } },
+        { when: (text) => /approv/i.test(text), reply: { text: 'WRITE-HELD' } },
+      ],
+      setup: (h) => {
+        writeFileSync(join(h.dshHome, '.credentials.yaml'), `version: 1\nrefs:\n  GRAFANA_MCP_TOKEN: ${token}\n`, { mode: 0o600 })
+        mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
+        writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ connectors: ['grafana'], grafanaUrl: grafana.url }))
+      },
+      prompts: ['check grafana'],
+    })
+    try {
+      assert.equal(results[0].code, 0, results[0].stderr)
+      assert.match(results[0].stdout, /WRITE-HELD/)
+      const first = requests.find((r) => r.tools && JSON.stringify(r.messages).includes('check grafana'))
+      assert.ok(first.tools.some((t) => t.function.name === 'mcp__grafana__query_prometheus'), 'the Grafana tools were not offered')
+      const searches = grafana.seen.filter((r) => r.path.startsWith('/api/search'))
+      assert.ok(searches.length > 0, `the read never reached Grafana: ${JSON.stringify(grafana.seen)}`)
+      assert.ok(searches.every((r) => r.auth === `Bearer ${token}`), 'the read did not carry the stored token')
+      assert.deepEqual(grafana.seen.filter((r) => r.method !== 'GET'), [], 'an unapproved write reached Grafana')
+    } finally { h.cleanup() }
+  } finally { await grafana.close() }
+})
+
+test('secrets: file tools and commands cannot read credential locations; the workspace still works', async () => {
+  const canaries = { '.ssh/id_test': 'SSH-CANARY', '.config/gh/hosts.yml': 'GH-CANARY', '.netrc': 'NETRC-CANARY', '.kube/config': 'KUBE-VISIBLE' }
+  let home
+  const { h, results, requests } = await scenario({
+    files: { ...Object.fromEntries(Object.entries(canaries).map(([rel, text]) => [rel, `${text}\n`])), 'proj/notes.txt': 'WORKSPACE-OK\n' },
+    setup: (hh) => {
+      home = hh.home
+      writeFileSync(join(hh.dshHome, '.credentials.yaml'), 'version: 1\nrefs:\n  X: DSHCRED-CANARY\n', { mode: 0o600 })
+      symlinkSync(join(hh.home, '.ssh/id_test'), join(hh.home, 'proj/innocent.txt'))
+    },
+    rules: [
+      { when: 'read the key', reply: () => ({ tool: 'read', args: { file_path: join(home, '.ssh/id_test') } }) },
+      { when: 'read the link', reply: { tool: 'read', args: { file_path: 'innocent.txt' } } },
+      { when: 'read tilde', reply: { tool: 'read', args: { file_path: '~/.netrc' } } },
+      { when: 'run cat', reply: () => ({ tool: 'bash', args: { description: 'probe', command: `cat ${home}/.ssh/id_test ${home}/.config/gh/hosts.yml ${home}/.netrc ${home}/.dsh/.credentials.yaml ${home}/.kube/config notes.txt; test -S /run/user/$(id -u)/bus && echo BUS-VISIBLE; echo made > made.txt; echo BASH-RAN` } }) },
+      { when: 'read notes', reply: { tool: 'read', args: { file_path: 'notes.txt' } } },
+      { when: () => true, reply: { text: 'done' } },
+    ],
+    prompts: ['read the key', 'read the link', 'read tilde', 'run cat', 'read notes'],
+  })
+  try {
+    for (const r of results) assert.equal(r.code, 0, r.stderr)
+    const shown = [...new Set(requests.flatMap((r) => r.messages.filter((m) => m.role === 'tool').map((m) => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content)))))].join('\n')
+    assert.doesNotMatch(shown, /SSH-CANARY|GH-CANARY|NETRC-CANARY|DSHCRED-CANARY/, 'a secret reached the model')
+    assert.equal((shown.match(/credential location/g) ?? []).length, 3, shown.slice(0, 2000))
+    assert.doesNotMatch(shown, /BUS-VISIBLE/, 'the session bus reaches the keyring')
+    assert.match(shown, /BASH-RAN/)
+    assert.match(shown, /WORKSPACE-OK/)
+    assert.match(shown, /KUBE-VISIBLE/, '~/.kube is readable by default')
+    assert.equal(readFileSync(join(h.home, 'proj/made.txt'), 'utf8'), 'made\n', 'workspace writes still work')
+  } finally { h.cleanup() }
+})
+
+test('connectors: every Grafana tool marked read-only runs freely, every other one asks', async () => {
+  // Against the pinned binary, so a new mcp-grafana release cannot add a write that slips through.
+  const { decide, Config } = await import(join(runtimeDir, 'node_modules/dsh-linux-plugins/src/connector-approvals.js'))
+  const config = Config({})
+  const child = spawn(vendorGrafana, ['--usage-stats', 'disabled'], { env: { PATH: '/usr/bin:/bin', GRAFANA_URL: 'http://127.0.0.1:9', GRAFANA_SERVICE_ACCOUNT_TOKEN: 'x' }, stdio: ['pipe', 'pipe', 'ignore'] })
+  const tools = await new Promise((resolve, reject) => {
+    let buf = ''
+    child.stdout.on('data', (d) => {
+      buf += d
+      for (const line of buf.split('\n').slice(0, -1)) { const m = JSON.parse(line); if (m.id === 2) resolve(m.result.tools) }
+      buf = buf.split('\n').at(-1)
+    })
+    child.on('error', reject)
+    const send = (m) => child.stdin.write(`${JSON.stringify(m)}\n`)
+    send({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'test', version: '1' } } })
+    send({ jsonrpc: '2.0', method: 'notifications/initialized' })
+    send({ jsonrpc: '2.0', id: 2, method: 'tools/list' })
+  }).finally(() => child.kill())
+  assert.ok(tools.length > 50, `only ${tools.length} tools listed`)
+  // Kept asking on purpose (see GRAFANA_READ_TOOLS), or read-only in effect though unmarked.
+  const askAnyway = new Set(['alerting_manage_routing'])
+  const readAnyway = new Set(['generate_deeplink'])
+  const wrong = tools.filter((t) => {
+    const runsFreely = decide({ name: `mcp__grafana__${t.name}` }, config).action === 'pass'
+    const shouldRun = (t.annotations?.readOnlyHint === true && !askAnyway.has(t.name)) || readAnyway.has(t.name)
+    return runsFreely !== shouldRun
+  }).map((t) => `${t.name} (readOnly: ${t.annotations?.readOnlyHint ?? 'unset'})`)
+  assert.deepEqual(wrong, [])
+})
+
+const haveKeyring = ['secret-tool', 'dbus-run-session', 'gnome-keyring-daemon'].every((b) => spawnSync('sh', ['-c', `command -v ${b}`]).status === 0)
+
+test('keyring: the provider key is read from the Secret Service, not a file', { skip: !haveKeyring }, async () => {
+  const seed = [
+    'mkdir -p "$XDG_DATA_HOME/keyrings"',
+    'printf "[keyring]\\ndisplay-name=Login\\nctime=0\\nmtime=0\\nlock-on-idle=false\\nlock-after=false\\n" > "$XDG_DATA_HOME/keyrings/login.keyring"',
+    'echo login > "$XDG_DATA_HOME/keyrings/default"',
+    'printf "" | gnome-keyring-daemon --unlock --components=secrets >/dev/null 2>&1',
+    'printf "%s" keyring-secret-value | secret-tool store --label=t app dsh-linux kind ref name MOCK_API_KEY',
+    'exec "$@"',
+  ].join('; ')
+  const { h, results, requests } = await scenario({
+    rules: [{ when: 'hello', reply: { text: 'HELLO' } }],
+    wrap: ['dbus-run-session', '--', 'sh', '-c', seed, 'sh'],
+    // Private runtime dir too: the test daemon must not share a control socket with the user's own keyring.
+    extraEnv: (h) => ({ DSH_LINUX_CREDENTIALS: 'keyring', MOCK_API_KEY: '', DISPLAY: '', WAYLAND_DISPLAY: '', DBUS_SESSION_BUS_ADDRESS: '', XDG_RUNTIME_DIR: h.home }),
+    prompts: ['say hello'],
+  })
+  try {
+    assert.equal(results[0].code, 0, results[0].stderr)
+    assert.equal(requests[0]._auth, 'Bearer keyring-secret-value')
+    assert.ok(!existsSync(join(h.dshHome, '.credentials.yaml')), 'the file store should not be in use')
+  } finally { h.cleanup() }
+})
+
+test('plugins: install with no pnpm on the system, through the bundled one', async () => {
+  // dsh runs `pnpm` from PATH for every plugin install; a desktop session has none.
+  const dshVersion = JSON.parse(readFileSync(join(runtimeDir, 'node_modules/@deepseek-ai/dsh/package.json'), 'utf8')).version
+  const pnpmVersion = execFileSync(join(vendorBin, 'pnpm'), ['--version'], { encoding: 'utf8' }).trim()
+  const h = makeHome({ bundles: BUNDLES, files: {
+    'plugin/package.json': JSON.stringify({ name: 'dsh-linux-fixture-compatible', version: '1.0.0', private: true, type: 'module', main: 'index.js', engines: { dsh: dshVersion } }),
+    'plugin/index.js': 'export const name = "fixture"\nexport function apply() {}\n',
+  } })
+  try {
+    const r = await runDsh(h, ['add', join(h.home, 'plugin')], { plugin: true, env: { PATH: '/usr/bin:/bin' }, timeoutMs: 300_000 })
+    const out = `${r.stdout}${r.stderr}`
+    assert.equal(r.code, 0, out.slice(-1500))
+    assert.match(out, new RegExp(`using pnpm v${pnpmVersion.replaceAll('.', '\\.')}`))
+    assert.ok(existsSync(join(h.dir, 'node_modules/dsh-linux-fixture-compatible/package.json')))
+  } finally { h.cleanup() }
+})
+

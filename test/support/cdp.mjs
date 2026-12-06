@@ -1,0 +1,137 @@
+// Drive the real Electron app over the Chrome DevTools Protocol with Node's
+// built-in WebSocket: launch under Xvfb, attach to a window, run DOM steps.
+import { execFileSync, spawn } from 'node:child_process'
+import { readFileSync } from 'node:fs'
+import { createServer } from 'node:net'
+import { join, resolve } from 'node:path'
+
+const repo = resolve(import.meta.dirname, '../..')
+export const electronBin = join(repo, 'shell/node_modules/electron/dist/electron')
+
+export function freePort() {
+  return new Promise((res) => {
+    const srv = createServer().listen(0, '127.0.0.1', () => { const { port } = srv.address(); srv.close(() => res(port)) })
+  })
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
+/**
+ * Start the app. `command` defaults to the checkout (`electron shell/`);
+ * pass the installed binary to test a package. `wrap` prefixes the command
+ * (xvfb-run, dbus-run-session).
+ */
+export async function launchApp({ env, command, args = [], wrap = ['xvfb-run', '-a', '-s', '-screen 0 1440x920x24'] }) {
+  const port = await freePort()
+  const cmd = command ?? [electronBin, join(repo, 'shell')]
+  // A checkout's Electron has no root-owned sandbox helper and installing one
+  // needs root, so checkout runs go without Chromium's sandbox. Installed
+  // packages (command given) always run with it.
+  const devFlags = command ? [] : ['--no-sandbox']
+  // Under Xvfb, never pick up the desktop's Wayland session.
+  env = { ...env, XDG_SESSION_TYPE: 'x11', ELECTRON_OZONE_PLATFORM_HINT: 'x11' }
+  delete env.WAYLAND_DISPLAY
+  const argv = [...wrap, ...cmd, ...devFlags, '--ozone-platform=x11', `--remote-debugging-port=${port}`, ...args]
+  const child = spawn(argv[0], argv.slice(1), { env, stdio: ['ignore', 'pipe', 'pipe'], detached: true })
+  let output = ''
+  child.stdout.on('data', (d) => { output += d })
+  child.stderr.on('data', (d) => { output += d })
+  const attachPage = async (match, timeoutMs) => {
+    try { return await attach(port, match, timeoutMs) } catch (error) {
+      throw new Error(`${error.message}\napp output (tail):\n${output.slice(-3000)}`)
+    }
+  }
+  return { child, port, output: () => output, attach: attachPage, kill: () => killTree(child, port) }
+}
+
+// The app's main process: it carries the debugging port, is not a Chromium
+// helper (--type=), and is the innermost such process under the wrappers.
+function appMainPid(port) {
+  let pids
+  try { pids = execFileSync('pgrep', ['-f', `remote-debugging-port=${port}`], { encoding: 'utf8' }).trim().split('\n').map(Number) } catch { return undefined }
+  const procs = pids.flatMap((pid) => {
+    try {
+      if (readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes('--type=')) return []
+      return [{ pid, ppid: Number(readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ')[1].split(' ')[1]) }]
+    } catch { return [] }
+  })
+  return procs.find((p) => !procs.some((q) => q.ppid === p.pid))?.pid
+}
+
+// Stop the app first, as a logout would, so it shuts down its dsh host (its
+// own process group); signalling the whole wrapper group at once takes Xvfb
+// down under the app before it can, and the host outlives the test.
+function killTree(child, port) {
+  return new Promise((res) => {
+    if (child.exitCode !== null) return res()
+    const group = () => { try { process.kill(-child.pid, 'SIGTERM') } catch { child.kill('SIGTERM') } }
+    const timers = [setTimeout(group, 10_000), setTimeout(() => { try { child.kill('SIGKILL') } catch {} }, 18_000)]
+    // The wrapper can exit before Chromium's helpers, which then write into a
+    // home the test has already removed; wait for the whole group.
+    child.once('exit', async () => {
+      timers.forEach(clearTimeout)
+      const alive = () => { try { process.kill(-child.pid, 0); return true } catch { return false } }
+      for (let i = 0; i < 100 && alive(); i++) await new Promise((r) => setTimeout(r, 100))
+      if (alive()) try { process.kill(-child.pid, 'SIGKILL') } catch {}
+      res()
+    })
+    const main = appMainPid(port)
+    if (main) { try { process.kill(main, 'SIGTERM') } catch {} } else group()
+  })
+}
+
+export async function targets(port) {
+  try { return await (await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(3000) })).json() } catch { return [] }
+}
+
+/** Wait for a page target whose URL matches, then connect to it. */
+export async function attach(port, match, timeoutMs = 120_000) {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    const t = (await targets(port)).find((x) => x.type === 'page' && match(x.url))
+    if (t) return connect(t.webSocketDebuggerUrl, t.url)
+    await sleep(300)
+  }
+  throw new Error(`no page matching ${match} within ${timeoutMs}ms; targets: ${JSON.stringify((await targets(port)).map((x) => x.url))}`)
+}
+
+async function connect(wsUrl, url) {
+  const ws = new WebSocket(wsUrl)
+  await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej })
+  let id = 0
+  const pending = new Map()
+  ws.onmessage = (ev) => {
+    const msg = JSON.parse(ev.data)
+    if (msg.id && pending.has(msg.id)) { pending.get(msg.id)(msg); pending.delete(msg.id) }
+  }
+  const send = (method, params = {}) => new Promise((res, rej) => {
+    const n = ++id
+    pending.set(n, (msg) => (msg.error ? rej(new Error(`${method}: ${msg.error.message}`)) : res(msg.result)))
+    ws.send(JSON.stringify({ id: n, method, params }))
+  })
+  const evaluate = async (expression) => {
+    const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })
+    if (r.exceptionDetails) throw new Error(`evaluate failed: ${r.exceptionDetails.exception?.description ?? r.exceptionDetails.text}`)
+    return r.result.value
+  }
+  const waitFor = async (expression, { timeoutMs = 60_000, what = expression } = {}) => {
+    const deadline = Date.now() + timeoutMs
+    let last
+    while (Date.now() < deadline) {
+      try { last = await evaluate(expression); if (last) return last } catch (e) { last = e.message }
+      await sleep(250)
+    }
+    throw new Error(`timed out waiting for ${what} (last: ${JSON.stringify(last)?.slice(0, 300)})`)
+  }
+  // Type like a user: focus the element, then insert text through the input pipeline.
+  const typeInto = async (selector, text) => {
+    await evaluate(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); e.focus(); return true })()`)
+    await send('Input.insertText', { text })
+  }
+  // modifiers is CDP's bitmask: Alt 1, Ctrl 2, Meta 4, Shift 8.
+  const press = async (key, { code = key, keyCode = { Enter: 13 }[key] ?? 0, modifiers = 0 } = {}) => {
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, modifiers, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode })
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, modifiers, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode })
+  }
+  return { url, send, evaluate, waitFor, typeInto, press, close: () => ws.close() }
+}

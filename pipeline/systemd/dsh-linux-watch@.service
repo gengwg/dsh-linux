@@ -1,0 +1,9 @@
+# Desktop notices for the upgrade pipeline on a build host (instance name: the
+# host's ssh name). Install as a user unit on your own machine, not the host;
+# see README "Upgrades".
+[Unit]
+Description=Check the DSH for Linux build host %i
+
+[Service]
+Type=oneshot
+ExecStart=%h/projects/dsh-linux/vendor/x64/node/bin/node %h/projects/dsh-linux/pipeline/watch.mjs dshbuild@%i

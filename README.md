@@ -1,0 +1,100 @@
+# DSH for Linux
+
+A Linux desktop client for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (dsh). The official desktop app ships for macOS and Windows only; this runs the official dsh web app, unmodified, in a desktop window and adds the defaults that make it useful on day one.
+
+Community project, MIT licensed, not affiliated with DeepSeek. "DeepSeek Harness" is DeepSeek's trademark; this project follows its [brand guidelines](https://github.com/deepseek-ai/deepseek-harness/blob/main/BRAND_GUIDELINES.md).
+
+![First run: paste one key; your CLAUDE.md, skills and MCP servers are found](docs/screenshots/first-run.png)
+
+![Build mode: a command ran in the sandbox without asking; a connector message waits for approval with its payload shown](docs/screenshots/build-mode.png)
+
+Screenshots come from `node scripts/screenshots.mjs` (a throwaway home and a scripted model).
+
+## What you get
+
+- **One step to start.** Paste one API key (DeepSeek, OpenRouter or Anthropic; the provider is detected from the key) or pick a local Ollama model. The key goes into your system keyring.
+- **Modes.** Build (default, with `/plan`), Review (file-edit tools off; it is told not to change anything through the shell either, which the sandbox does not enforce) and Debug, generated from dsh's own standard preset so they track upstream. Debug also knows which system commands work from the sandbox (`journalctl`, `systemctl status`, `df` and so on) and has a read-only `user_services` tool for your own systemd services and timers, which the sandbox cannot reach.
+- **On-call mode, off by default.** For SREs: add `"oncall": { "hosts": ["bastion"] }` to `~/.config/dsh-linux/settings.json` and restart, and an On-call mode appears that briefs you from Grafana at the start of a shift and checks alerts against live data. Its `host_diagnostics` tool runs commands over ssh on the hosts you list, or on machines reached from them, from the app itself: the command sandbox still cannot reach `~/.ssh` or your ssh-agent. Read-only diagnostics (journalctl, dmesg -T, df, systemctl status, kubectl get/logs, crictl ps, nvidia-smi -q, cat or tail under /proc, /sys and /var/log, optionally under `sudo -n` and piped into grep, head, tail, wc, sort or uniq) run at once; any other command asks first, every time, showing the host and the exact command.
+- **Worktrees and pull requests.** In a git project, tick "New worktree" before the first message and the session works on its own branch under `.agents/worktrees/`, leaving your checkout alone; the model can also start one (`create_worktree`). A side panel shows the session's GitHub pull requests and GitLab merge requests (those of its current or pushed branch) with checks and diffs, read through your own `gh` and `glab` logins. GitLab is read-only here: it shows pipeline jobs, approvals and diffs, and never changes a merge request; list self-managed GitLab hosts in the `dsh-linux-forge-gitlab` row's `hosts`. This is dsh's experimental Change requests & worktrees bundle, on by default; turning it off on the Plugins page sticks.
+- **Parallel agents.** In Build, Review and Debug the model can hand tasks to subagents, which run at the same time and report back, and can run workflows. A subagent can start its own worktree, so two of them can change the same files without colliding. Agent teamwork, a shared task board the agents coordinate on, is off by default because it uses more tokens: turn it on for a session with "Enable agent teamwork" in the composer's model menu.
+- **Memory that other tools share.** [Engram](https://github.com/Gentleman-Programming/engram) (MIT) is bundled and connected. opencode and Claude Code can use the same store (`engram setup opencode`).
+- **Your existing context.** `~/.claude/CLAUDE.md`, `~/.claude/skills` and the skills of the Claude Code plugins you have enabled, `~/.agents/skills`, project `AGENTS.md`/`CLAUDE.md`, and, if you tick them, MCP servers from Claude Code and opencode.
+- **Connectors.** GitHub (read-only to start) and GitLab with a token; Grafana (Cloud or self-hosted) with a URL and a service-account token, through Grafana's own MCP server shipped in the package, with usage statistics off and its Loki and Prometheus cost guardrails on; Notion and Linear through dsh's official plugins from dsh 0.2.3. Add or change them under "Keys and connectors…" in the DSH menu or tray. A Viewer token is enough for reads; Grafana writes (dashboards, folders, silences) ask first and need an Editor token. Every connected tool's definition goes out with every request, so Grafana starts with its core areas only (search, datasources, Prometheus, Loki, dashboards, folders, alerting, OnCall, deeplinks, the raw API, user). To pick others, set `grafanaAreas` in `~/.config/dsh-linux/settings.json`, for example `["prometheus", "loki", "dashboard", "alerting", "oncall", "incident", "tempo"]`; the list is in `plugins/src/context.js`.
+- **Safe defaults that stay out of the way.** Commands run in dsh's sandbox without prompts. That sandbox only fences writes, so credential locations (`~/.ssh`, `~/.gnupg`, keyrings, `pass`, the gh, glab, gcloud and AWS logins, `.netrc`, `.git-credentials`, `.npmrc`, the MCP tokens in `~/.claude.json` and opencode's config, browser profiles, dsh's own key files) are hidden from every command and refused to the file tools, and commands cannot reach your session bus (and through it the keyring) or your ssh-agent; `~/.kube` stays readable for Debug, and `hiddenPaths` in settings.json adds more (`["~/.kube"]`). Commands still have the network, and MCP servers and plugins are not confined. A connector action that writes outside the machine (send, post, create, delete) asks first and shows what it will send. Chromium's sandbox is always on. dsh's feedback upload (which sends the session to DeepSeek when you rate a reply) is off, and its product analytics only run in the official desktop app.
+- **Cheap upgrades.** dsh is pinned and every new upstream release goes through an automated pipeline before it ships.
+
+dsh is a developer preview without a security audit (see its [SAFETY.md](https://github.com/deepseek-ai/deepseek-harness/blob/main/SAFETY.md)). This client reduces risk; it does not make dsh safe to point at anything you cannot afford to lose.
+
+## Install (Ubuntu 24.04 or newer)
+
+```sh
+sudo apt install ./dsh-linux_<version>_amd64.deb
+dsh-linux        # or "DSH for Linux" in the app grid
+```
+
+The package installs to `/opt/dsh-linux` with its own Node, dsh and Engram, and an AppArmor profile so Chromium's sandbox works on Ubuntu 24.04+. Settings live in `~/.config/dsh-linux/settings.json`, the dsh profile in `~/.dsh/profiles/linux`, logs in `~/.local/state/dsh-linux/dsh.log`. Change keys and connectors later from the tray icon or the DSH menu.
+
+## Layout
+
+| Path | What it is |
+|---|---|
+| `shell/` | Electron app: starts `dsh` on loopback, first-run setup, tray, packaging config |
+| `bundle/` | dsh bundle: our rows over `dsh-base` + `dsh-web-app`; `generated/presets.patch.yml` is derived from upstream |
+| `plugins/` | dsh plugins: context import and connectors, connector approvals, keyring credentials, mode tool policy, Debug's `user_services`, GitLab merge requests, shared settings |
+| `runtime/` | the pinned upstream dsh plus the bundle and plugins, exactly as shipped |
+| `packaging/` | third-party sources with checksums, curated plugin list, icons |
+| `pipeline/` | upgrade pipeline and its systemd timer |
+| `test/` | end-to-end tests: headless dsh, the desktop app over CDP, fresh-Ubuntu container runs |
+
+## Develop
+
+```sh
+npm run setup        # fetch Node + Engram (checksum-verified), install runtime, Electron
+npm start            # run from the checkout (no Chromium sandbox: the dev Electron has no root-owned helper)
+npm test             # unit + end-to-end (needs xvfb-run, gnome-keyring, secret-tool)
+npm run build        # dist/dsh-linux_<version>_amd64.deb
+npm run test:ubuntu  # install the .deb in fresh Ubuntu 26.04 and 24.04 containers and run the suites
+```
+
+After changing `bundle/` or `plugins/`, run `scripts/dev-install.sh` to copy them into `runtime/`.
+
+## Upgrades
+
+`node pipeline/upgrade.mjs --channel stable|edge [--build] [--apply]` takes the newest dsh on npm (`latest` for stable, `alpha` for edge) and, in a scratch copy of the repo: installs it, verifies npm registry signatures, regenerates the presets, checks that dsh's compatibility preflight still rejects an incompatible plugin, tries each curated plugin, runs the headless and desktop end-to-end suites, and builds a `.deb` into `dist/<channel>/`. It lists the upstream upgrade guides between the two versions for a human to read. Nothing in the checkout changes unless every check passed and `--apply` was given. Reports go to `~/.local/state/dsh-linux-pipeline/`.
+
+A candidate that already passed is not tested again unless you pass `--force`; failures are retried on the next run.
+
+To run it unattended on an always-on build host, give it a user of its own. Each new dsh release runs unreviewed in the tests, and as a separate user it cannot read your home (kubeconfigs, SSH keys, cloud CLIs) or reach your keyring:
+
+```sh
+sudo sh pipeline/systemd/setup-build-user.sh dshbuild   # creates the user and enables linger
+```
+
+Then, as `dshbuild`, clone the repo to `~/projects/dsh-linux` (a read-only deploy key is enough) and run:
+
+```sh
+cd ~/projects/dsh-linux
+node scripts/fetch-vendor.mjs                                   # pinned Node, Engram, pnpm and mcp-grafana, checksummed
+PATH=$PWD/vendor/x64/node/bin:$PATH npm --prefix shell ci      # Electron and electron-builder
+vendor/x64/node/bin/node shell/node_modules/electron/install.js  # Electron's binary, if npm skipped its install script
+mkdir -p ~/.config/systemd/user
+cp pipeline/systemd/dsh-linux-upgrade@.* ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now dsh-linux-upgrade@stable.timer dsh-linux-upgrade@edge.timer
+```
+
+The timers check every 6 hours, and each run first fast-forwards the checkout to the pushed branch; the two channels take turns. Built packages land in `~/projects/dsh-linux/dist/<channel>/` and reports in `~/.local/state/dsh-linux-pipeline/` of that user; `journalctl --user -u 'dsh-linux-upgrade@*'` shows each run.
+
+To hear about results, run the watcher on your own desktop machine, with the instance name set to the host's ssh name. It checks hourly over ssh without agent forwarding and shows a desktop notice when a channel fails or stable has a new tested package, with the `scp` command to fetch it:
+
+```sh
+cp pipeline/systemd/dsh-linux-watch@.* ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now dsh-linux-watch@<host>.timer
+```
+
+Also keep your ssh config from forwarding your agent to the build user; it runs unreviewed upstream code. Before any `Host <host>` block that sets `ForwardAgent yes`, add `Match originalhost <host> user dshbuild` with `ForwardAgent no`. Then close any shared connection that is still open with `ssh -O exit dshbuild@<host>`.
+
+## Plugins
+
+Built in: dsh's official bundles plus this repo's bundle and plugins. Offered (see `packaging/curated.json`): official `@deepseek-ai` plugins only for now. A plugin is listed only if it is official or reviewed, MIT/Apache-2.0/BSD licensed, active in the last 60 days, and passes the pipeline against the pinned dsh. Every third-party binary is pinned with its owner's checksum in `packaging/sources.json`.

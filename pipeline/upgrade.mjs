@@ -1,0 +1,278 @@
+#!/usr/bin/env node
+// Upgrade pipeline: try a new upstream dsh release against this repo and say
+// whether it is safe to ship. Runs everything in a scratch copy of the repo;
+// the checkout changes only with --apply, and only after every check passed.
+//
+//   node pipeline/upgrade.mjs [--channel stable|edge] [--candidate <version>]
+//                             [--apply] [--build] [--skip-app] [--force]
+//
+// stable follows npm's `latest` dist-tag, edge follows `alpha`. Exit 0: the
+// candidate passed (or nothing to do); 1: a check failed (report says which).
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { homedir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { parseArgs } from 'node:util'
+
+const repo = resolve(import.meta.dirname, '..')
+const { values: opt } = parseArgs({ options: {
+  channel: { type: 'string', default: 'stable' }, candidate: { type: 'string' }, apply: { type: 'boolean' },
+  build: { type: 'boolean' }, 'skip-app': { type: 'boolean' }, force: { type: 'boolean' },
+  // Stop after the install, coherence and plugin compatibility checks.
+  'only-compat': { type: 'boolean' },
+} })
+const TAGS = { stable: 'latest', edge: 'alpha' }
+if (!TAGS[opt.channel]) throw new Error(`unknown channel ${opt.channel}`)
+
+// Never pass a parent test runner's context down: a nested `node --test` that
+// inherits NODE_TEST_CONTEXT reports to that parent and exits 0 whatever happens.
+// Likewise drop an outer npm's npm_config_* (as under `npm test`): the inner
+// npm would read them as its own flags.
+const childEnv = (env = process.env) => {
+  const e = { ...env }
+  delete e.NODE_TEST_CONTEXT
+  for (const k of Object.keys(e)) if (/^npm_(config|lifecycle|package)_/i.test(k)) delete e[k]
+  return e
+}
+const sh = (cmd, args, o = {}) => spawnSync(cmd, args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, ...o, env: childEnv(o.env) })
+const readJson = (p) => JSON.parse(readFileSync(p, 'utf8'))
+const current = readJson(join(repo, 'runtime/package.json')).dependencies['@deepseek-ai/dsh']
+const candidate = opt.candidate ?? JSON.parse(execFileSync('npm', ['view', '@deepseek-ai/dsh', 'dist-tags', '--json'], { encoding: 'utf8' }))[TAGS[opt.channel]]
+// It names files and reaches notices on another machine: a plain version only.
+if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/.test(candidate ?? '')) throw new Error(`unexpected dsh version ${JSON.stringify(candidate)}`)
+// The tree under test: a pass is reused only for the same clean commit, and
+// only from a run at least as thorough as this one.
+const dirty = sh('git', ['status', '--porcelain'], { cwd: repo }).stdout?.trim() !== ''
+const commit = dirty ? undefined : sh('git', ['rev-parse', 'HEAD'], { cwd: repo }).stdout?.trim() || undefined
+const MODES = ['compat', 'no-app', 'full']
+const mode = opt['only-compat'] ? 'compat' : opt['skip-app'] ? 'no-app' : 'full'
+
+// semver order with prereleases: 0.2.2-rc.5 < 0.2.2 < 0.2.3-alpha.1
+const parse = (v) => { const [core, pre] = v.split('-'); return { core: core.split('.').map(Number), pre: pre ? pre.split('.') : [] } }
+function cmp(a, b) {
+  const x = parse(a); const y = parse(b)
+  for (let i = 0; i < 3; i++) if (x.core[i] !== y.core[i]) return x.core[i] - y.core[i]
+  if (!x.pre.length || !y.pre.length) return y.pre.length - x.pre.length
+  for (let i = 0; i < Math.max(x.pre.length, y.pre.length); i++) {
+    if (x.pre[i] === undefined) return -1
+    if (y.pre[i] === undefined) return 1
+    const n = Number(x.pre[i]) - Number(y.pre[i])
+    if (!Number.isNaN(n) && n !== 0) return n
+    if (Number.isNaN(n) && x.pre[i] !== y.pre[i]) return x.pre[i] < y.pre[i] ? -1 : 1
+  }
+  return 0
+}
+
+const report = { channel: opt.channel, current, candidate, commit, mode, startedAt: new Date().toISOString(), checks: [], ok: false }
+const outDir = join(process.env.XDG_STATE_HOME ?? join(homedir(), '.local/state'), 'dsh-linux-pipeline')
+mkdirSync(outDir, { recursive: true })
+
+function finish(code) {
+  report.finishedAt = new Date().toISOString()
+  // The scratch copy is kept only on request (DSH_LINUX_KEEP_WORK=1) for debugging.
+  if (report.workDir && process.env.DSH_LINUX_KEEP_WORK !== '1') rmSync(report.workDir, { recursive: true, force: true })
+  const file = join(outDir, `${candidate}-${opt.channel}.json`)
+  // Whole files only: the watcher may read while this runs.
+  for (const f of [file, join(outDir, 'latest.json')]) {
+    writeFileSync(`${f}.tmp`, `${JSON.stringify(report, null, 2)}\n`)
+    renameSync(`${f}.tmp`, f)
+  }
+  const lines = [`dsh ${current} -> ${candidate} (${opt.channel}): ${report.ok ? 'PASS' : 'FAIL'}`]
+  for (const c of report.checks) lines.push(`  ${c.ok ? 'ok  ' : 'FAIL'} ${c.name}${c.detail ? `: ${c.detail}` : ''}`)
+  if (report.guides?.length) lines.push(`  upstream upgrade guides to review: ${report.guides.join(', ')}`)
+  console.log(`${lines.join('\n')}\nreport: ${file}`)
+  process.exit(code)
+}
+
+function check(name, fn) {
+  let result
+  try { result = fn() } catch (error) { result = { ok: false, detail: error.message.split('\n').slice(0, 6).join(' | ') } }
+  report.checks.push({ name, ...result })
+  if (!result.ok) finish(1)
+  return result
+}
+
+// Last lines of a test runner's output, enough to see what failed.
+const tail = (r) => `${r.stdout ?? ''}${r.stderr ?? ''}`.trim().split('\n').filter((l) => /✖|not ok|Error|fail/i.test(l)).slice(0, 6).join(' | ')
+
+if (candidate === current && !opt.force) {
+  report.ok = true
+  report.checks.push({ name: 'up to date', ok: true, detail: `pinned ${current} is the ${opt.channel} release` })
+  finish(0)
+}
+// A dist-tag moved behind the pin is not an upgrade.
+if (cmp(candidate, current) < 0 && !opt.force) {
+  report.ok = true
+  report.checks.push({ name: 'up to date', ok: true, detail: `the ${opt.channel} release ${candidate} is older than the pinned ${current}` })
+  finish(0)
+}
+
+// The timer fires every few hours; a candidate that already passed (with a
+// build, when one is asked for) is not tested again. Failures are retried.
+const previous = join(outDir, `${candidate}-${opt.channel}.json`)
+if (!opt.force && existsSync(previous)) {
+  const last = readJson(previous)
+  if (last.ok && commit && last.commit === commit && MODES.indexOf(last.mode) >= MODES.indexOf(mode) && (!opt.build || last.checks.some((c) => c.name === 'build .deb' && c.ok))) {
+    console.log(`dsh ${current} -> ${candidate} (${opt.channel}): already passed at ${last.finishedAt}; --force to test again`)
+    process.exit(0)
+  }
+}
+
+// The pinned binaries (Node, Engram, pnpm) as packaging/sources.json names them
+// now: a pulled pin bump must reach the tests and the build. Checksum-verified;
+// a no-op when nothing changed.
+execFileSync(process.execPath, [join(repo, 'scripts/fetch-vendor.mjs')], { stdio: ['ignore', 'inherit', 'inherit'] })
+
+// 1. Scratch copy of the repo with the candidate pinned.
+const work = mkdtempSync(join(homedir(), '.cache', `dsh-linux-pipeline-${candidate}-`))
+report.workDir = work
+const skip = new Set(['node_modules', 'dist', 'vendor', '.git'])
+cpSync(repo, work, { recursive: true, filter: (src) => !skip.has(src.split('/').pop()) || src === repo })
+symlinkSync(join(repo, 'vendor'), join(work, 'vendor'))
+if (existsSync(join(repo, 'shell/node_modules'))) symlinkSync(join(repo, 'shell/node_modules'), join(work, 'shell/node_modules'))
+const runtimePkg = readJson(join(work, 'runtime/package.json'))
+runtimePkg.dependencies['@deepseek-ai/dsh'] = candidate
+writeFileSync(join(work, 'runtime/package.json'), `${JSON.stringify(runtimePkg, null, 2)}\n`)
+
+// Keep the lockfile so third-party packages stay at the versions the last
+// passing build shipped, but let every upstream (@deepseek-ai) package move
+// with dsh: a stale one left at the top level would shadow dsh's own copy.
+const lockPath = join(work, 'runtime/package-lock.json')
+if (existsSync(lockPath)) {
+  const lock = readJson(lockPath)
+  for (const key of Object.keys(lock.packages ?? {})) if (/(^|\/)node_modules\/@deepseek-ai\//.test(key)) delete lock.packages[key]
+  writeFileSync(lockPath, `${JSON.stringify(lock, null, 2)}\n`)
+}
+
+check('install candidate', () => {
+  const r = sh('npm', ['install', '--install-links', '--ignore-scripts', '--no-audit', '--no-fund', '--loglevel=error', '--save-exact', `@deepseek-ai/dsh@${candidate}`], { cwd: join(work, 'runtime') })
+  return { ok: r.status === 0 && existsSync(join(work, 'runtime/node_modules/@deepseek-ai/dsh/lib/bin.js')), detail: r.status === 0 ? undefined : r.stderr.slice(-400) }
+})
+
+check('npm registry signatures', () => {
+  const r = sh('npm', ['audit', 'signatures'], { cwd: join(work, 'runtime') })
+  const summary = `${r.stdout}${r.stderr}`.trim().split('\n').filter((l) => /verified|invalid|missing/i.test(l)).join('; ')
+  return { ok: r.status === 0, detail: summary.slice(0, 300) }
+})
+
+check('regenerate presets from upstream', () => {
+  const r = sh(process.execPath, [join(work, 'bundle/scripts/gen-presets.mjs'), join(work, 'runtime'), join(work, 'bundle/generated/presets.patch.yml')])
+  if (r.status !== 0) return { ok: false, detail: r.stderr.slice(-400) }
+  // The generated presets go into the runtime copy of the bundle too.
+  const s = sh('sh', ['-c', 'rm -rf node_modules/dsh-linux-bundle node_modules/dsh-linux-plugins && npm install --install-links --ignore-scripts --no-audit --no-fund --loglevel=error'], { cwd: join(work, 'runtime') })
+  return { ok: s.status === 0, detail: s.status === 0 ? undefined : s.stderr.slice(-300) }
+})
+
+// Our plugins import upstream packages by name from the runtime's top level.
+// That must be the exact copy dsh itself uses, or plugins load other code.
+check('upstream packages resolve to the versions dsh uses', () => {
+  const rt = join(work, 'runtime/node_modules')
+  const dshDir = join(rt, '@deepseek-ai/dsh')
+  const used = new Set()
+  for (const dir of ['plugins/src', 'bundle']) {
+    for (const f of readdirSync(join(work, dir), { recursive: true })) {
+      if (!/\.(m?js|cjs|yml)$/.test(f)) continue
+      for (const m of readFileSync(join(work, dir, f), 'utf8').matchAll(/@deepseek-ai\/[a-z0-9-]+/g)) used.add(m[0])
+    }
+  }
+  const wrong = []
+  for (const name of used) {
+    const top = join(rt, name, 'package.json')
+    if (!existsSync(top)) { wrong.push(`${name} missing at top level`); continue }
+    const nested = join(dshDir, 'node_modules', name, 'package.json')
+    const topV = readJson(top).version
+    if (existsSync(nested) && readJson(nested).version !== topV) wrong.push(`${name} top ${topV} vs dsh ${readJson(nested).version}`)
+  }
+  return { ok: wrong.length === 0, detail: wrong.length ? wrong.join('; ') : `${used.size} packages` }
+})
+
+// Upstream records each breaking change as an upgrade guide; list the ones
+// between the two versions so a human reads them before promoting to stable.
+const guidesDir = join(work, 'runtime/node_modules/@deepseek-ai/dsh/docs/upgrade-guide')
+if (existsSync(guidesDir)) {
+  report.guides = readdirSync(guidesDir).filter((d) => d.startsWith('v') && cmp(d.slice(1), current) >= 0 && cmp(d.slice(1), candidate) < 0)
+    .flatMap((v) => readdirSync(join(guidesDir, v)).map((item) => `${v}/${item}`))
+}
+
+const env = { ...process.env, DSH_LINUX_RUNTIME: join(work, 'runtime') }
+const nodeTest = (files, extra = {}) => sh(process.execPath, ['--test', '--test-concurrency=1', ...files], { cwd: work, env: { ...env, ...extra }, timeout: 1_800_000 })
+
+check('plugin unit tests', () => {
+  symlinkSync(join(work, 'runtime/node_modules'), join(work, 'plugins/node_modules'))
+  const files = readdirSync(join(work, 'plugins/test')).filter((f) => f.endsWith('.test.js')).map((f) => join('test', f))
+  const r = sh(process.execPath, ['--test', ...files], { cwd: join(work, 'plugins'), timeout: 300_000 })
+  return { ok: r.status === 0, detail: r.status === 0 ? undefined : tail(r) }
+})
+
+check('compatibility checker rejects a known-incompatible plugin', () => {
+  const r = nodeTest(['pipeline/test/compat.test.mjs'])
+  return { ok: r.status === 0, detail: r.status === 0 ? undefined : tail(r) }
+})
+
+// Only plugins that pass dsh's own preflight against this release are offered
+// with the build; the rest are reported. A `required` one failing fails the run,
+// and so does any install that broke for another reason: then nothing was checked.
+const curated = readJson(process.env.DSH_LINUX_CURATED ?? join(work, 'packaging/curated.json'))
+report.curated = []
+for (const entry of curated.plugins) {
+  const spec = entry.path ? resolve(repo, entry.path) : entry.version === 'match-dsh' ? `${entry.package}@${candidate}` : `${entry.package}@${entry.version}`
+  if (!entry.path) {
+    // Only a clean "no such version" counts as unpublished; a registry error must not skip a check.
+    const view = sh('npm', ['view', spec, 'version'])
+    if (view.status === 0 && view.stdout.trim() === '' || /E404/.test(view.stderr)) {
+      report.curated.push({ spec, status: 'not published for this dsh' })
+      if (entry.required) check(`curated plugin ${spec}`, () => ({ ok: false, detail: 'required, but not published for this dsh' }))
+      continue
+    }
+    if (view.status !== 0) check(`curated plugin ${spec}`, () => ({ ok: false, detail: `npm view failed: ${view.stderr.trim().split('\n').slice(-2).join(' | ')}` }))
+  }
+  const r = nodeTest(['pipeline/test/compat.test.mjs'], { DSH_LINUX_COMPAT_SPEC: spec })
+  const status = r.status === 0 ? 'compatible' : /refused by dsh preflight/.test(r.stdout + r.stderr) ? 'incompatible' : 'error'
+  report.curated.push({ spec, status, ...(status === 'compatible' ? {} : { detail: tail(r) }) })
+  if (status === 'error' || (status === 'incompatible' && entry.required)) check(`curated plugin ${spec}`, () => ({ ok: false, detail: tail(r) }))
+}
+report.offered = report.curated.filter((c) => c.status === 'compatible').map((c) => c.spec)
+check('curated plugins checked', () => ({ ok: true, detail: report.curated.map((c) => `${c.spec}: ${c.status}`).join('; ') }))
+
+if (opt['only-compat']) {
+  report.ok = true
+  rmSync(work, { recursive: true, force: true })
+  finish(0)
+}
+
+check('end-to-end: headless (context, memory, connectors, sandbox, keyring)', () => {
+  const r = nodeTest(['test/e2e/headless.test.mjs'])
+  return { ok: r.status === 0, detail: r.status === 0 ? undefined : tail(r) }
+})
+
+if (!opt['skip-app']) {
+  check('end-to-end: desktop app (first run, chat, approvals)', () => {
+    const r = nodeTest(['test/e2e/app.test.mjs'])
+    return { ok: r.status === 0, detail: r.status === 0 ? undefined : tail(r) }
+  })
+}
+
+if (opt.build) {
+  check('build .deb', () => {
+    // The pinned builder from shell/node_modules, never one npx would fetch.
+    const builder = join(work, 'shell/node_modules/.bin/electron-builder')
+    if (!existsSync(builder)) return { ok: false, detail: 'shell/node_modules is missing: run npm ci in shell/' }
+    const r = sh(builder, ['--config', 'electron-builder.config.cjs', '--linux', 'deb'], { cwd: join(work, 'shell'), timeout: 3_600_000 })
+    const debs = existsSync(join(work, 'dist')) ? readdirSync(join(work, 'dist')).filter((f) => f.endsWith('.deb')) : []
+    if (r.status !== 0 || !debs.length) return { ok: false, detail: r.stderr.slice(-400) }
+    const dest = join(repo, 'dist', opt.channel)
+    mkdirSync(dest, { recursive: true })
+    for (const d of debs) cpSync(join(work, 'dist', d), join(dest, d.replace('.deb', `+dsh${candidate}.deb`)))
+    writeFileSync(join(dest, `offered-plugins+dsh${candidate}.json`), `${JSON.stringify(report.offered, null, 2)}\n`)
+    return { ok: true, detail: `dist/${opt.channel}/${debs[0].replace('.deb', `+dsh${candidate}.deb`)}` }
+  })
+}
+
+report.ok = true
+if (opt.apply) {
+  // Only now does the checkout change: the pin, its lockfile, the presets.
+  for (const rel of ['runtime/package.json', 'runtime/package-lock.json', 'bundle/generated/presets.patch.yml']) cpSync(join(work, rel), join(repo, rel))
+  report.applied = true
+}
+rmSync(work, { recursive: true, force: true })
+finish(0)

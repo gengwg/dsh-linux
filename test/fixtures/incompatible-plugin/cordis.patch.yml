@@ -1,0 +1,3 @@
+- insert:
+    - id: fixture-incompatible
+      name: dsh-linux-fixture-incompatible

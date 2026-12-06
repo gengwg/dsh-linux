@@ -1,0 +1,12 @@
+# Upstream publishes every 3-6 days; checking every 6 hours keeps the lag short.
+[Unit]
+Description=Check for new upstream dsh releases (%i)
+
+[Timer]
+OnBootSec=15min
+OnUnitActiveSec=6h
+RandomizedDelaySec=20min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

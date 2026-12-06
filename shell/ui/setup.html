@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:">
+<title>DSH for Linux: set up</title>
+<link rel="stylesheet" href="setup.css">
+</head>
+<body>
+<main>
+  <header>
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#7AA7FF" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"></rect><path d="M8 9l3 3-3 3M13 15h3"></path></svg>
+    <span>DSH for Linux</span>
+  </header>
+  <h1 id="title">Paste a key and you are done</h1>
+  <p class="lead">Modes, memory, sandbox and the curated plugins are already set up.</p>
+  <p class="hint">DeepSeek Harness is a developer preview without a security audit. Commands run in a sandbox and connector writes ask first, but review what the agent does.</p>
+
+  <section class="card">
+    <label for="key">API key</label>
+    <input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-…  (DeepSeek, OpenRouter or Anthropic)">
+    <p id="detected" class="hint" aria-live="polite">The provider is detected from the key.</p>
+    <p class="hint">No key yet? <a href="#" data-url="https://platform.deepseek.com/api_keys">Get a DeepSeek key</a>, or a free <a href="#" data-url="https://openrouter.ai/keys">OpenRouter key</a> to use its free models (their providers may keep or train on your prompts; an account set to zero data retention cannot use them).</p>
+    <div id="ollama" hidden>
+      <p class="or">or run a local model, no key needed</p>
+      <label for="ollama-model">Ollama model on this machine</label>
+      <select id="ollama-model"></select>
+      <button id="use-ollama" type="button" class="secondary">Use local model</button>
+    </div>
+    <p id="store" class="hint secure"></p>
+  </section>
+
+  <section class="card">
+    <h2>Found on this machine</h2>
+    <ul id="found"></ul>
+    <div id="mcp-block" hidden>
+      <h3>MCP servers from your other tools</h3>
+      <p class="hint">Off by default: a server can read and act on your accounts. Tick the ones to use here.</p>
+      <ul id="mcp"></ul>
+    </div>
+    <h3>Connectors (optional)</h3>
+    <p class="hint">Official servers, signed in with your own token. Reads run freely; anything that writes asks you first.</p>
+    <label for="github">GitHub token <span class="src">read-only to start</span></label>
+    <input id="github" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_…">
+    <label for="gitlab" class="spaced">GitLab token <span class="src">fine-grained, with MCP access</span></label>
+    <input id="gitlab" type="password" autocomplete="off" spellcheck="false" placeholder="glpat-…">
+    <label for="grafana-url" class="spaced">Grafana URL <span class="src">Cloud or self-hosted</span></label>
+    <input id="grafana-url" type="url" autocomplete="off" spellcheck="false" placeholder="https://yours.grafana.net">
+    <label for="grafana" class="spaced">Grafana service account token <span class="src">Viewer to read, Editor to change</span></label>
+    <input id="grafana" type="password" autocomplete="off" spellcheck="false" placeholder="glsa_…">
+    <label id="legacy" class="check" hidden><input type="checkbox" id="copy-legacy" checked> <span id="legacy-text"></span></label>
+  </section>
+
+  <p id="error" class="error" role="alert"></p>
+  <div class="actions">
+    <button id="start" type="button" class="primary" disabled>Start</button>
+    <button id="skip" type="button" class="link">Skip, I will add a model in Settings</button>
+  </div>
+</main>
+<script src="setup.js"></script>
+</body>
+</html>

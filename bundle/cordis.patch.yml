@@ -1,0 +1,106 @@
+# The DSH Linux bundle: applied after @deepseek-ai/dsh-base and
+# @deepseek-ai/dsh-web-app, before the user's own cordis.patch.yml, which can
+# override or disable any row below by id. The agent presets (Build, Review,
+# Debug) are generated from upstream's standard preset: see generated/.
+#
+# Launcher environment (set by the dsh-linux shell, absent elsewhere):
+#   DSH_LINUX_ENGRAM       path of the bundled Engram binary; no memory row without it
+#   DSH_LINUX_CREDENTIALS  "keyring" when a Secret Service answered at launch
+
+- insert:
+    # ~/.claude/CLAUDE.md as user-global instructions, the memory guide, and
+    # MCP servers the user chose to import from Claude Code and opencode.
+    - id: dsh-linux-context
+      name: dsh-linux-plugins/context
+
+    # Connector writes (send, post, create, delete) ask first; reads never do.
+    - id: dsh-linux-connector-approvals
+      name: dsh-linux-plugins/connector-approvals
+
+    # File tools refuse credential locations (~/.ssh, keyrings, CLI tokens; the
+    # list is in dsh-linux-plugins/secret-paths.cjs). The sandbox row below
+    # hides the same paths from commands.
+    - id: dsh-linux-secret-paths
+      name: dsh-linux-plugins/secret-paths
+
+    # GitLab merge requests in the Change requests panel, beside upstream's
+    # GitHub provider: read-only, through your own glab login on the host.
+    # Inactive while the Change requests & worktrees bundle is turned off.
+    - id: dsh-linux-forge-gitlab
+      name: dsh-linux-plugins/forge-gitlab
+
+    # Shared long-term memory. The same store (~/.engram) is what Engram's
+    # setup for opencode and Claude Code points at, so memories cross tools.
+    - id: mcp-memory
+      name: '@deepseek-ai/dsh-mcp-client'
+      disabled: !!js "!process.env.DSH_LINUX_ENGRAM"
+      config:
+        serverName: memory
+        transport: stdio
+        command: !!js "process.env.DSH_LINUX_ENGRAM"
+        # One server serves every workspace, so its cwd cannot name the project:
+        # dsh's own notes go to a "personal" project and searches span all
+        # projects (see the memory guide). Five core tools only; Engram's full
+        # agent profile adds ~20 tool definitions to every request.
+        args: ['mcp', '--project', 'personal', '--tools=mem_save,mem_search,mem_context,mem_get_observation,mem_update']
+        env:
+          ENGRAM_NO_UPDATE_CHECK: '1'
+        toolCallTimeoutMs: 30000
+
+    # Keys and connector grants in the desktop keyring instead of a plaintext
+    # file. Only one credentials provider may run; the file store below steps
+    # aside when this one is selected.
+    - id: credentials-keyring
+      name: dsh-linux-plugins/keyring
+      disabled: !!js "process.env.DSH_LINUX_CREDENTIALS !== 'keyring'"
+
+# Claude Code skills for compositions that do not use our presets (headless,
+# acp); the generated presets add the same root for interactive sessions.
+- id: skill-filesystem
+  name: '@deepseek-ai/dsh-skill-filesystem'
+  config:
+    customSkillDirs:
+      - !!js "process.getBuiltinModule('node:path').join(process.env.HOME ?? process.getBuiltinModule('node:os').homedir(), '.claude', 'skills')"
+# Skills of enabled Claude Code plugins, in every composition: interactive
+# sessions see top-level skill providers too. Inserted rows go last, after
+# skill-filesystem, so ~/.claude/skills wins a name clash.
+- insert:
+    - id: skill-claude-plugins
+      name: dsh-linux-plugins/claude-plugin-skills
+
+# Upstream uploads a session, context included, when you rate a reply or leave
+# feedback (FEEDBACK_ONLY). Off here; set mode: FEEDBACK_ONLY in your own patch
+# to share feedback with DeepSeek. Product analytics only run in the official
+# desktop profile and stay off.
+- id: session-telemetry-otel
+  name: '@deepseek-ai/dsh-session-telemetry-otel'
+  config:
+    mode: DISABLED
+
+# dsh's sandbox fences writes only, so every confined command could read your
+# keys. Each one runs through sandbox-runner.sh, which masks the credential
+# locations with bwrap. Without a working bwrap commands fail and say why,
+# rather than fall back to Landlock, which cannot hide a path.
+- id: sandbox
+  name: '@deepseek-ai/dsh-sandbox-local'
+  config:
+    runnerCommand: !!js "process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/secret-paths.cjs').sandboxConfig().runnerCommand"
+    runnerFailureSignatures: !!js "process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/secret-paths.cjs').sandboxConfig().runnerFailureSignatures"
+
+- id: credentials
+  name: '@deepseek-ai/dsh-credentials-local'
+  disabled: !!js "process.env.DSH_LINUX_CREDENTIALS === 'keyring'"
+
+# Models: the first-run key decides the starting model, and only providers the
+# user added a key for appear in the model picker. Both are defaults; the
+# Models page writes the user's layer, which wins.
+- id: agent-default-model
+  name: '@deepseek-ai/dsh-agent-default-model'
+  config:
+    provider: !!js "process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/settings.cjs').defaultModel().provider"
+    model: !!js "process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/settings.cjs').defaultModel().model"
+
+- id: llm-pi-ai
+  name: '@deepseek-ai/dsh-llm-pi-ai'
+  config:
+    providers: !!js "process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/settings.cjs').llmProviders()"

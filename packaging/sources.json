@@ -1,0 +1,67 @@
+{
+  "_comment": "Every third-party artifact the package ships that does not come from the npm lockfile. Each entry pins an exact version and the checksum published by its owner (SHA-256, or for an npm tarball the registry's SHA-512 integrity); scripts/fetch-vendor.mjs refuses anything that does not match. npm packages (dsh and its dependencies) are pinned by runtime/package-lock.json and checked with `npm audit signatures`.",
+  "node": {
+    "why": "Standalone Node for the dsh host: upstream reports sharp crashing under Electron's Node mode on Linux, and dsh needs Node >= 24.9.",
+    "owner": "OpenJS Foundation (nodejs.org)",
+    "license": "MIT",
+    "version": "24.23.0",
+    "urls": {
+      "x64": "https://nodejs.org/dist/v24.23.0/node-v24.23.0-linux-x64.tar.xz",
+      "arm64": "https://nodejs.org/dist/v24.23.0/node-v24.23.0-linux-arm64.tar.xz"
+    },
+    "sha256": {
+      "x64": "2fc22187ff0f84142061112bb34fa8e1f5161172f0735b8aa98ba45917fa2369",
+      "arm64": "2887a787e600588c0bac69748f8544b5627aff1e6957634225e6f59940297d7b"
+    },
+    "checksumSource": "https://nodejs.org/dist/v24.23.0/SHASUMS256.txt",
+    "binary": "bin/node"
+  },
+  "engram": {
+    "why": "Default long-term memory. MIT, single binary, no LLM or network needed; one of the three reference memory servers in dsh's own guide (docs/user/guide/mcp-memory.md).",
+    "owner": "Gentleman-Programming/engram (community project, not DeepSeek)",
+    "license": "MIT",
+    "version": "3.7.2",
+    "urls": {
+      "x64": "https://github.com/Gentleman-Programming/engram/releases/download/v3.7.2/engram_3.7.2_linux_amd64.tar.gz",
+      "arm64": "https://github.com/Gentleman-Programming/engram/releases/download/v3.7.2/engram_3.7.2_linux_arm64.tar.gz"
+    },
+    "sha256": {
+      "x64": "8db9d5db1c1574b8b830aac4ffbe86c024014aed6b9a3f0406ac3361a152cdf0",
+      "arm64": "cdbbcb68d3e842d3e52e27edccef55e6fe98ce3cdbc90cd79894323b029efb50"
+    },
+    "checksumSource": "https://github.com/Gentleman-Programming/engram/releases/download/v3.7.2/checksums.txt",
+    "binary": "engram"
+  },
+  "pnpm": {
+    "why": "dsh installs and removes every plugin with pnpm from PATH, and a desktop session has none. 11.x is the major dsh's plugin-manager docs are written against. Run by the bundled Node through bin/pnpm.",
+    "owner": "pnpm (pnpm.io)",
+    "license": "MIT",
+    "version": "11.29.0",
+    "urls": {
+      "x64": "https://registry.npmjs.org/pnpm/-/pnpm-11.29.0.tgz",
+      "arm64": "https://registry.npmjs.org/pnpm/-/pnpm-11.29.0.tgz"
+    },
+    "integrity": {
+      "x64": "sha512-2RP5s3zV/meABS6Al3Ttq7e9z2mm5tm4/Ts4vAUvqKfYkbbCAaOPtQSgf/zi5ejCYu9U+49X22LyLTU6MLyKlg==",
+      "arm64": "sha512-2RP5s3zV/meABS6Al3Ttq7e9z2mm5tm4/Ts4vAUvqKfYkbbCAaOPtQSgf/zi5ejCYu9U+49X22LyLTU6MLyKlg=="
+    },
+    "checksumSource": "https://registry.npmjs.org/pnpm/11.29.0 (dist.integrity)",
+    "binary": "bin/pnpm.mjs"
+  },
+  "mcp-grafana": {
+    "why": "Grafana connector. dsh has no OAuth for remote MCP servers, so Grafana Cloud's hosted server is out of reach; Grafana's own open-source server runs locally with a service-account token from the keyring, against Grafana Cloud or self-hosted Grafana.",
+    "owner": "Grafana Labs (grafana/mcp-grafana)",
+    "license": "Apache-2.0",
+    "version": "2.5.0",
+    "urls": {
+      "x64": "https://github.com/grafana/mcp-grafana/releases/download/v2.5.0/mcp-grafana_Linux_x86_64.tar.gz",
+      "arm64": "https://github.com/grafana/mcp-grafana/releases/download/v2.5.0/mcp-grafana_Linux_arm64.tar.gz"
+    },
+    "sha256": {
+      "x64": "2bea698df95be43c5e2210db3f4d085e71a1a4446f3482cbe67e0bc5cc6b1af6",
+      "arm64": "2a511da7c2dd27ee734b4d65aae86b13551dbbdc2507554575cc6a4b8fe0643c"
+    },
+    "checksumSource": "https://github.com/grafana/mcp-grafana/releases/download/v2.5.0/mcp-grafana_2.5.0_checksums.txt",
+    "binary": "mcp-grafana"
+  }
+}

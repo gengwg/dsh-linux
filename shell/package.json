@@ -1,0 +1,24 @@
+{
+  "name": "dsh-linux",
+  "productName": "DSH for Linux",
+  "version": "0.3.0-beta.4",
+  "private": true,
+  "description": "A Linux desktop client for DeepSeek Harness (dsh): the official dsh web app in a desktop window, with curated defaults.",
+  "license": "MIT",
+  "homepage": "https://github.com/gengwg/dsh-linux",
+  "author": "gengwg <gengwg@users.noreply.github.com>",
+  "type": "module",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.js"
+  },
+  "devDependencies": {
+    "electron": "44.12.1",
+    "electron-builder": "26.18.0"
+  },
+  "allowScripts": {
+    "electron@44.12.1": true
+  },
+  "desktopName": "dsh-linux.desktop"
+}

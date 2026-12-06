@@ -1,0 +1,10 @@
+{
+  "name": "dsh-linux-fixture-incompatible",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Test fixture: a plugin that declares support for an old dsh only. The upgrade pipeline must report it as incompatible.",
+  "type": "module",
+  "main": "index.js",
+  "engines": { "dsh": "0.1.0" },
+  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } }
+}

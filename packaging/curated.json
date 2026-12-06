@@ -1,0 +1,7 @@
+{
+  "_comment": "Plugins this distribution offers beyond what it bundles. The upgrade pipeline installs each one with dsh's own compatibility preflight against every candidate dsh release. Admission rules: official (publisher @deepseek-ai) or reviewed, MIT/Apache-2.0/BSD, commit within 60 days, passes the pipeline. `version: match-dsh` means the official package published alongside the same dsh release.",
+  "plugins": [
+    { "package": "@deepseek-ai/dsh-notion", "version": "match-dsh", "kind": "connector", "publisher": "DeepSeek", "license": "MIT", "required": false, "why": "Notion's hosted MCP server with OAuth sign-in." },
+    { "package": "@deepseek-ai/dsh-linear", "version": "match-dsh", "kind": "connector", "publisher": "DeepSeek", "license": "MIT", "required": false, "why": "Linear's hosted MCP server with OAuth sign-in." }
+  ]
+}

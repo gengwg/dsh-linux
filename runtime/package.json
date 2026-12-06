@@ -1,0 +1,11 @@
+{
+  "name": "dsh-linux-runtime",
+  "private": true,
+  "description": "The dsh runtime shipped in the package: the pinned upstream dsh plus this repo's bundle and plugins. The pin is bumped only by the upgrade pipeline after its checks pass.",
+  "dependencies": {
+    "@deepseek-ai/dsh": "0.2.2-rc.5",
+    "dsh-linux-bundle": "file:../bundle",
+    "dsh-linux-plugins": "file:../plugins",
+    "yaml": "2.9.1"
+  }
+}
