@@ -104,7 +104,10 @@ function showRestartPending(on) {
     const item = menu?.getMenuItemById('restart-now')
     if (item) item.visible = on
   }
-  // Linux menus do not redraw on their own after a visibility change.
+  redrawMenus()
+}
+// Linux menus do not redraw on their own after an item changes.
+function redrawMenus() {
   const appMenu = Menu.getApplicationMenu()
   if (appMenu) Menu.setApplicationMenu(appMenu)
   if (tray && trayMenu) tray.setContextMenu(trayMenu)
@@ -264,7 +267,7 @@ async function openMain(useKeyring) {
     // Keep our own name in the title bar: this is a community client, and the
     // page's "DeepSeek Harness" title would read as the official app.
     mainWindow.on('page-title-updated', (event) => event.preventDefault())
-    mainWindow.webContents.on('dom-ready', () => mainWindow.webContents.executeJavaScript(installPageKeysScript).catch(() => {}))
+    mainWindow.webContents.on('dom-ready', () => mainWindow.webContents.executeJavaScript(`window.__dshLinuxTypeToFocus = ${typeToFocus};${installPageKeysScript}`).catch(() => {}))
     mainWindow.once('ready-to-show', () => mainWindow.show())
     mainWindow.on('close', (event) => {
       // Keep agents running when the window closes if a tray icon can bring it back.
@@ -354,6 +357,30 @@ async function runOncall() {
   if (!(await poll(selectRowScript(title), 20_000))) notice(`The on-call session ${title} is ready`, 'Open it from the sidebar.')
 }
 
+// Typing outside a text field goes to the message box (page-keys.js) unless
+// settings.typeToFocus is false; the menus switch it without a reload.
+let settingsModule
+let typeToFocus = true
+function typeToFocusItem() {
+  return { id: 'type-to-focus', type: 'checkbox', label: 'Typing goes to the message box', checked: typeToFocus, click: (item) => setTypeToFocus(item.checked) }
+}
+// A setting that cannot be saved stays as it was, so the menus, the page and
+// settings.json agree.
+function setTypeToFocus(on) {
+  try {
+    settingsModule.writeSettings({ typeToFocus: on }, env)
+    typeToFocus = on
+  } catch (error) {
+    notice('Could not save the setting', `${error.message}\n\n${settingsModule.settingsPath(env)}`)
+  }
+  for (const menu of [Menu.getApplicationMenu(), trayMenu]) {
+    const item = menu?.getMenuItemById('type-to-focus')
+    if (item) item.checked = typeToFocus
+  }
+  redrawMenus()
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.executeJavaScript(`window.__dshLinuxTypeToFocus = ${typeToFocus}`).catch(() => {})
+}
+
 function createTray() {
   if (!existsSync(paths.icon)) return
   try {
@@ -364,6 +391,7 @@ function createTray() {
     { label: 'Show DSH', click: () => showMain() },
     { id: 'restart-now', label: 'Restart now (stops running tasks)', visible: restarts.waiting, click: () => restarts.now() },
     { label: 'Keys and connectors…', click: () => reconfigure() },
+    typeToFocusItem(),
     { label: 'Open log', click: () => shell.openPath(logFile) },
     { type: 'separator' },
     { label: 'Quit', click: () => { quitting = true; app.quit() } },
@@ -389,15 +417,16 @@ if (!app.requestSingleInstanceLock()) {
   app.on('window-all-closed', () => { if (!tray && mainWindow) app.quit() })
 
   app.whenReady().then(async () => {
+    const settings = settingsModule = await loadSettingsModule(paths.runtime)
+    typeToFocus = settings.readSettings(env).typeToFocus !== false
     app.setAboutPanelOptions(aboutPanelOptions({ appVersion: app.getVersion(), runtime: paths.runtime, icon: existsSync(paths.icon) ? paths.icon : undefined }))
     Menu.setApplicationMenu(Menu.buildFromTemplate([
-      { label: 'DSH', submenu: [{ role: 'about', label: 'About DSH for Linux' }, { type: 'separator' }, { label: 'Keys and connectors…', click: () => reconfigure() }, { id: 'restart-now', label: 'Restart now (stops running tasks)', visible: false, click: () => restarts.now() }, { role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { label: 'Quit', accelerator: 'Ctrl+Q', click: () => { quitting = true; app.quit() } }] },
+      { label: 'DSH', submenu: [{ role: 'about', label: 'About DSH for Linux' }, { type: 'separator' }, { label: 'Keys and connectors…', click: () => reconfigure() }, typeToFocusItem(), { id: 'restart-now', label: 'Restart now (stops running tasks)', visible: false, click: () => restarts.now() }, { role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { label: 'Quit', accelerator: 'Ctrl+Q', click: () => { quitting = true; app.quit() } }] },
       { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' },
     ]))
     ensureProfile(env)
     const useKeyring = env.DSH_LINUX_CREDENTIALS_OVERRIDE ? env.DSH_LINUX_CREDENTIALS_OVERRIDE === 'keyring' : keyringAvailable()
     currentKeyring = useKeyring
-    const settings = await loadSettingsModule(paths.runtime)
     if (!settings.readSettings(env).setupDone) {
       try { await runSetup(useKeyring) } catch { app.quit(); return }
     }
