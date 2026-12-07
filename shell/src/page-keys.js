@@ -17,7 +17,8 @@
 // the character lands there, as in other agent apps. Space is left to buttons.
 // The shell turns this off with window.__dshLinuxTypeToFocus = false
 // (settings.typeToFocus): with a Chinese input method on, the first key is lost
-// instead of starting the word.
+// instead of starting the word. Ctrl+V moves focus the same way, switch or not,
+// since a paste has no input-method problem; dsh's own paste handling then runs.
 export const installPageKeysScript = `(() => {
   if (window.__dshLinuxPageKeys) return
   window.__dshLinuxPageKeys = true
@@ -37,9 +38,12 @@ export const installPageKeysScript = `(() => {
   const inDialog = (el) => el instanceof Element && !!el.closest('[role=dialog],[role=menu],[role=listbox]')
   const typing = (el) => el instanceof Element && (el.isContentEditable || !!el.closest('input,textarea,select'))
   const toComposer = (event) => {
-    if (window.__dshLinuxTypeToFocus === false) return
-    if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing || event.defaultPrevented) return
-    if (event.key.length !== 1 || event.key === ' ') return
+    if (event.defaultPrevented) return
+    if (!only(event, 'KeyV', false)) {
+      if (window.__dshLinuxTypeToFocus === false) return
+      if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return
+      if (event.key.length !== 1 || event.key === ' ') return
+    }
     const active = document.activeElement
     if (typing(active) || inDialog(active)) return
     const composer = [...document.querySelectorAll('[contenteditable=true]')].find((c) => c.getClientRects().length && !inDialog(c))
