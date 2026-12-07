@@ -66,7 +66,7 @@ async function showMain() {
     try { appendFileSync(logFile, `--- ${new Date().toISOString()} the package was updated while running; asking to restart\n`) } catch {}
     const { response } = await dialog.showMessageBox({
       type: 'info', message: 'DSH for Linux was updated',
-      detail: 'A new version was installed while this one was running. Restart to use it; until then the window may stay blank.',
+      detail: 'A new version was installed while this one was running. Restart to use it.',
       buttons: ['Restart now', 'Later'], defaultId: 0, cancelId: 1,
     })
     askingRestart = false

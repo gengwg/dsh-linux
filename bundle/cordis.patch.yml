@@ -91,6 +91,17 @@
   name: '@deepseek-ai/dsh-credentials-local'
   disabled: !!js "process.env.DSH_LINUX_CREDENTIALS === 'keyring'"
 
+# dsh-web-app polls every client bundle twice a second and hot-swaps a changed
+# one into the open page, for its own development rebuilds. In an installed app
+# bundles change only when a package upgrade rewrites them all, and the swap
+# then leaves the window blank until a restart. The longest interval a Node
+# timer takes (2^31 - 1 ms, 24.8 days; longer ones fire at once) stops the
+# polling; plugin list updates still reach the page over the same channel.
+- id: client-hmr
+  name: '@deepseek-ai/dsh-client-hmr'
+  config:
+    pollIntervalMs: !!js "2 ** 31 - 1"
+
 # Models: the first-run key decides the starting model, and only providers the
 # user added a key for appear in the model picker. Both are defaults; the
 # Models page writes the user's layer, which wins.

@@ -2,7 +2,7 @@
 // dsh web UI, our bundle, a scripted model, driven over CDP like a user would.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
@@ -489,6 +489,44 @@ test('app: with typeToFocus off, typing outside a text field stays out of the me
     await page.press('v', { code: 'KeyV', keyCode: 86, modifiers: 2 })
     await page.waitFor(`${composerText} === 'draftpasted'`, { what: 'Ctrl+V from the page to paste into the message box', timeoutMs: 5_000 })
   } finally {
+    await app.kill()
+    h.cleanup()
+  }
+})
+
+// A package upgrade rewrites every client bundle under the running app; dsh's
+// development bundle polling then hot-swapped them all into the page and left it blank.
+test('app: a client bundle changing on disk is not pushed into the open page', { skip: !canRun }, async () => {
+  const h = makeHome({ bundles: BUNDLES, files: { 'proj/README.md': 'hello\n' } })
+  mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
+  writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
+  const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+  delete env.DISPLAY
+  const bundle = resolve(import.meta.dirname, '../../runtime/node_modules/@deepseek-ai/dsh-api-gateway/lib/client.browser.js')
+  const { atime, mtime } = statSync(bundle)
+  const app = await launchApp({ env, command: appCommand })
+  try {
+    const page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
+    await openWorkspace(page)
+    // Collect the raw SSE text; a failed fetch or read is kept to report.
+    await page.evaluate(`(() => {
+      window.__frames = ''
+      window.__frameError = ''
+      fetch('/plugins/events').then(async (r) => {
+        const reader = r.body.getReader()
+        const text = new TextDecoder()
+        for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) window.__frames += text.decode(chunk.value)
+      }).catch((e) => { window.__frameError = String(e) })
+    })()`)
+    const channelError = `window.__frameError && Promise.reject(new Error(window.__frameError))`
+    await page.waitFor(`${channelError} || window.__frames.includes('"type":"graph"')`, { what: 'the plugin events channel', timeoutMs: 10_000 })
+    utimesSync(bundle, new Date(), new Date())
+    await new Promise((r) => setTimeout(r, 2500))
+    assert.equal(await page.evaluate(`window.__frameError`), '', 'the events channel stayed open')
+    assert.equal(await page.evaluate(`window.__frames.includes('"type":"rebuilt"')`), false, 'no rebuilt frame for the changed bundle')
+    assert.ok(await page.evaluate('document.body.innerText.length') > 0, 'the page still shows its content')
+  } finally {
+    utimesSync(bundle, atime, mtime)
     await app.kill()
     h.cleanup()
   }
