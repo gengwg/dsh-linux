@@ -508,10 +508,21 @@ test('app: a client bundle changing on disk is not pushed into the open page', {
   try {
     const page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
     await openWorkspace(page)
-    await page.evaluate(`(() => { window.__frames = ''; fetch('/plugins/events').then(async (r) => { const reader = r.body.getReader(); const text = new TextDecoder(); for (;;) { const { value, done } = await reader.read(); if (done) return; window.__frames += text.decode(value) } }) })()`)
-    await page.waitFor(`window.__frames.includes('"type":"graph"')`, { what: 'the plugin events channel', timeoutMs: 10_000 })
+    // Collect the raw SSE text; a failed fetch or read is kept to report.
+    await page.evaluate(`(() => {
+      window.__frames = ''
+      window.__frameError = ''
+      fetch('/plugins/events').then(async (r) => {
+        const reader = r.body.getReader()
+        const text = new TextDecoder()
+        for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) window.__frames += text.decode(chunk.value)
+      }).catch((e) => { window.__frameError = String(e) })
+    })()`)
+    const channelError = `window.__frameError && Promise.reject(new Error(window.__frameError))`
+    await page.waitFor(`${channelError} || window.__frames.includes('"type":"graph"')`, { what: 'the plugin events channel', timeoutMs: 10_000 })
     utimesSync(bundle, new Date(), new Date())
     await new Promise((r) => setTimeout(r, 2500))
+    assert.equal(await page.evaluate(`window.__frameError`), '', 'the events channel stayed open')
     assert.equal(await page.evaluate(`window.__frames.includes('"type":"rebuilt"')`), false, 'no rebuilt frame for the changed bundle')
     assert.ok(await page.evaluate('document.body.innerText.length') > 0, 'the page still shows its content')
   } finally {
