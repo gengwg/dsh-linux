@@ -6,6 +6,7 @@
   "type": "module",
   "license": "MIT",
   "exports": {
+    ".": "./src/agent-session-import/index.js",
     "./tool-policy": "./src/tool-policy.js",
     "./connector-approvals": "./src/connector-approvals.js",
     "./context": "./src/context.js",
@@ -13,7 +14,10 @@
     "./forge-gitlab": "./src/forge-gitlab.js",
     "./user-services": "./src/user-services.js",
     "./claude-plugin-skills": "./src/claude-plugin-skills.js",
+    "./opencode-skills": "./src/opencode-skills.js",
     "./oncall-hosts": "./src/oncall-hosts.js",
+    "./agent-session-import": "./src/agent-session-import/index.js",
+    "./client": "./src/client.js",
     "./settings": "./src/settings.js",
     "./package.json": "./package.json",
     "./settings.cjs": "./src/settings.cjs",
@@ -23,6 +27,17 @@
   "files": [
     "src"
   ],
+  "dsh": {
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-api-session-controller",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-sidebar"
+      ]
+    }
+  },
   "scripts": {
     "test": "node --test test/*.test.js"
   }
