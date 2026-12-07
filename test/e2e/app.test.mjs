@@ -468,7 +468,7 @@ test('app: typing while nothing has focus goes into the message box', { skip: !c
   }
 })
 
-test('app: with typeToFocus off, typing outside a text field stays out of the message box', { skip: !canRun }, async () => {
+test('app: with typeToFocus off, typing outside a text field stays out of the message box but Ctrl+V pastes into it', { skip: !canRun }, async () => {
   const h = makeHome({ bundles: BUNDLES, files: { 'proj/README.md': 'hello\n' } })
   mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
   writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true, typeToFocus: false }))
@@ -484,6 +484,10 @@ test('app: with typeToFocus off, typing outside a text field stays out of the me
     await page.typeKeys('abc')
     assert.equal(await page.evaluate('document.activeElement === document.body'), true, 'focus stays on the page')
     assert.equal(await page.evaluate(composerText), 'draft')
+    // Paste has no input-method problem, so it reaches the message box with the switch off.
+    await page.evaluate(`navigator.clipboard.writeText('pasted')`)
+    await page.press('v', { code: 'KeyV', keyCode: 86, modifiers: 2 })
+    await page.waitFor(`${composerText} === 'draftpasted'`, { what: 'Ctrl+V from the page to paste into the message box', timeoutMs: 5_000 })
   } finally {
     await app.kill()
     h.cleanup()
