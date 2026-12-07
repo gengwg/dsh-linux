@@ -8,7 +8,7 @@ import { join, resolve } from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { launchApp, attach } from '../support/cdp.mjs'
 import { startMockLlm } from '../support/mock-llm.mjs'
-import { makeHome, mockProviderPatch, vendorEngram, approveImports, fakeClaudePlugins, fakeSsh } from '../support/dsh-env.mjs'
+import { makeHome, mockProviderPatch, vendorEngram, approveImports, fakeClaudePlugins, fakeSsh, runtimeDir } from '../support/dsh-env.mjs'
 import { fakeZenity, clickExpr, openWorkspace, UI } from '../support/app-ui.mjs'
 
 const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux-bundle']
@@ -502,7 +502,7 @@ test('app: a client bundle changing on disk is not pushed into the open page', {
   writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
   const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
   delete env.DISPLAY
-  const bundle = resolve(import.meta.dirname, '../../runtime/node_modules/@deepseek-ai/dsh-api-gateway/lib/client.browser.js')
+  const bundle = join(runtimeDir, 'node_modules/@deepseek-ai/dsh-api-gateway/lib/client.browser.js')
   const { atime, mtime } = statSync(bundle)
   const app = await launchApp({ env, command: appCommand })
   try {
