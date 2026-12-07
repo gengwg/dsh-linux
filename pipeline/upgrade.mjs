@@ -137,6 +137,9 @@ writeFileSync(join(work, 'runtime/package.json'), `${JSON.stringify(runtimePkg, 
 const bundlePkg = readJson(join(work, 'bundle/package.json'))
 bundlePkg.dependencies['@deepseek-ai/dsh-subagent-acp'] = candidate
 writeFileSync(join(work, 'bundle/package.json'), `${JSON.stringify(bundlePkg, null, 2)}\n`)
+const pluginsPkg = readJson(join(work, 'plugins/package.json'))
+pluginsPkg.dependencies['@deepseek-ai/dsh-client-ui-primitives'] = candidate
+writeFileSync(join(work, 'plugins/package.json'), `${JSON.stringify(pluginsPkg, null, 2)}\n`)
 
 // Keep the lockfile so third-party packages stay at the versions the last
 // passing build shipped, except the ones lock.mjs lets follow upstream.
@@ -280,7 +283,7 @@ report.ok = true
 if (opt.apply) {
   // Only now does the checkout change: the pin, its lockfile, the presets and
   // any bundle dependencies pinned to the same upstream release.
-  for (const rel of ['runtime/package.json', 'runtime/package-lock.json', 'bundle/package.json', 'bundle/generated/presets.patch.yml']) cpSync(join(work, rel), join(repo, rel))
+  for (const rel of ['runtime/package.json', 'runtime/package-lock.json', 'bundle/package.json', 'plugins/package.json', 'bundle/generated/presets.patch.yml']) cpSync(join(work, rel), join(repo, rel))
   report.applied = true
 }
 rmSync(work, { recursive: true, force: true })

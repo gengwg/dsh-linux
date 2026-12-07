@@ -13,6 +13,10 @@
     - id: dsh-linux-context
       name: dsh-linux-plugins/context
 
+    # Selected local Claude Code/OpenCode sessions become native DSH sessions.
+    - id: dsh-linux-agent-session-import
+      name: dsh-linux-plugins
+
     # Connector writes (send, post, create, delete) ask first; reads never do.
     - id: dsh-linux-connector-approvals
       name: dsh-linux-plugins/connector-approvals
@@ -67,6 +71,10 @@
 - insert:
     - id: skill-claude-plugins
       name: dsh-linux-plugins/claude-plugin-skills
+
+    # OpenCode global and project skills, with its nested paths and precedence.
+    - id: skill-opencode
+      name: dsh-linux-plugins/opencode-skills
 
 # Upstream uploads a session, context included, when you rate a reply or leave
 # feedback (FEEDBACK_ONLY). Off here; set mode: FEEDBACK_ONLY in your own patch

@@ -20,11 +20,20 @@ function chosenImports() {
   return [...document.querySelectorAll('#mcp input:checked')].map((i) => i.value)
 }
 
+function chosenSessions() {
+  return [...document.querySelectorAll('#session-sources input:checked')].map((i) => ({ source: i.dataset.source, id: i.dataset.id }))
+}
+
+function updateSessionCount() {
+  const count = chosenSessions().length
+  $('session-count').textContent = `${count} session${count === 1 ? '' : 's'} selected`
+}
+
 async function submit(choice) {
   $('error').textContent = ''
   for (const b of document.querySelectorAll('button')) b.disabled = true
   try {
-    await window.dshSetup.apply({ ...choice, mcpImports: chosenImports(), copyLegacy: $('copy-legacy').checked, githubToken: $('github').value, gitlabToken: $('gitlab').value, grafanaUrl: $('grafana-url').value, grafanaToken: $('grafana').value })
+    await window.dshSetup.apply({ ...choice, mcpImports: chosenImports(), sessionImports: chosenSessions(), copyLegacy: $('copy-legacy').checked, githubToken: $('github').value, gitlabToken: $('gitlab').value, grafanaUrl: $('grafana-url').value, grafanaToken: $('grafana').value })
   } catch (error) {
     $('error').textContent = String(error.message ?? error).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
     for (const b of document.querySelectorAll('button')) b.disabled = false
@@ -64,6 +73,29 @@ async function init() {
       li.append(label)
       $('mcp').append(li)
     }
+  }
+  if (!s.setupDone && s.sessionSources?.length) {
+    $('session-import').hidden = false
+    $('session-errors').textContent = (s.sessionErrors ?? []).map((entry) => `${entry.source}: ${entry.error}`).join('\n')
+    for (const group of s.sessionSources) {
+      $('session-sources').append(el('h3', group.label))
+      const list = el('ul', undefined, 'session-list')
+      for (const session of group.sessions) {
+        const li = el('li')
+        const label = el('label', undefined, 'check')
+        const box = el('input')
+        box.type = 'checkbox'
+        box.checked = session.selected
+        box.dataset.source = session.source
+        box.dataset.id = session.id
+        box.addEventListener('change', updateSessionCount)
+        label.append(box, el('span', session.title))
+        li.append(label, el('span', session.cwd ?? 'Unknown project', 'src'))
+        list.append(li)
+      }
+      $('session-sources').append(list)
+    }
+    updateSessionCount()
   }
   if (s.legacyKeys) {
     $('legacy').hidden = false

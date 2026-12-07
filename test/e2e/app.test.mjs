@@ -888,3 +888,48 @@ test('app: a turn in progress shows as running until it ends', { skip: !canRun }
     rmSync(join(llmLog, '..'), { recursive: true, force: true })
   }
 })
+
+test('app: import a Claude session beside New session and reopen from the desktop event', { skip: !canRun }, async () => {
+  const sourceId = '11111111-1111-4111-8111-111111111111'
+  const llm = await startMockLlm({ rules: [] })
+  const h = makeHome({ bundles: BUNDLES, patch: mockProviderPatch(llm.url), files: { 'proj/README.md': 'hello\n' } })
+  const transcript = join(h.home, `.claude/projects/project/${sourceId}.jsonl`)
+  mkdirSync(join(transcript, '..'), { recursive: true })
+  const rows = [
+    { type: 'summary', summary: 'DESKTOP-IMPORT-CANARY' },
+    { type: 'user', uuid: 'u1', timestamp: '2026-01-01T00:00:00.000Z', cwd: join(h.home, 'proj'), message: { role: 'user', content: 'desktop import prompt' } },
+    { type: 'assistant', uuid: 'a1', timestamp: '2026-01-01T00:00:01.000Z', message: { role: 'assistant', content: [{ type: 'text', text: 'desktop import answer' }] } },
+  ]
+  writeFileSync(transcript, `${rows.map(JSON.stringify).join('\n')}\n`)
+  mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
+  writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
+  const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+  writeFileSync(join(h.home, 'bin/opencode'), '#!/bin/sh\nprintf "unknown command: api\\n" >&2\nexit 1\n', { mode: 0o755 })
+  delete env.DISPLAY
+  const app = await launchApp({ env, command: appCommand })
+  try {
+    const page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
+    await openWorkspace(page)
+    await page.waitFor(clickExpr('Import sessions'), { what: 'the import action', timeoutMs: 30_000 }).catch(async (error) => {
+      const probe = await page.evaluate(`fetch('api/dsh-linux-session-import/limits').then(async (r) => ({ status: r.status, text: await r.text() }))`)
+      const boot = await page.evaluate(`JSON.stringify(window.__DSH_BOOT__?.entries?.filter((e) => e.id?.includes('dsh-linux')))`)
+      throw new Error(`${error.message}\nvisible: ${(await page.evaluate('document.body.innerText')).slice(0, 1200)}\nprobe: ${JSON.stringify(probe)}\nboot: ${boot}\napp: ${app.output().slice(-2000)}`)
+    })
+    assert.ok(await page.evaluate(clickExpr('Import sessions')))
+    await page.waitFor('document.body.innerText.includes("Import sessions from another agent") && document.body.innerText.includes("DESKTOP-IMPORT-CANARY")', { what: 'the source session picker' })
+    assert.ok(await page.evaluate(clickExpr('Import selected')))
+    await page.waitFor('document.body.innerText.includes("Imported 1")', { what: 'the import result', timeoutMs: 30_000 })
+    assert.ok(await page.evaluate(clickExpr('Done')))
+    await page.waitFor('document.body.innerText.includes("DESKTOP-IMPORT-CANARY")', { what: 'the imported session in the sidebar' }).catch(async (error) => {
+      const settings = readFileSync(join(h.home, '.config/dsh-linux/settings.json'), 'utf8')
+      throw new Error(`${error.message}\nvisible: ${(await page.evaluate('document.body.innerText')).slice(0, 2000)}\nsettings: ${settings}`)
+    })
+    await page.evaluate(`window.dispatchEvent(new Event('dsh-linux:import-sessions'))`)
+    await page.waitFor('document.body.innerText.includes("Import sessions from another agent")', { what: 'the desktop menu import dialog' })
+    await page.waitFor('document.querySelectorAll("input[type=checkbox]:disabled").length > 0', { what: 'the imported source row disabled on reopen', timeoutMs: 10_000 })
+  } finally {
+    await app.kill()
+    await llm.close()
+    h.cleanup()
+  }
+})
