@@ -14,6 +14,7 @@ import { aboutPanelOptions } from './about.js'
 import { installPageKeysScript } from './page-keys.js'
 import { opensInBrowser } from './external-link.js'
 import { ensureSessionScript, onceWithin, pageReadyScript, selectRowScript, shiftTitle, wantsOncall } from './oncall-launch.js'
+import { importSessionsMenuItem, openSessionImport } from './session-import.js'
 
 const here = import.meta.dirname
 const arch = process.arch === 'arm64' ? 'arm64' : 'x64'
@@ -390,7 +391,7 @@ function createTray() {
   tray.setContextMenu(trayMenu = Menu.buildFromTemplate([
     { label: 'Show DSH', click: () => showMain() },
     { id: 'restart-now', label: 'Restart now (stops running tasks)', visible: restarts.waiting, click: () => restarts.now() },
-    { label: 'Keys and connectors…', click: () => reconfigure() },
+    { label: 'Keys and connectors…', click: () => reconfigure() }, importSessionsMenuItem(() => { void openSessionImport({ mainWindow, showMain }) }),
     typeToFocusItem(),
     { label: 'Open log', click: () => shell.openPath(logFile) },
     { type: 'separator' },
@@ -421,7 +422,7 @@ if (!app.requestSingleInstanceLock()) {
     typeToFocus = settings.readSettings(env).typeToFocus !== false
     app.setAboutPanelOptions(aboutPanelOptions({ appVersion: app.getVersion(), runtime: paths.runtime, icon: existsSync(paths.icon) ? paths.icon : undefined }))
     Menu.setApplicationMenu(Menu.buildFromTemplate([
-      { label: 'DSH', submenu: [{ role: 'about', label: 'About DSH for Linux' }, { type: 'separator' }, { label: 'Keys and connectors…', click: () => reconfigure() }, typeToFocusItem(), { id: 'restart-now', label: 'Restart now (stops running tasks)', visible: false, click: () => restarts.now() }, { role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { label: 'Quit', accelerator: 'Ctrl+Q', click: () => { quitting = true; app.quit() } }] },
+      { label: 'DSH', submenu: [{ role: 'about', label: 'About DSH for Linux' }, { type: 'separator' }, { label: 'Keys and connectors…', click: () => reconfigure() }, importSessionsMenuItem(() => { void openSessionImport({ mainWindow, showMain }) }), typeToFocusItem(), { id: 'restart-now', label: 'Restart now (stops running tasks)', visible: false, click: () => restarts.now() }, { role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { label: 'Quit', accelerator: 'Ctrl+Q', click: () => { quitting = true; app.quit() } }] },
       { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' },
     ]))
     ensureProfile(env)
