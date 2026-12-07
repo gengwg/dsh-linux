@@ -347,6 +347,31 @@ test('keyring: the provider key is read from the Secret Service, not a file', { 
   } finally { h.cleanup() }
 })
 
+test('real Cursor CLI delegation through DSH (opt-in)', { skip: process.env.DSH_LINUX_REAL_CURSOR !== '1' && 'set DSH_LINUX_REAL_CURSOR=1 to use the authenticated account' }, async () => {
+  let waits = 0
+  const { h, results } = await scenario({
+    rules: [
+      { when: 'delegate to the real Cursor', reply: { tool: 'subagent_cursor', args: { name: 'real-cursor-check', description: 'Real read-only Cursor check', prompt: 'Reply with exactly CURSOR_OK and do not use any tools.' } } },
+      { when: (text) => text.includes('CURSOR_OK'), reply: { text: 'REAL-HEADLESS-CURSOR-DONE' } },
+      { when: () => waits++ < 20, reply: { tool: 'wait_agent', args: { timeout_ms: 10000 } } },
+    ],
+    // The headless profile keeps DSH_HOME temporary. Cursor's existing login and
+    // XDG account paths stay real; its permission config is isolated per run.
+    extraEnv: () => ({
+      HOME: process.env.HOME,
+      XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME,
+      XDG_DATA_HOME: process.env.XDG_DATA_HOME,
+      DSH_LINUX_CURSOR_AGENT: join(process.env.HOME, '.local/bin/cursor-agent'),
+    }),
+    userPatch: '\n- insert:\n    - id: real-cursor-tool\n      name: \'@deepseek-ai/dsh-tool-subagent\'\n      config:\n        provider: cursor\n        toolName: subagent_cursor\n        maxDepth: provider-managed\n',
+    prompts: ['delegate to the real Cursor'],
+  })
+  try {
+    assert.equal(results[0].code, 0, results[0].stderr)
+    assert.match(results[0].stdout, /REAL-HEADLESS-CURSOR-DONE/, results[0].stderr)
+  } finally { h.cleanup() }
+})
+
 test('plugins: install with no pnpm on the system, through the bundled one', async () => {
   // dsh runs `pnpm` from PATH for every plugin install; a desktop session has none.
   const dshVersion = JSON.parse(readFileSync(join(runtimeDir, 'node_modules/@deepseek-ai/dsh/package.json'), 'utf8')).version

@@ -1,0 +1,48 @@
+const status = document.querySelector('#status')
+const enabled = document.querySelector('#enabled')
+const test = document.querySelector('#test')
+const usage = document.querySelector('#usage')
+const result = document.querySelector('#result')
+
+function show(message, error = false) {
+  result.textContent = message
+  result.classList.toggle('error', error)
+}
+async function refresh() {
+  const state = await window.dshAgentAccounts.state()
+  if (!state.ok) {
+    status.textContent = state.error
+    enabled.disabled = true
+    test.disabled = true
+    return
+  }
+  status.textContent = `Cursor: ${state.message}`
+  enabled.checked = state.enabled
+  const signedIn = state.found && state.authenticated === true
+  enabled.disabled = !signedIn && !state.enabled
+  test.disabled = !signedIn
+}
+
+enabled.addEventListener('change', async () => {
+  enabled.disabled = true
+  test.disabled = true
+  const answer = await window.dshAgentAccounts.setEnabled(enabled.checked)
+  show(answer.ok ? 'Delegation setting saved.' : answer.error, !answer.ok)
+  await refresh()
+})
+
+test.addEventListener('click', async () => {
+  enabled.disabled = true
+  test.disabled = true
+  show('Running a read-only Cursor ACP test…')
+  const answer = await window.dshAgentAccounts.test()
+  show(answer.ok ? answer.message : answer.error, !answer.ok)
+  await refresh()
+})
+
+usage.addEventListener('click', async () => {
+  const answer = await window.dshAgentAccounts.openUsage()
+  show(answer.ok ? 'Usage opened.' : answer.error, !answer.ok)
+})
+
+refresh().catch((error) => show(error.message, true))

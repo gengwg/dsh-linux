@@ -14,6 +14,7 @@
     "./user-services": "./src/user-services.js",
     "./claude-plugin-skills": "./src/claude-plugin-skills.js",
     "./oncall-hosts": "./src/oncall-hosts.js",
+    "./cursor-ask-acp": "./src/cursor-ask-acp.cjs",
     "./settings": "./src/settings.js",
     "./package.json": "./package.json",
     "./settings.cjs": "./src/settings.cjs",
