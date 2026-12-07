@@ -143,6 +143,12 @@ writeFileSync(join(work, 'bundle/package.json'), `${JSON.stringify(bundlePkg, nu
 const lockPath = join(work, 'runtime/package-lock.json')
 if (existsSync(lockPath)) writeFileSync(lockPath, `${JSON.stringify(dropFollowed(readJson(lockPath)), null, 2)}\n`)
 
+check('resolve bundle ACP candidate', () => {
+  const r = sh('npm', ['view', `@deepseek-ai/dsh-subagent-acp@${candidate}`, 'version'], { cwd: join(work, 'bundle') })
+  if (r.status !== 0 || !r.stdout.trim()) return { ok: false, detail: r.stderr.slice(-400) }
+  return { ok: true, detail: `dsh-subagent-acp ${r.stdout.trim()} resolves` }
+})
+
 check('install candidate', () => {
   const r = sh('npm', ['install', '--install-links', '--ignore-scripts', '--no-audit', '--no-fund', '--loglevel=error', '--save-exact', `@deepseek-ai/dsh@${candidate}`], { cwd: join(work, 'runtime') })
   if (r.status !== 0 || !existsSync(join(work, 'runtime/node_modules/@deepseek-ai/dsh/lib/bin.js'))) return { ok: false, detail: r.stderr.slice(-400) }

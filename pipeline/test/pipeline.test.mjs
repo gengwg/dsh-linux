@@ -95,6 +95,7 @@ test('a candidate updates the selected bundle ACP pin before dependency installa
     assert.notEqual(r.status, 0, 'the nonexistent candidate should fail installation')
     const report = JSON.parse(readFileSync(join(dir, 'state/dsh-linux-pipeline/latest.json'), 'utf8'))
     work = report.workDir
+    assert.equal(report.checks.at(-1).name, 'resolve bundle ACP candidate')
     const bundle = JSON.parse(readFileSync(join(work, 'bundle/package.json'), 'utf8'))
     assert.equal(bundle.dependencies['@deepseek-ai/dsh-subagent-acp'], '9.9.9-test')
   } finally {

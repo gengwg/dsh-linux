@@ -18,6 +18,8 @@ if (!cursor) {
 
 let configDir
 let child
+const verifiedAsk = new Set()
+const DENY = ['Shell(*)', 'Write(**)']
 
 async function main() {
   // Resolve the SDK through the ACP backend that declares it, not npm hoisting.
@@ -27,17 +29,24 @@ async function main() {
   // Credentials stay in Cursor's own store. Only permission configuration is
   // isolated, so saved/project allowlists cannot grant work to a delegation.
   configDir = mkdtempSync(join(tmpdir(), 'dsh-cursor-config-'))
-  writeFileSync(join(configDir, 'cli-config.json'), JSON.stringify({ permissions: { allow: [], deny: ['Shell(*)', 'Write(**)'] } }))
+  writeFileSync(join(configDir, 'cli-config.json'), JSON.stringify({ permissions: { allow: [], deny: DENY } }))
   child = spawn(cursor, ['--mode', 'ask', '--disable-project-configs', 'acp'], {
     stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, CURSOR_CONFIG_DIR: configDir },
   })
   child.stderr.on('data', (chunk) => process.stderr.write(chunk))
   let upstream
   const downstream = new acp.ClientSideConnection(() => ({
-    sessionUpdate: (params) => upstream.sessionUpdate(params),
-    requestPermission: (params) => upstream.requestPermission(params),
-    extMethod: (method, params) => upstream.extMethod(method, params),
-    extNotification: (method, params) => upstream.extNotification(method, params),
+    sessionUpdate: (params) => {
+      if (params.update.sessionUpdate === 'current_mode_update' && params.update.currentModeId !== 'ask') verifiedAsk.delete(params.sessionId)
+      return upstream.sessionUpdate(params)
+    },
+    requestPermission: (params) => {
+      if (!verifiedAsk.has(params.sessionId)) return { outcome: { outcome: 'cancelled' } }
+      return upstream.requestPermission(params)
+    },
+    extMethod: (method) => { throw new acp.RequestError(-32601, `Cursor extension method not allowed: ${method}`) },
+    // Notifications have no response; never forward a custom side channel.
+    extNotification: () => {},
   }), acp.ndJsonStream(Writable.toWeb(child.stdin), Readable.toWeb(child.stdout)))
 
   upstream = new acp.AgentSideConnection(() => ({
@@ -49,17 +58,27 @@ async function main() {
         if (!session.modes?.availableModes.some((mode) => mode.id === 'ask')) throw new Error('Ask mode unavailable')
         await downstream.setSessionMode({ sessionId: session.sessionId, modeId: 'ask' })
       } catch {
+        try { await downstream.closeSession({ sessionId: session.sessionId }) } catch {}
         throw new acp.RequestError(-32000, 'Cursor could not enter Ask mode')
       }
+      verifiedAsk.add(session.sessionId)
       return { ...session, modes: { ...session.modes, currentModeId: 'ask' } }
     },
-    setSessionMode: (params) => {
+    setSessionMode: async (params) => {
       if (params.modeId !== 'ask') throw new acp.RequestError(-32000, 'Cursor adapter allows only Ask mode')
-      return downstream.setSessionMode(params)
+      const result = await downstream.setSessionMode(params)
+      verifiedAsk.add(params.sessionId)
+      return result
     },
-    prompt: (params) => downstream.prompt(params),
+    prompt: (params) => {
+      if (!verifiedAsk.has(params.sessionId)) throw new acp.RequestError(-32000, 'Cursor session is not verified Ask')
+      return downstream.prompt(params)
+    },
     cancel: (params) => downstream.cancel(params),
-    closeSession: (params) => downstream.closeSession(params),
+    closeSession: (params) => {
+      verifiedAsk.delete(params.sessionId)
+      return downstream.closeSession(params)
+    },
   }), acp.ndJsonStream(Writable.toWeb(process.stdout), Readable.toWeb(process.stdin)))
 
   let closing = false
@@ -81,6 +100,7 @@ function removeConfig() {
   rmSync(configDir, { recursive: true, force: true })
   configDir = undefined
 }
+process.on('exit', removeConfig)
 
 main().catch((error) => {
   try { child?.kill('SIGTERM') } catch {}

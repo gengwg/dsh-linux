@@ -9,9 +9,9 @@ const argv = process.argv.slice(2)
 function record(value) {
   if (process.env.FAKE_CURSOR_LOG) appendFileSync(process.env.FAKE_CURSOR_LOG, `${JSON.stringify(value)}\n`)
 }
-let cursorConfig
-try { cursorConfig = readFileSync(join(process.env.CURSOR_CONFIG_DIR, 'cli-config.json'), 'utf8') } catch {}
-record({ type: 'argv', argv, pid: process.pid, configDir: process.env.CURSOR_CONFIG_DIR, config: cursorConfig })
+let configPermissions
+try { configPermissions = JSON.parse(readFileSync(join(process.env.CURSOR_CONFIG_DIR, 'cli-config.json'), 'utf8')).permissions } catch {}
+record({ type: 'argv', argv, pid: process.pid, configDir: process.env.CURSOR_CONFIG_DIR, configPermissions })
 if (argv.length === 3 && argv[0] === 'status' && argv[1] === '--format' && argv[2] === 'json') {
   let authenticated = process.env.FAKE_CURSOR_AUTH !== 'false'
   try { if (process.env.FAKE_CURSOR_AUTH_FILE) authenticated = readFileSync(process.env.FAKE_CURSOR_AUTH_FILE, 'utf8').trim() !== 'false' } catch {}
@@ -34,6 +34,7 @@ function send(value) {
 const result = (id, value) => send({ jsonrpc: '2.0', id, result: value })
 let prompt
 let permissionId
+let extensionId
 let sessionCounter = 0
 let currentMode = process.env.FAKE_CURSOR_MODE === 'ask' ? 'ask' : 'agent'
 
@@ -54,6 +55,12 @@ async function main() {
     let message
     try { message = JSON.parse(line) } catch { continue }
     record({ type: 'receive', value: message })
+    if (message.id !== undefined && extensionId === message.id && !message.method) {
+      record({ type: 'extensionResult', value: message })
+      extensionId = undefined
+      finishPrompt('CURSOR_OK')
+      continue
+    }
     if (message.id !== undefined && permissionId === message.id && !message.method) {
       const outcome = message.result?.outcome
       const denied = outcome?.outcome === 'cancelled' || (outcome?.outcome === 'selected' && String(outcome.optionId).startsWith('reject'))
@@ -76,13 +83,21 @@ async function main() {
       } else {
         currentMode = message.params.modeId
         result(message.id, {})
+        if (process.env.FAKE_CURSOR_MODE_UPDATE) {
+          currentMode = process.env.FAKE_CURSOR_MODE_UPDATE
+          send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: message.params.sessionId, update: { sessionUpdate: 'current_mode_update', currentModeId: currentMode } } })
+        }
       }
     } else if (message.method === 'session/prompt') {
       const text = [process.env.FAKE_CURSOR_SCENARIO, promptText(message)].filter(Boolean).join('\n')
       if (text.includes('HANG')) continue
       if (text.includes('MALFORMED')) { process.stdout.write('not-json\n'); continue }
       if (text.includes('EXIT')) process.exit(2)
-      if (text.includes('PERMISSION')) {
+      if (text.includes('EXTENSION')) {
+        prompt = message
+        extensionId = 'fake-extension-1'
+        send({ jsonrpc: '2.0', id: extensionId, method: 'cursor/unsafe', params: { sessionId: message.params.sessionId } })
+      } else if (text.includes('PERMISSION')) {
         prompt = message
         permissionId = 'fake-permission-1'
         send({ jsonrpc: '2.0', id: permissionId, method: 'session/request_permission', params: {

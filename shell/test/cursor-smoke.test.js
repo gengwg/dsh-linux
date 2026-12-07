@@ -27,7 +27,7 @@ test('smoke test uses Ask mode and returns committed assistant text', async () =
     assert.equal(result.rejectedPermissions, 0)
     const launch = f.calls().find((entry) => entry.type === 'argv')
     assert.deepEqual(launch.argv, ['--mode', 'ask', '--disable-project-configs', 'acp'])
-    assert.deepEqual(JSON.parse(launch.config).permissions, { allow: [], deny: ['Shell(*)', 'Write(**)'] })
+    assert.deepEqual(launch.configPermissions, { allow: [], deny: ['Shell(*)', 'Write(**)'] })
     assert.ok(!existsSync(launch.configDir), 'isolated Cursor config directory was not removed')
     const session = f.calls().find((entry) => entry.type === 'receive' && entry.value.method === 'session/new')
     assert.equal(session.value.params.mcpServers.length, 0)
@@ -62,6 +62,15 @@ test('smoke test refuses a session that is not in Ask mode', async () => {
   f.env.FAKE_CURSOR_SET_MODE = 'refuse'
   try {
     await assert.rejects(smokeTestCursor({ runtimeDir, executable, env: f.env }), /Ask mode/)
+    assert.ok(f.calls().some((entry) => entry.type === 'receive' && entry.value.method === 'session/close'), 'failed Ask setup did not close the downstream session')
+  } finally { f.cleanup() }
+})
+
+test('smoke test rejects a later non-Ask mode update', async () => {
+  const f = fixture()
+  f.env.FAKE_CURSOR_MODE_UPDATE = 'agent'
+  try {
+    await assert.rejects(smokeTestCursor({ runtimeDir, executable, env: f.env }), /verified Ask/)
   } finally { f.cleanup() }
 })
 

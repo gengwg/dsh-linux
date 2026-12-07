@@ -347,7 +347,7 @@ test('keyring: the provider key is read from the Secret Service, not a file', { 
   } finally { h.cleanup() }
 })
 
-test('real Cursor CLI delegation through DSH (opt-in)', { skip: process.env.DSH_LINUX_REAL_CURSOR !== '1' && 'set DSH_LINUX_REAL_CURSOR=1 to use the authenticated account' }, async () => {
+test('real Cursor CLI delegation through DSH (opt-in, consumes account quota)', { skip: process.env.CI || (process.env.DSH_LINUX_REAL_CURSOR !== '1' && 'set DSH_LINUX_REAL_CURSOR=1 to use the authenticated account') }, async () => {
   let waits = 0
   const { h, results } = await scenario({
     rules: [

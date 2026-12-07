@@ -336,6 +336,27 @@ test('app: Agent accounts manages Cursor securely', { skip: !canRun }, async () 
   }
 })
 
+test('app: Agent accounts restores controls after an IPC rejection', { skip: !canRun }, async () => {
+  const h = makeHome({ bundles: BUNDLES })
+  const bin = join(h.home, 'fake-cursor-bin')
+  mkdirSync(bin, { recursive: true })
+  writeFileSync(join(bin, 'cursor-agent'), readFileSync(resolve(import.meta.dirname, '../support/fake-cursor-agent.cjs')), { mode: 0o755 })
+  const env = h.env({ PATH: `${bin}:${process.env.PATH}`, AGENT_ACCOUNTS_IPC_REJECT: '1' })
+  delete env.DISPLAY
+  const command = [electronBin, resolve(import.meta.dirname, '../support/agent-accounts-window.mjs')]
+  const app = await launchApp({ env, command, dev: true })
+  try {
+    const page = await app.attach((url) => url.startsWith('file://') && !url.includes('attacker=1'), 10_000)
+    await page.waitFor('document.body.innerText.includes("Signed in")', { what: 'Cursor signed-in status' })
+    await page.evaluate('document.querySelector("#enabled").click()')
+    await page.waitFor('document.querySelector("#result").textContent.includes("ipc failed")', { what: 'IPC error to be shown', timeoutMs: 5000 })
+    await page.waitFor('!document.querySelector("#enabled").disabled && !document.querySelector("#test").disabled', { what: 'controls to recover after the IPC error' })
+  } finally {
+    await app.kill()
+    h.cleanup()
+  }
+})
+
 test('app: Agent accounts allows opting out after Cursor signs out', { skip: !canRun }, async () => {
   const h = makeHome({ bundles: BUNDLES })
   const actions = join(h.home, 'account-actions.jsonl')

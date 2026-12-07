@@ -14,7 +14,7 @@
 
 - Pin `@deepseek-ai/dsh-subagent-acp` to `0.2.2-rc.5` in `dsh-linux-bundle`'s dependency closure; add no other runtime dependency.
 - Launch Cursor through a Cursor-specific ACP adapter that runs `cursor-agent --mode ask --disable-project-configs acp` and explicitly calls `session/set_mode` to Ask, with ACP permission policy `reject` and no write/execute auto-approval.
-- Run the adapter under DSH's pinned `process.execPath`; use a temporary permission-only config with an empty allowlist and Shell/Write denies, and tell the model to use Cursor only for research/review.
+- Run the adapter under DSH's pinned `process.execPath`; use a temporary permission-only config with an empty allowlist and Shell/Write denies, close failed sessions, track verified Ask sessions, reject non-Ask updates and custom extensions, and tell the model to use Cursor only for research/review.
 - Keep the ACP package pin synchronized in the upgrade pipeline and allow opt-out even when Cursor is signed out.
 - Delegation is opt-in: only `settings.json` value `cursorDelegation: true` enables it; missing, false and invalid values disable it.
 - Never read Cursor credential files or tokens, scrape private usage endpoints, or claim that DSH Linux's sandbox confines Cursor.
