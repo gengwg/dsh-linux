@@ -468,6 +468,28 @@ test('app: typing while nothing has focus goes into the message box', { skip: !c
   }
 })
 
+test('app: with typeToFocus off, typing outside a text field stays out of the message box', { skip: !canRun }, async () => {
+  const h = makeHome({ bundles: BUNDLES, files: { 'proj/README.md': 'hello\n' } })
+  mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
+  writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true, typeToFocus: false }))
+  const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+  delete env.DISPLAY
+  const app = await launchApp({ env, command: appCommand })
+  const composerText = `document.querySelector('[contenteditable=true]').innerText.trim()`
+  try {
+    const page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
+    await openWorkspace(page)
+    await page.typeInto('[contenteditable=true]', 'draft')
+    await page.evaluate('document.activeElement.blur()')
+    await page.typeKeys('abc')
+    assert.equal(await page.evaluate('document.activeElement === document.body'), true, 'focus stays on the page')
+    assert.equal(await page.evaluate(composerText), 'draft')
+  } finally {
+    await app.kill()
+    h.cleanup()
+  }
+})
+
 test('app: first run, one pasted OpenRouter key, keyring, ready to chat', { skip: !canRun || !['secret-tool', 'dbus-run-session', 'gnome-keyring-daemon'].every(have) }, async () => {
   const h = makeHome({ bundles: BUNDLES, files: {
     'proj/.git/HEAD': 'ref: refs/heads/main\n',
