@@ -364,15 +364,21 @@ let typeToFocus = true
 function typeToFocusItem() {
   return { id: 'type-to-focus', type: 'checkbox', label: 'Typing goes to the message box', checked: typeToFocus, click: (item) => setTypeToFocus(item.checked) }
 }
+// A setting that cannot be saved stays as it was, so the menus, the page and
+// settings.json agree.
 function setTypeToFocus(on) {
-  typeToFocus = on
-  settingsModule?.writeSettings({ typeToFocus: on }, env)
+  try {
+    settingsModule.writeSettings({ typeToFocus: on }, env)
+    typeToFocus = on
+  } catch (error) {
+    notice('Could not save the setting', `${error.message}\n\n${settingsModule.settingsPath(env)}`)
+  }
   for (const menu of [Menu.getApplicationMenu(), trayMenu]) {
     const item = menu?.getMenuItemById('type-to-focus')
-    if (item) item.checked = on
+    if (item) item.checked = typeToFocus
   }
   redrawMenus()
-  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.executeJavaScript(`window.__dshLinuxTypeToFocus = ${on}`).catch(() => {})
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.executeJavaScript(`window.__dshLinuxTypeToFocus = ${typeToFocus}`).catch(() => {})
 }
 
 function createTray() {
