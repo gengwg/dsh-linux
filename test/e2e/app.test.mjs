@@ -9,7 +9,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { launchApp, attach, electronBin, MODIFIERS } from '../support/cdp.mjs'
 import { startMockLlm } from '../support/mock-llm.mjs'
 import { makeHome, mockProviderPatch, vendorEngram, approveImports, fakeClaudePlugins, fakeSsh, runtimeDir } from '../support/dsh-env.mjs'
-import { fakeZenity, clickExpr, openWorkspace, workspaceIdsExpr, UI } from '../support/app-ui.mjs'
+import { fakeZenity, clickExpr, openWorkspace, UI } from '../support/app-ui.mjs'
 
 const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux-bundle']
 const fixture = resolve(import.meta.dirname, '../support/mcp-fixture.mjs')
@@ -641,6 +641,7 @@ test('app: Alt arrows navigate sessions and workspaces in sidebar order', { skip
   const app = await launchApp({ env, command: appCommand })
   const composer = `document.querySelector('[contenteditable=true]')`
   const { ALT, SHIFT } = MODIFIERS
+  const KEYS = { ArrowDown: 40, ArrowUp: 38 }
   let page
   const visible = (marker) => `[...document.querySelectorAll('[data-conversation-content] [data-chat-flow]')].some((root) => root.getClientRects().length > 0 && [...root.querySelectorAll('*')].some((n) => n.children.length === 0 && n.textContent.includes(${JSON.stringify(marker)})))`
   const current = async (present, absent) => {
@@ -660,6 +661,7 @@ test('app: Alt arrows navigate sessions and workspaces in sidebar order', { skip
     } while (Date.now() < until)
   }
   const visits = () => page.evaluate('JSON.stringify(window.__visited)')
+  const pressChord = (key) => page.press(key, { code: key, keyCode: KEYS[key], modifiers: ALT | SHIFT })
   try {
     page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
     await openWorkspace(page)
@@ -677,7 +679,7 @@ test('app: Alt arrows navigate sessions and workspaces in sidebar order', { skip
     await page.waitFor(`${composer}.innerText.trim() === ''`, { what: 'the decoy draft to be cleared', timeoutMs: 5_000 })
     await page.evaluate(`window.__visited = ['NAV-SECOND-REPLY']; window.__visitObserver = new MutationObserver(() => {
       ${['NAV-FIRST-REPLY', 'NAV-SECOND-REPLY', 'NAV-THIRD-REPLY'].map((name) => `if (${visible(name)} && window.__visited.at(-1) !== ${JSON.stringify(name)}) window.__visited.push(${JSON.stringify(name)})`).join('\n')}
-    }); window.__visitObserver.observe(document.body, { subtree: true, childList: true, characterData: true })`)
+    }); for (const root of document.querySelectorAll('[data-conversation-content]')) window.__visitObserver.observe(root, { subtree: true, childList: true, characterData: true })`)
 
     await page.evaluate(`${composer}.focus()`)
     await page.press('ArrowDown', { code: 'ArrowDown', keyCode: 40, modifiers: ALT })
@@ -702,24 +704,27 @@ test('app: Alt arrows navigate sessions and workspaces in sidebar order', { skip
     await page.press('o', { code: 'KeyO', keyCode: 79, modifiers: 2 })
     await page.waitFor(`!${visible('NAV-FIRST-REPLY')}`, { what: 'a blank session in the second workspace' })
     await send('proj third nav message', 'NAV-THIRD-REPLY')
-    const workspaceIds = JSON.parse(await page.evaluate(workspaceIdsExpr({ proj: join(h.home, 'proj'), other: join(h.home, 'other') })))
-    const workspaces = JSON.parse(await page.evaluate(`JSON.stringify([...document.querySelectorAll('[data-row-key^="workspace:"]')].map((row) => row.dataset.rowKey))`))
-    const other = workspaces.indexOf(`workspace:${workspaceIds.other}`)
-    const proj = workspaces.indexOf(`workspace:${workspaceIds.proj}`)
+    const workspaces = JSON.parse(await page.evaluate(`JSON.stringify([...document.querySelectorAll('[data-row-key^="workspace:"]')].map((row) => ({
+      key: row.dataset.rowKey,
+      title: [...row.querySelectorAll('*')].find((el) => el.children.length === 0 && ['proj', 'other'].includes(el.textContent.trim()))?.textContent.trim(),
+    })))`))
+    const other = workspaces.findIndex((row) => row.title === 'other')
+    const proj = workspaces.findIndex((row) => row.title === 'proj')
     assert.ok(other >= 0 && proj >= 0, `workspace rows: ${JSON.stringify(workspaces)}`)
     const toProj = other < proj ? 'ArrowDown' : 'ArrowUp'
     const toOther = toProj === 'ArrowDown' ? 'ArrowUp' : 'ArrowDown'
     await page.evaluate(`${composer}.focus()`)
-    await page.press(toProj, { code: toProj, keyCode: toProj === 'ArrowDown' ? 40 : 38, modifiers: ALT | SHIFT })
+    await pressChord(toProj)
     await current('NAV-SECOND-REPLY', 'NAV-THIRD-REPLY')
-    await page.press(toOther, { code: toOther, keyCode: toOther === 'ArrowDown' ? 40 : 38, modifiers: ALT | SHIFT })
+    await pressChord(toOther)
     await current('NAV-THIRD-REPLY', 'NAV-SECOND-REPLY')
 
     // A dialog owns its arrows: do not move the conversation behind it.
     const dialogVisits = await visits()
-    await page.press(',', { code: 'Comma', keyCode: 188, modifiers: 2 })
+    assert.ok(await page.evaluate(clickExpr('Account menu')))
+    await page.waitFor(clickExpr('Settings'), { what: 'the Settings menu item' })
     await page.waitFor(`document.activeElement?.closest('[role=dialog]') !== null`, { what: 'focus inside Settings' })
-    await page.press(toProj, { code: toProj, keyCode: toProj === 'ArrowDown' ? 40 : 38, modifiers: ALT | SHIFT })
+    await pressChord(toProj)
     await page.press('Escape', { code: 'Escape', keyCode: 27 })
     await stays('NAV-THIRD-REPLY', 'NAV-SECOND-REPLY')
     assert.equal(await visits(), dialogVisits, 'dialog navigation must not change the conversation')

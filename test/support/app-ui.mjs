@@ -39,18 +39,3 @@ export async function openWorkspace(page, ui = UI.en) {
   await dismissNotice(page, ui)
   await page.waitFor(`!document.body.innerText.includes(${JSON.stringify(ui.notice)})`, { what: 'the preview notice to close' })
 }
-
-/** Resolve workspace IDs in the page through DSH's existing client-request RPC. */
-export function workspaceIdsExpr(paths) {
-  return `(async () => {
-    const ids = {}
-    for (const [name, path] of Object.entries(${JSON.stringify(paths)})) {
-      const rpcId = 'workspace-id-' + name
-      const response = await fetch('api/workspace/create', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ type: 'client-request', rpcId, method: 'workspace/create', payload: { args: { request: { path } } } }) })
-      const body = await response.json()
-      if (!body.result?.ok) throw new Error('workspace/create failed: ' + JSON.stringify(body.result?.error ?? body))
-      ids[name] = body.result.value.workspace.workspaceId
-    }
-    return JSON.stringify(ids)
-  })()`
-}

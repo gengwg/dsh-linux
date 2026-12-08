@@ -16,17 +16,19 @@ window.__ModuleLoader__.load({
   id: 'dsh-session-nav',
   factory() {
     const OVERLAY = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]'
+    const WORKSPACE_PREFIX = 'workspace:'
+    const SESSION_PREFIX = 'session:'
 
     /** Sidebar rows in visual order, as `{ workspace, sessions }` groups. */
     function sidebarGroups() {
       const groups = []
       for (const el of document.querySelectorAll('[data-row-key]')) {
         const key = el.dataset.rowKey
-        if (key.startsWith('workspace:')) groups.push({ workspace: key.slice('workspace:'.length), sessions: [], seen: new Set() })
-        else if (key.startsWith('session:')) {
+        if (key.startsWith(WORKSPACE_PREFIX)) groups.push({ workspace: key.slice(WORKSPACE_PREFIX.length), sessions: [], seen: new Set() })
+        else if (key.startsWith(SESSION_PREFIX)) {
           if (groups.length === 0) groups.push({ workspace: undefined, sessions: [], seen: new Set() })
           const group = groups[groups.length - 1]
-          const id = key.slice('session:'.length)
+          const id = key.slice(SESSION_PREFIX.length)
           if (!group.seen.has(id)) { group.seen.add(id); group.sessions.push(id) }
         }
       }
