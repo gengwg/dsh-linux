@@ -53,7 +53,9 @@ window.__ModuleLoader__.load({
         const fromSidebar = sidebarGroups().flatMap(g => g.sessions).filter(id => !archived.has(id))
         const order = fromSidebar.length > 0 ? fromSidebar : byRecency(list, current, archived)
         const at = order.indexOf(current)
-        const target = at === -1 ? order.at(direction > 0 ? 0 : -1) : order[at + direction]
+        let target
+        if (at === -1) target = order.at(direction > 0 ? 0 : -1)
+        else target = order[at + direction]
         if (target === undefined) return false
         ctx.uiWorkspace.openSession(target)
         return true

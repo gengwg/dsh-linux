@@ -6,10 +6,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, sym
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { launchApp, attach, electronBin } from '../support/cdp.mjs'
+import { launchApp, attach, electronBin, MODIFIERS } from '../support/cdp.mjs'
 import { startMockLlm } from '../support/mock-llm.mjs'
 import { makeHome, mockProviderPatch, vendorEngram, approveImports, fakeClaudePlugins, fakeSsh, runtimeDir } from '../support/dsh-env.mjs'
-import { fakeZenity, clickExpr, openWorkspace, UI } from '../support/app-ui.mjs'
+import { fakeZenity, clickExpr, openWorkspace, workspaceIdsExpr, UI } from '../support/app-ui.mjs'
 
 const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux-bundle']
 const fixture = resolve(import.meta.dirname, '../support/mcp-fixture.mjs')
@@ -640,7 +640,7 @@ test('app: Alt arrows navigate sessions and workspaces in sidebar order', { skip
   delete env.DISPLAY
   const app = await launchApp({ env, command: appCommand })
   const composer = `document.querySelector('[contenteditable=true]')`
-  const ALT = 1, SHIFT = 8
+  const { ALT, SHIFT } = MODIFIERS
   let page
   const visible = (marker) => `[...document.querySelectorAll('[data-conversation-content] [data-chat-flow]')].some((root) => root.getClientRects().length > 0 && [...root.querySelectorAll('*')].some((n) => n.children.length === 0 && n.textContent.includes(${JSON.stringify(marker)})))`
   const current = async (present, absent) => {
@@ -659,6 +659,7 @@ test('app: Alt arrows navigate sessions and workspaces in sidebar order', { skip
       await new Promise((resolve) => setTimeout(resolve, 50))
     } while (Date.now() < until)
   }
+  const visits = () => page.evaluate('JSON.stringify(window.__visited)')
   try {
     page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
     await openWorkspace(page)
@@ -674,6 +675,9 @@ test('app: Alt arrows navigate sessions and workspaces in sidebar order', { skip
     await page.press('a', { code: 'KeyA', keyCode: 65, modifiers: 2 })
     await page.press('Backspace', { code: 'Backspace', keyCode: 8 })
     await page.waitFor(`${composer}.innerText.trim() === ''`, { what: 'the decoy draft to be cleared', timeoutMs: 5_000 })
+    await page.evaluate(`window.__visited = ['NAV-SECOND-REPLY']; window.__visitObserver = new MutationObserver(() => {
+      ${['NAV-FIRST-REPLY', 'NAV-SECOND-REPLY', 'NAV-THIRD-REPLY'].map((name) => `if (${visible(name)} && window.__visited.at(-1) !== ${JSON.stringify(name)}) window.__visited.push(${JSON.stringify(name)})`).join('\n')}
+    }); window.__visitObserver.observe(document.body, { subtree: true, childList: true, characterData: true })`)
 
     await page.evaluate(`${composer}.focus()`)
     await page.press('ArrowDown', { code: 'ArrowDown', keyCode: 40, modifiers: ALT })
@@ -682,29 +686,23 @@ test('app: Alt arrows navigate sessions and workspaces in sidebar order', { skip
     await current('NAV-SECOND-REPLY', 'NAV-FIRST-REPLY')
 
     // No wrapping at the first or last session.
+    const topVisits = await visits()
     await page.press('ArrowUp', { code: 'ArrowUp', keyCode: 38, modifiers: ALT })
     await stays('NAV-SECOND-REPLY', 'NAV-FIRST-REPLY')
+    assert.equal(await visits(), topVisits, 'Alt+Up at the first session must not wrap')
     await page.press('ArrowDown', { code: 'ArrowDown', keyCode: 40, modifiers: ALT })
     await current('NAV-FIRST-REPLY', 'NAV-SECOND-REPLY')
+    const bottomVisits = await visits()
     await page.press('ArrowDown', { code: 'ArrowDown', keyCode: 40, modifiers: ALT })
     await stays('NAV-FIRST-REPLY', 'NAV-SECOND-REPLY')
+    assert.equal(await visits(), bottomVisits, 'Alt+Down at the last session must not wrap')
 
     // Add a second workspace and derive direction from the actual sidebar order.
     writeFileSync(chooser, `${join(h.home, 'other')}\n`)
     await page.press('o', { code: 'KeyO', keyCode: 79, modifiers: 2 })
     await page.waitFor(`!${visible('NAV-FIRST-REPLY')}`, { what: 'a blank session in the second workspace' })
     await send('proj third nav message', 'NAV-THIRD-REPLY')
-    const workspaceIds = JSON.parse(await page.evaluate(`(async () => {
-      const ids = {}
-      for (const [name, path] of Object.entries(${JSON.stringify({ proj: join(h.home, 'proj'), other: join(h.home, 'other') })})) {
-        const rpcId = 'workspace-id-' + name
-        const response = await fetch('api/workspace/create', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ type: 'client-request', rpcId, method: 'workspace/create', payload: { args: { request: { path } } } }) })
-        const body = await response.json()
-        if (!body.result?.ok) throw new Error('workspace/create failed: ' + JSON.stringify(body.result?.error ?? body))
-        ids[name] = body.result.value.workspace.workspaceId
-      }
-      return JSON.stringify(ids)
-    })()`))
+    const workspaceIds = JSON.parse(await page.evaluate(workspaceIdsExpr({ proj: join(h.home, 'proj'), other: join(h.home, 'other') })))
     const workspaces = JSON.parse(await page.evaluate(`JSON.stringify([...document.querySelectorAll('[data-row-key^="workspace:"]')].map((row) => row.dataset.rowKey))`))
     const other = workspaces.indexOf(`workspace:${workspaceIds.other}`)
     const proj = workspaces.indexOf(`workspace:${workspaceIds.proj}`)
@@ -718,11 +716,13 @@ test('app: Alt arrows navigate sessions and workspaces in sidebar order', { skip
     await current('NAV-THIRD-REPLY', 'NAV-SECOND-REPLY')
 
     // A dialog owns its arrows: do not move the conversation behind it.
+    const dialogVisits = await visits()
     await page.press(',', { code: 'Comma', keyCode: 188, modifiers: 2 })
     await page.waitFor(`document.activeElement?.closest('[role=dialog]') !== null`, { what: 'focus inside Settings' })
     await page.press(toProj, { code: toProj, keyCode: toProj === 'ArrowDown' ? 40 : 38, modifiers: ALT | SHIFT })
     await page.press('Escape', { code: 'Escape', keyCode: 27 })
     await stays('NAV-THIRD-REPLY', 'NAV-SECOND-REPLY')
+    assert.equal(await visits(), dialogVisits, 'dialog navigation must not change the conversation')
   } finally {
     await app.kill()
     await llm.close()

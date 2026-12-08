@@ -16,6 +16,9 @@ export function freePort() {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
+// CDP key modifier bits shared by tests that send physical key chords.
+export const MODIFIERS = Object.freeze({ ALT: 1, CTRL: 2, META: 4, SHIFT: 8 })
+
 /**
  * Start the app. `command` defaults to the checkout (`electron shell/`);
  * pass the installed binary to test a package. `wrap` prefixes the command
