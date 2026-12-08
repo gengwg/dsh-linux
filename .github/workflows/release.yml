@@ -1,0 +1,201 @@
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to prepare (default: next beta or patch)'
+        required: false
+        type: string
+  pull_request:
+    types: [closed]
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event_name }}-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      pull-requests: write
+      statuses: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - name: Install desktop test dependencies
+        run: sudo apt-get update && sudo apt-get install -y xvfb dbus-x11 gnome-keyring secret-tool
+      - name: Create the release branch and notes
+        id: version
+        env:
+          REQUESTED_VERSION: ${{ github.event.inputs.version }}
+        run: |
+          set -euo pipefail
+          VERSION="$(node scripts/release-version.mjs next)"
+          if [ -n "$REQUESTED_VERSION" ]; then VERSION="$REQUESTED_VERSION"; fi
+          printf 'version=%s\n' "$VERSION" >> "$GITHUB_OUTPUT"
+          node scripts/release-version.mjs available "$VERSION"
+          git switch -c "release/v$VERSION"
+          node scripts/release-version.mjs set "$VERSION"
+          mkdir -p dist
+          node scripts/release-version.mjs notes "$VERSION" > dist/RELEASE.md
+          {
+            printf '## Prepare v%s\n\n' "$VERSION"
+            printf 'Automated version PR. The release workflow runs after this PR is merged.\n\n'
+            cat dist/RELEASE.md
+          } > dist/PR.md
+      - name: Install and test the release candidate
+        run: |
+          set -euo pipefail
+          npm --prefix runtime install --install-links --ignore-scripts --no-audit --no-fund
+          npm run setup
+          if [ ! -x shell/node_modules/electron/dist/electron ]; then vendor/x64/node/bin/node shell/node_modules/electron/install.js; fi
+          if [ ! -e plugins/node_modules ]; then ln -s ../runtime/node_modules plugins/node_modules; fi
+          npm test
+      - name: Commit and push the release candidate
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add shell/package.json shell/package-lock.json bundle/package.json plugins/package.json
+          git diff --cached --check
+          git commit -m "Prepare v$VERSION"
+          git push -u origin "release/v$VERSION"
+      - name: Open the release PR and record verification
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          RELEASE_SHA="$(git rev-parse HEAD)"
+          gh pr create --title "Prepare v$VERSION" --body-file dist/PR.md --base main --head "release/v$VERSION"
+          gh api "repos/$REPO/statuses/$RELEASE_SHA" -f state=success -f context='release / prepare' -f description='Full test suite passed' -f target_url="$RUN_URL"
+
+  build:
+    if: >-
+      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
+      (github.event_name == 'pull_request' && github.event.pull_request.merged == true &&
+       startsWith(github.event.pull_request.head.ref, 'release/v') &&
+       startsWith(github.event.pull_request.title, 'Prepare v') &&
+       github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      release_sha: ${{ steps.version.outputs.release_sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event_name == 'push' && github.ref || github.event.pull_request.merge_commit_sha }}
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - name: Resolve and verify the release version
+        id: version
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+          GITHUB_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = 'push' ]; then
+            VERSION="${REF_NAME#v}"
+          else
+            VERSION="${PR_HEAD_REF#release/v}"
+            case "$PR_TITLE" in "Prepare v$VERSION") ;; *) printf 'Unexpected release PR title\n' >&2; exit 1;; esac
+          fi
+          RELEASE_SHA="$(git rev-parse HEAD)"
+          [[ "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          node scripts/release-version.mjs check "$VERSION"
+          node scripts/release-version.mjs target "$VERSION" "$RELEASE_SHA"
+          printf 'version=%s\nrelease_sha=%s\n' "$VERSION" "$RELEASE_SHA" >> "$GITHUB_OUTPUT"
+      - name: Install desktop test dependencies
+        run: sudo apt-get update && sudo apt-get install -y xvfb dbus-x11 gnome-keyring secret-tool
+      - name: Install and test the release candidate
+        run: |
+          set -euo pipefail
+          npm --prefix runtime install --install-links --ignore-scripts --no-audit --no-fund
+          npm run setup
+          if [ ! -x shell/node_modules/electron/dist/electron ]; then vendor/x64/node/bin/node shell/node_modules/electron/install.js; fi
+          if [ ! -e plugins/node_modules ]; then ln -s ../runtime/node_modules plugins/node_modules; fi
+          npm test
+      - name: Build and verify the Debian package
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          npm run build
+          npm run test:ubuntu
+          DEB="dsh-linux_${VERSION}_amd64.deb"
+          DEB_VERSION="$(dpkg-deb -f "dist/$DEB" Version)"
+          DEB_PREFIX="${VERSION/-beta./~beta.}"
+          case "$DEB_VERSION" in "$DEB_PREFIX"+*) ;; *) printf 'Package version mismatch: %s\n' "$DEB_VERSION" >&2; exit 1;; esac
+      - name: Generate release notes and checksum
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          node scripts/release-version.mjs notes "$VERSION" > dist/RELEASE.md
+          cd dist
+          sha256sum "dsh-linux_${VERSION}_amd64.deb" > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: release-package
+          path: |
+            dist/*.deb
+            dist/SHA256SUMS
+            dist/RELEASE.md
+          retention-days: 7
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: release-package
+          path: dist
+      - name: Publish or update the GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.build.outputs.version }}
+          RELEASE_SHA: ${{ needs.build.outputs.release_sha }}
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum -c SHA256SUMS
+          DEB="dsh-linux_${VERSION}_amd64.deb"
+          TAG="v$VERSION"
+          RELEASE_FLAGS=()
+          if [[ "$VERSION" == *-beta.* ]]; then RELEASE_FLAGS+=(--prerelease); fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "DSH for Linux $VERSION" --notes-file RELEASE.md "${RELEASE_FLAGS[@]}"
+            gh release upload "$TAG" "$DEB" SHA256SUMS --clobber
+          else
+            gh release create "$TAG" --title "DSH for Linux $VERSION" --notes-file RELEASE.md --target "$RELEASE_SHA" "${RELEASE_FLAGS[@]}" "$DEB" SHA256SUMS
+          fi

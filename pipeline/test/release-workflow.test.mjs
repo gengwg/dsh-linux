@@ -1,0 +1,76 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { createRequire } from 'node:module'
+
+const repo = resolve(import.meta.dirname, '../..')
+const require = createRequire(join(repo, 'runtime/package.json'))
+const YAML = require('yaml')
+const workflow = YAML.parse(readFileSync(join(repo, '.github/workflows/release.yml'), 'utf8'))
+const jobs = workflow.jobs
+const steps = (job) => jobs[job].steps.map((step) => step.run ?? '').join('\n')
+const uses = (job) => jobs[job].steps.map((step) => step.uses).filter(Boolean)
+
+test('release triggers are limited to dispatch, merged release PRs, and matching tags', () => {
+  assert.equal(workflow.on.workflow_dispatch.inputs.version.required, false)
+  assert.ok(workflow.on.pull_request.types.includes('closed'))
+  assert.ok(workflow.on.push.tags.includes('v*'))
+  assert.match(jobs.prepare.if, /workflow_dispatch/)
+  assert.match(jobs.build.if, /github\.event\.pull_request\.merged == true/)
+  assert.match(jobs.build.if, /Prepare v/)
+  assert.match(jobs.build.if, /head\.repo\.full_name == github\.repository/)
+  assert.match(jobs.build.if, /refs\/tags\/v/)
+})
+
+test('prepare creates a tested release PR with scoped credentials', () => {
+  assert.equal(jobs.prepare.permissions.contents, 'write')
+  assert.equal(jobs.prepare.permissions['pull-requests'], 'write')
+  assert.equal(jobs.prepare.permissions.statuses, 'write')
+  const run = steps('prepare')
+  const install = run.indexOf('npm --prefix runtime install')
+  assert.ok(install >= 0, 'runtime install must be present')
+  assert.ok(install < run.indexOf('npm run setup'), 'runtime dependencies must be installed before preset generation')
+  assert.match(run, /npm test/)
+  assert.match(run, /release-version\.mjs available/)
+  assert.match(run, /release-version\.mjs set/)
+  assert.match(run, /gh pr create/)
+  assert.match(run, /statuses\//)
+})
+
+test('build verifies source and packages before producing artifacts', () => {
+  assert.equal(jobs.build.permissions.contents, 'read')
+  const run = steps('build')
+  const install = run.indexOf('npm --prefix runtime install')
+  assert.ok(install >= 0, 'build runtime install must be present')
+  assert.ok(install < run.indexOf('npm run setup'), 'build runtime dependencies must precede preset generation')
+  assert.match(run, /release-version\.mjs check/)
+  assert.match(run, /release-version\.mjs target/)
+  assert.ok(run.includes('RELEASE_SHA="$(git rev-parse HEAD)"'), 'release target must be the checked-out commit, not an annotated tag object')
+  assert.doesNotMatch(run, /RELEASE_SHA="\$GITHUB_SHA"/)
+  assert.match(run, /npm test/)
+  assert.match(run, /npm run build/)
+  assert.match(run, /npm run test:ubuntu/)
+  assert.match(run, /SHA256SUMS/)
+  assert.ok(uses('build').includes('actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02'))
+})
+
+test('publish uses the release environment and downloaded artifacts only', () => {
+  assert.equal(jobs.publish.needs, 'build')
+  assert.equal(jobs.publish.environment, 'release')
+  assert.equal(jobs.publish.permissions.contents, 'write')
+  assert.ok(uses('publish').includes('actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093'))
+  const run = steps('publish')
+  assert.match(run, /sha256sum -c SHA256SUMS/)
+  assert.match(run, /gh release create/)
+  assert.match(run, /gh release upload .*--clobber/)
+  assert.match(run, /gh release edit/)
+  assert.match(run, /--prerelease/)
+  assert.doesNotMatch(run, /npm run build/)
+})
+
+test('every third-party action is pinned to a full commit SHA', () => {
+  for (const job of Object.keys(jobs)) {
+    for (const action of uses(job)) assert.match(action, /@[0-9a-f]{40}$/, `${job}: ${action}`)
+  }
+})
