@@ -12,6 +12,7 @@ export const PORTAL_TIMEOUT_MESSAGE = 'web link open was not confirmed: desktop 
 // Chromium sets no-new-privs, which prevents snap-confine from launching a Snap
 // browser. The desktop portal runs outside this process tree and can open it.
 export function openInBrowser(url, { env = process.env, onError = () => {}, openExternal } = {}) {
+  if (!opensInBrowser(url)) return Promise.reject(new Error('unsupported URL scheme'))
   return new Promise((resolve, reject) => {
     execFile('busctl', [
       '--user', 'call', 'org.freedesktop.portal.Desktop', '/org/freedesktop/portal/desktop',
@@ -26,7 +27,7 @@ export function openInBrowser(url, { env = process.env, onError = () => {}, open
         return
       }
       Promise.resolve().then(() => openExternal(url)).then(resolve).catch((openError) => {
-        onError(`could not open a web link: ${openError.message}`)
+        onError(`portal failed (${error.code ?? 'unknown'}); direct open failed: ${openError.message}`)
         reject(openError)
       })
     })

@@ -142,7 +142,7 @@ function sameOrigin(url, origin) {
 
 // onError logs every failure; fire-and-forget callers consume the rejection.
 function logOpenError(message) {
-  try { appendFileSync(logFile, `--- ${new Date().toISOString()} ${message}\n`) } catch {}
+  try { appendFileSync(logFile, `--- ${new Date().toISOString()} ${message}\n`) } catch { console.error(message) }
 }
 function openInBrowser(url) {
   return openPortal(url, { env, openExternal: shell.openExternal, onError: logOpenError })
