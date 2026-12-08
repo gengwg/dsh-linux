@@ -16,6 +16,14 @@ export async function loadContextModule(runtimeDir) {
   return import(pathToFileURL(join(runtimeDir, 'node_modules/dsh-linux-plugins/src/context.js')).href)
 }
 
+export async function loadSessionSourcesModule(runtimeDir) {
+  return import(pathToFileURL(join(runtimeDir, 'node_modules/dsh-linux-plugins/src/agent-session-import/sources.js')).href)
+}
+
+export async function loadSessionImportStoreModule(runtimeDir) {
+  return import(pathToFileURL(join(runtimeDir, 'node_modules/dsh-linux-plugins/src/agent-session-import/store.js')).href)
+}
+
 export function keyringAvailable(bin = 'secret-tool') {
   return spawnSync(bin, ['search', 'app', 'dsh-linux-probe'], { timeout: 5000, stdio: 'ignore' }).status === 0
 }
@@ -102,8 +110,17 @@ export async function setupState({ runtimeDir, env = process.env, useKeyring, ds
   // Providers whose key is already saved (names only; values never leave main).
   const savedProviders = settings.PROVIDERS.filter((p) => typeof legacy.refs[p.credential] === 'string' && legacy.refs[p.credential]).map((p) => p.id)
   const current = (await loadSettingsModule(runtimeDir)).readSettings(env)
+  let discovery = { sessions: [], errors: [] }
+  if (!current.setupDone) discovery = await (await loadSessionSourcesModule(runtimeDir)).discoverSessions({ env })
+  const sourceNames = { 'claude-code': 'Claude Code', opencode: 'OpenCode' }
+  const sessionSources = Object.entries(sourceNames).map(([source, label]) => ({
+    source, label,
+    sessions: discovery.sessions.filter((session) => session.source === source).map((session, index) => ({ ...session, selected: index < 10 })),
+  })).filter((group) => group.sessions.length > 0)
   return {
     setupDone: !!current.setupDone,
+    sessionSources,
+    sessionErrors: discovery.errors,
     mcpImports: (current.mcpImports ?? []).map((e) => (typeof e === 'string' ? e : e?.name)).filter(Boolean),
     connectors: current.connectors ?? [],
     grafanaUrl: typeof current.grafanaUrl === 'string' ? current.grafanaUrl : '',
@@ -158,7 +175,15 @@ export async function applySetup(choice, { runtimeDir, env = process.env, useKey
   const picked = new Set(Array.isArray(choice.mcpImports) ? choice.mcpImports.filter((n) => typeof n === 'string') : [])
   const mcpImports = context.discoverMcpServers(env, env.HOME || homedir()).filter((s) => picked.has(s.name) && !s.unsupported)
     .map((s) => ({ name: s.name, fingerprint: context.fingerprint(s) }))
+  let sessionImportQueue
+  if (Array.isArray(choice.sessionImports)) {
+    const sources = await loadSessionSourcesModule(runtimeDir)
+    const store = await loadSessionImportStoreModule(runtimeDir)
+    const selected = await sources.resolveSelections({ env, selections: choice.sessionImports })
+    sessionImportQueue = store.mergeImportQueue(store.readImportStore(env).queue, selected)
+  }
   const change = { setupDone: true, mcpImports }
+  if (sessionImportQueue) change.sessionImportQueue = sessionImportQueue
   if (choice.copyLegacy && useKeyring) await copyLegacyToKeyring(await legacyCredentials({ dshHome, runtimeDir }))
   // Connector tokens: stored like provider keys, enabled by name.
   const current = settings.readSettings(env)

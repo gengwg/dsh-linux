@@ -6,9 +6,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, sym
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { launchApp, attach } from '../support/cdp.mjs'
+import { launchApp, attach, electronBin } from '../support/cdp.mjs'
 import { startMockLlm } from '../support/mock-llm.mjs'
-import { makeHome, mockProviderPatch, vendorEngram, approveImports, fakeClaudePlugins, fakeSsh } from '../support/dsh-env.mjs'
+import { makeHome, mockProviderPatch, vendorEngram, approveImports, fakeClaudePlugins, fakeSsh, runtimeDir } from '../support/dsh-env.mjs'
 import { fakeZenity, clickExpr, openWorkspace, UI } from '../support/app-ui.mjs'
 
 const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux-bundle']
@@ -272,6 +272,188 @@ test('app: in Build mode, two subagents each work in their own worktree; agent t
     await page.waitFor('document.body.innerText.includes("TEAM-CHECKED")', { what: 'the reply with teamwork on' })
     const later = requests().findLast((r) => seen(r, 'team check'))
     assert.ok(toolNames(later).includes('team_task_create'), 'turning on agent teamwork did not add the task board')
+  } finally {
+    await app.kill()
+    await llm.close()
+    h.cleanup()
+  }
+})
+
+test('app: Agent accounts manages Cursor securely', { skip: !canRun }, async () => {
+  const h = makeHome({ bundles: BUNDLES })
+  const actions = join(h.home, 'account-actions.jsonl')
+  const cursorLog = join(h.home, 'cursor.jsonl')
+  const bin = join(h.home, 'fake-cursor-bin')
+  mkdirSync(bin, { recursive: true })
+  writeFileSync(join(bin, 'cursor-agent'), readFileSync(resolve(import.meta.dirname, '../support/fake-cursor-agent.cjs')), { mode: 0o755 })
+  const env = h.env({ PATH: `${bin}:${process.env.PATH}`, AGENT_ACCOUNTS_ACTIONS: actions, FAKE_CURSOR_LOG: cursorLog })
+  delete env.DISPLAY
+  const command = [electronBin, resolve(import.meta.dirname, '../support/agent-accounts-window.mjs')]
+  const app = await launchApp({ env, command, checkout: true })
+  const readJsonl = (path) => existsSync(path) ? readFileSync(path, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line)) : []
+  const settingsPath = join(h.home, '.config/dsh-linux/settings.json')
+  const saved = () => existsSync(settingsPath) ? JSON.parse(readFileSync(settingsPath, 'utf8')).cursorDelegation : undefined
+  let page
+  try {
+    page = await app.attach((url) => url.startsWith('file://') && !url.includes('attacker=1'), 10_000)
+    await page.waitFor('document.body.innerText.includes("Signed in")', { what: 'Cursor signed-in status' })
+    assert.equal(await page.evaluate('document.querySelector("#enabled").checked'), false)
+    assert.equal(saved(), undefined)
+
+    await page.evaluate('document.querySelector("#enabled").click()')
+    await page.waitFor('document.querySelector("#result").textContent.includes("Delegation setting saved")', { what: 'delegation enabled' })
+    assert.equal(saved(), true)
+    assert.deepEqual(readJsonl(actions).filter((entry) => entry.type === 'restart'), [{ type: 'restart', enabled: true }])
+
+    await page.evaluate('document.querySelector("#result").textContent = ""; document.querySelector("#enabled").click()')
+    await page.waitFor('document.querySelector("#result").textContent.includes("Delegation setting saved")', { what: 'delegation disabled' })
+    assert.equal(saved(), false)
+    assert.deepEqual(readJsonl(actions).filter((entry) => entry.type === 'restart'), [{ type: 'restart', enabled: true }, { type: 'restart', enabled: false }])
+
+    await page.waitFor('!document.querySelector("#test").disabled', { what: 'smoke button to re-enable after saving' })
+    await page.evaluate('document.querySelector("#result").textContent = ""; document.querySelector("#test").click()')
+    await page.waitFor('document.querySelector("#result").textContent.includes("Cursor ACP test passed")', { what: 'successful ACP smoke test' })
+    const launch = readJsonl(cursorLog).find((entry) => entry.type === 'argv' && entry.argv.includes('acp'))
+    assert.deepEqual(launch.argv, ['--mode', 'ask', '--disable-project-configs', 'acp'])
+
+    await page.evaluate('document.querySelector("#result").textContent = ""; document.querySelector("#usage").click()')
+    await page.waitFor('document.querySelector("#result").textContent.includes("Usage opened")', { what: 'usage link opened' })
+    assert.deepEqual(readJsonl(actions).filter((entry) => entry.type === 'open'), [{ type: 'open', url: 'https://cursor.com/dashboard/spending' }])
+
+    const attacker = await app.attach((url) => url.startsWith('file://') && url.includes('attacker=1'))
+    const refused = await attacker.evaluate('Promise.all([window.dshAgentAccounts.setEnabled(true), window.dshAgentAccounts.test(), window.dshAgentAccounts.openUsage()])')
+    assert.ok(refused.every((result) => result.ok === false), JSON.stringify(refused))
+    assert.equal(saved(), false)
+    assert.equal(readJsonl(actions).filter((entry) => entry.type === 'open').length, 1)
+    assert.equal(readJsonl(cursorLog).filter((entry) => entry.type === 'argv' && entry.argv.includes('acp')).length, 1)
+  } catch (error) {
+    const visible = page ? (await page.evaluate('document.body.innerText')).slice(-1600) : 'no accounts page'
+    const child = existsSync(cursorLog) ? readFileSync(cursorLog, 'utf8').slice(-2500) : 'cursor never logged'
+    throw new Error(`${error.message}\nvisible: ${visible}\napp: ${app.output().slice(-3000)}\ncursor: ${child}`)
+  } finally {
+    await app.kill()
+    h.cleanup()
+  }
+})
+
+test('app: Agent accounts restores controls after an IPC rejection', { skip: !canRun }, async () => {
+  const h = makeHome({ bundles: BUNDLES })
+  const bin = join(h.home, 'fake-cursor-bin')
+  mkdirSync(bin, { recursive: true })
+  writeFileSync(join(bin, 'cursor-agent'), readFileSync(resolve(import.meta.dirname, '../support/fake-cursor-agent.cjs')), { mode: 0o755 })
+  const env = h.env({ PATH: `${bin}:${process.env.PATH}`, AGENT_ACCOUNTS_IPC_REJECT: '1' })
+  delete env.DISPLAY
+  const command = [electronBin, resolve(import.meta.dirname, '../support/agent-accounts-window.mjs')]
+  const app = await launchApp({ env, command, checkout: true })
+  try {
+    const page = await app.attach((url) => url.startsWith('file://') && !url.includes('attacker=1'), 10_000)
+    await page.waitFor('document.body.innerText.includes("Signed in")', { what: 'Cursor signed-in status' })
+    await page.evaluate('document.querySelector("#enabled").click()')
+    await page.waitFor('document.querySelector("#result").textContent.includes("ipc failed")', { what: 'IPC error to be shown', timeoutMs: 5000 })
+    await page.waitFor('!document.querySelector("#enabled").disabled && !document.querySelector("#test").disabled', { what: 'controls to recover after the IPC error' })
+  } finally {
+    await app.kill()
+    h.cleanup()
+  }
+})
+
+test('app: Agent accounts reports a persisted setting when restart fails', { skip: !canRun }, async () => {
+  const h = makeHome({ bundles: BUNDLES })
+  const bin = join(h.home, 'fake-cursor-bin')
+  mkdirSync(bin, { recursive: true })
+  writeFileSync(join(bin, 'cursor-agent'), readFileSync(resolve(import.meta.dirname, '../support/fake-cursor-agent.cjs')), { mode: 0o755 })
+  const env = h.env({ PATH: `${bin}:${process.env.PATH}`, AGENT_ACCOUNTS_RESTART_REJECT: '1' })
+  delete env.DISPLAY
+  const command = [electronBin, resolve(import.meta.dirname, '../support/agent-accounts-window.mjs')]
+  const app = await launchApp({ env, command, checkout: true })
+  try {
+    const page = await app.attach((url) => url.startsWith('file://') && !url.includes('attacker=1'), 10_000)
+    await page.waitFor('document.body.innerText.includes("Signed in")', { what: 'Cursor signed-in status' })
+    await page.evaluate('document.querySelector("#enabled").click()')
+    await page.waitFor('document.querySelector("#result").textContent.includes("Setting saved, but restart failed")', { what: 'restart failure warning' })
+    assert.equal(await page.evaluate('document.querySelector("#enabled").checked'), true)
+    const settings = JSON.parse(readFileSync(join(h.home, '.config/dsh-linux/settings.json'), 'utf8'))
+    assert.equal(settings.cursorDelegation, true)
+  } finally {
+    await app.kill()
+    h.cleanup()
+  }
+})
+
+test('app: Agent accounts allows opting out after Cursor signs out', { skip: !canRun }, async () => {
+  const h = makeHome({ bundles: BUNDLES })
+  const actions = join(h.home, 'account-actions.jsonl')
+  const bin = join(h.home, 'fake-cursor-bin')
+  mkdirSync(bin, { recursive: true })
+  writeFileSync(join(bin, 'cursor-agent'), readFileSync(resolve(import.meta.dirname, '../support/fake-cursor-agent.cjs')), { mode: 0o755 })
+  const settingsPath = join(h.home, '.config/dsh-linux/settings.json')
+  mkdirSync(join(settingsPath, '..'), { recursive: true })
+  writeFileSync(settingsPath, JSON.stringify({ cursorDelegation: true }))
+  const env = h.env({ PATH: `${bin}:${process.env.PATH}`, AGENT_ACCOUNTS_ACTIONS: actions, FAKE_CURSOR_AUTH: 'false' })
+  delete env.DISPLAY
+  const command = [electronBin, resolve(import.meta.dirname, '../support/agent-accounts-window.mjs')]
+  const app = await launchApp({ env, command, checkout: true })
+  try {
+    const page = await app.attach((url) => url.startsWith('file://') && !url.includes('attacker=1'), 10_000)
+    await page.waitFor('document.body.innerText.includes("Signed out")', { what: 'signed-out Cursor status' })
+    assert.equal(await page.evaluate('document.querySelector("#enabled").checked'), true)
+    assert.equal(await page.evaluate('document.querySelector("#enabled").disabled'), false, 'an enabled delegation must remain opt-out-able')
+    await page.evaluate('document.querySelector("#enabled").click()')
+    await page.waitFor('document.querySelector("#result").textContent.includes("Delegation setting saved")', { what: 'delegation disabled after sign-out' })
+    assert.equal(JSON.parse(readFileSync(settingsPath, 'utf8')).cursorDelegation, false)
+    const calls = readFileSync(actions, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+    assert.deepEqual(calls, [{ type: 'restart', enabled: false }])
+  } finally {
+    await app.kill()
+    h.cleanup()
+  }
+})
+
+test('app: Cursor delegation uses Ask ACP and rejects permission', { skip: !canRun }, async () => {
+  const h = makeHome({ bundles: BUNDLES, files: { 'proj/README.md': 'hello\n' } })
+  const log = join(h.home, 'llm.jsonl')
+  const cursorLog = join(h.home, 'cursor.jsonl')
+  let waits = 0
+  const llm = await startMockLlm({ log, rules: [
+    { when: 'delegate to Cursor', reply: { tool: 'subagent_cursor', args: { name: 'cursor-check', description: 'Read-only Cursor check', prompt: 'TRIGGER_PERMISSION and return the canary' } } },
+    { when: (text) => text.includes('CURSOR-ACP-CANARY'), reply: { text: 'CURSOR-DELEGATION-DONE' } },
+    { when: 'Generate the session title', reply: { text: 'Cursor delegation test' } },
+    { when: () => waits++ < 20, reply: { tool: 'wait_agent', args: { timeout_ms: 10000 } } },
+  ] })
+  writeFileSync(join(h.dir, 'cordis.patch.yml'), `${mockProviderPatch(llm.url)}\n`)
+  mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
+  writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true, cursorDelegation: true }))
+  const bin = join(h.home, 'fake-cursor-bin')
+  mkdirSync(bin, { recursive: true })
+  writeFileSync(join(bin, 'cursor-agent'), readFileSync(resolve(import.meta.dirname, '../support/fake-cursor-agent.cjs')), { mode: 0o755 })
+  const env = { ...h.env(), PATH: `${bin}:${fakeZenity(h)}`, FAKE_CURSOR_LOG: cursorLog, DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+  delete env.DISPLAY
+  const app = await launchApp({ env, command: appCommand })
+  let page
+  try {
+    page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
+    await openWorkspace(page)
+    await page.typeInto('[contenteditable=true]', 'delegate to Cursor')
+    assert.ok(await page.evaluate(clickExpr('Send message')))
+    await page.waitFor('document.body.innerText.includes("CURSOR-DELEGATION-DONE")', { what: 'Cursor ACP delegation to finish', timeoutMs: 90_000 })
+    const first = readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line)).find((request) => JSON.stringify(request.messages).includes('delegate to Cursor'))
+    assert.ok(first.tools.some((tool) => tool.function.name === 'subagent_cursor'), 'Build did not offer subagent_cursor')
+    assert.match(JSON.stringify(first.messages), /Cursor delegation uses read-only Ask mode/, 'the model was not told Cursor is read-only')
+    const calls = readFileSync(cursorLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+    const launch = calls.find((entry) => entry.type === 'argv' && entry.argv.includes('acp'))
+    assert.deepEqual(launch.argv, ['--mode', 'ask', '--disable-project-configs', 'acp'])
+    const setMode = calls.find((entry) => entry.type === 'receive' && entry.value.method === 'session/set_mode')
+    assert.equal(setMode.value.params.modeId, 'ask')
+    const prompt = calls.find((entry) => entry.type === 'receive' && entry.value.method === 'session/prompt')
+    assert.ok(JSON.stringify(prompt.value.params.prompt).includes('TRIGGER_PERMISSION'))
+    assert.equal(calls.find((entry) => entry.type === 'permissionDenied').denied, true)
+  } catch (error) {
+    const visible = page ? (await page.evaluate('document.body.innerText')).slice(-1600) : 'no page'
+    const child = existsSync(cursorLog) ? readFileSync(cursorLog, 'utf8').slice(-3000) : 'cursor never logged'
+    const parent = existsSync(log) ? readFileSync(log, 'utf8').slice(-2000) : 'model never logged'
+    const hostLog = join(h.home, '.local/state/dsh-linux/dsh.log')
+    const host = existsSync(hostLog) ? readFileSync(hostLog, 'utf8').slice(-5000) : 'no host log'
+    throw new Error(`${error.message}\nvisible: ${visible}\napp: ${app.output().slice(-1600)}\nhost: ${host}\ncursor: ${child}\nparent: ${parent}`)
   } finally {
     await app.kill()
     await llm.close()
@@ -586,7 +768,7 @@ test('app: a client bundle changing on disk is not pushed into the open page', {
   writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
   const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
   delete env.DISPLAY
-  const bundle = resolve(import.meta.dirname, '../../runtime/node_modules/@deepseek-ai/dsh-api-gateway/lib/client.browser.js')
+  const bundle = join(runtimeDir, 'node_modules/@deepseek-ai/dsh-api-gateway/lib/client.browser.js')
   const { atime, mtime } = statSync(bundle)
   const app = await launchApp({ env, command: appCommand })
   try {
@@ -811,5 +993,50 @@ test('app: a turn in progress shows as running until it ends', { skip: !canRun }
     await llm.close()
     h.cleanup()
     rmSync(join(llmLog, '..'), { recursive: true, force: true })
+  }
+})
+
+test('app: import a Claude session beside New session and reopen from the desktop event', { skip: !canRun }, async () => {
+  const sourceId = '11111111-1111-4111-8111-111111111111'
+  const llm = await startMockLlm({ rules: [] })
+  const h = makeHome({ bundles: BUNDLES, patch: mockProviderPatch(llm.url), files: { 'proj/README.md': 'hello\n' } })
+  const transcript = join(h.home, `.claude/projects/project/${sourceId}.jsonl`)
+  mkdirSync(join(transcript, '..'), { recursive: true })
+  const rows = [
+    { type: 'summary', summary: 'DESKTOP-IMPORT-CANARY' },
+    { type: 'user', uuid: 'u1', timestamp: '2026-01-01T00:00:00.000Z', cwd: join(h.home, 'proj'), message: { role: 'user', content: 'desktop import prompt' } },
+    { type: 'assistant', uuid: 'a1', timestamp: '2026-01-01T00:00:01.000Z', message: { role: 'assistant', content: [{ type: 'text', text: 'desktop import answer' }] } },
+  ]
+  writeFileSync(transcript, `${rows.map(JSON.stringify).join('\n')}\n`)
+  mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
+  writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
+  const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+  writeFileSync(join(h.home, 'bin/opencode'), '#!/bin/sh\nprintf "unknown command: api\\n" >&2\nexit 1\n', { mode: 0o755 })
+  delete env.DISPLAY
+  const app = await launchApp({ env, command: appCommand })
+  try {
+    const page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
+    await openWorkspace(page)
+    await page.waitFor(clickExpr('Import sessions'), { what: 'the import action', timeoutMs: 30_000 }).catch(async (error) => {
+      const probe = await page.evaluate(`fetch('api/dsh-linux-session-import/limits').then(async (r) => ({ status: r.status, text: await r.text() }))`)
+      const boot = await page.evaluate(`JSON.stringify(window.__DSH_BOOT__?.entries?.filter((e) => e.id?.includes('dsh-linux')))`)
+      throw new Error(`${error.message}\nvisible: ${(await page.evaluate('document.body.innerText')).slice(0, 1200)}\nprobe: ${JSON.stringify(probe)}\nboot: ${boot}\napp: ${app.output().slice(-2000)}`)
+    })
+    assert.ok(await page.evaluate(clickExpr('Import sessions')))
+    await page.waitFor('document.body.innerText.includes("Import sessions from another agent") && document.body.innerText.includes("DESKTOP-IMPORT-CANARY")', { what: 'the source session picker' })
+    assert.ok(await page.evaluate(clickExpr('Import selected')))
+    await page.waitFor('document.body.innerText.includes("Imported 1")', { what: 'the import result', timeoutMs: 30_000 })
+    assert.ok(await page.evaluate(clickExpr('Done')))
+    await page.waitFor('document.body.innerText.includes("DESKTOP-IMPORT-CANARY")', { what: 'the imported session in the sidebar' }).catch(async (error) => {
+      const settings = readFileSync(join(h.home, '.config/dsh-linux/settings.json'), 'utf8')
+      throw new Error(`${error.message}\nvisible: ${(await page.evaluate('document.body.innerText')).slice(0, 2000)}\nsettings: ${settings}`)
+    })
+    await page.evaluate(`window.dispatchEvent(new Event('dsh-linux:import-sessions'))`)
+    await page.waitFor('document.body.innerText.includes("Import sessions from another agent")', { what: 'the desktop menu import dialog' })
+    await page.waitFor('document.querySelectorAll("input[type=checkbox]:disabled").length > 0', { what: 'the imported source row disabled on reopen', timeoutMs: 10_000 })
+  } finally {
+    await app.kill()
+    await llm.close()
+    h.cleanup()
   }
 })

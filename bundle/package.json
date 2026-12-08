@@ -1,6 +1,6 @@
 {
   "name": "dsh-linux-bundle",
-  "version": "0.3.0-beta.7",
+  "version": "0.3.0-beta.8",
   "private": true,
   "description": "The DSH Linux client's default composition: Build/Review/Debug modes, shared memory, context from other coding agents, connector approvals, keyring credentials.",
   "type": "module",
@@ -11,6 +11,7 @@
     "test": "node --test test/*.test.js"
   },
   "dependencies": {
+    "@deepseek-ai/dsh-subagent-acp": "0.2.2-rc.5",
     "dsh-linux-plugins": "file:../plugins",
     "dsh-session-nav": "file:../session-nav"
   },
