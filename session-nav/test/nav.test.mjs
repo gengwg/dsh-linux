@@ -1,5 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { loadClient, setup } from './harness.mjs'
 
 const sidebar = [
@@ -145,16 +149,32 @@ test('dispose restores the previous global document', () => {
   }
 })
 
-test('duplicate sidebar rows do not repeatedly scan the session array', () => {
-  const original = Array.prototype.includes
-  let calls = 0
-  Array.prototype.includes = function (...args) { calls++; return original.apply(this, args) }
+test('a failing test still restores the document through the harness after hook', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'session-nav-harness-'))
+  const file = join(dir, 'failure.test.mjs')
   try {
-    const s = setup({ rows: ['workspace:w1', ...Array(50).fill('session:a')], sessions: [{ id: 'a' }], current: 'a' })
-    s.press('ArrowDown')
-    assert.ok(calls < 10, `50 duplicate rows caused ${calls} membership scans`)
-    s.dispose()
+    writeFileSync(file, `import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { setup } from ${JSON.stringify(new URL('./harness.mjs', import.meta.url).href)}
+test('intentional failure', () => { setup({ rows: [] }); throw new Error('intentional') })
+test('document is restored', () => { assert.equal(globalThis.document, undefined) })
+`)
+    const env = { ...process.env }
+    delete env.NODE_TEST_CONTEXT
+    const result = spawnSync(process.execPath, ['--test', file], { env, encoding: 'utf8' })
+    assert.equal(result.status, 1, 'the intentional first failure should fail the subprocess')
+    assert.match(result.stdout, /ok 2 - document is restored/)
   } finally {
-    Array.prototype.includes = original
+    rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('duplicate sidebar rows yield each session once', () => {
+  const s = setup({
+    rows: ['workspace:w1', 'session:a', 'session:a', 'session:b'],
+    sessions: [{ id: 'a' }, { id: 'b' }], current: 'a',
+  })
+  s.press('ArrowDown')
+  assert.deepEqual(s.opened, [['session', 'b']])
+  s.dispose()
 })

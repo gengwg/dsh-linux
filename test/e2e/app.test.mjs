@@ -635,10 +635,12 @@ test('app: Alt arrows navigate sessions and workspaces in sidebar order', { skip
   const chooser = join(h.home, 'chooser-path')
   writeFileSync(chooser, `${join(h.home, 'proj')}\n`)
   writeFileSync(join(h.home, 'bin/zenity'), `#!/bin/sh\ncat "${chooser}"\n`)
+  // Isolate credentials from the real keyring and run under Xvfb, not the live display.
   const env = { ...h.env(), PATH: path, DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
   delete env.DISPLAY
   const app = await launchApp({ env, command: appCommand })
   const composer = `document.querySelector('[contenteditable=true]')`
+  const ALT = 1, SHIFT = 8
   let page
   const visible = (marker) => `[...document.querySelectorAll('[data-conversation-content] [data-chat-flow]')].some((root) => root.getClientRects().length > 0 && [...root.querySelectorAll('*')].some((n) => n.children.length === 0 && n.textContent.includes(${JSON.stringify(marker)})))`
   const current = async (present, absent) => {
@@ -649,8 +651,14 @@ test('app: Alt arrows navigate sessions and workspaces in sidebar order', { skip
     assert.ok(await page.evaluate(clickExpr('Send message')))
     await page.waitFor(visible(marker), { what: marker })
   }
-  // Give React two frames and a macrotask before asserting that no navigation occurred.
-  const settle = () => page.evaluate(`new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 0))))`)
+  // Hold the current conversation for half a second so a late navigation cannot pass unnoticed.
+  const stays = async (present, absent) => {
+    const until = Date.now() + 500
+    do {
+      await current(present, absent)
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    } while (Date.now() < until)
+  }
   try {
     page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
     await openWorkspace(page)
@@ -668,45 +676,53 @@ test('app: Alt arrows navigate sessions and workspaces in sidebar order', { skip
     await page.waitFor(`${composer}.innerText.trim() === ''`, { what: 'the decoy draft to be cleared', timeoutMs: 5_000 })
 
     await page.evaluate(`${composer}.focus()`)
-    await page.press('ArrowDown', { code: 'ArrowDown', keyCode: 40, modifiers: 1 })
+    await page.press('ArrowDown', { code: 'ArrowDown', keyCode: 40, modifiers: ALT })
     await current('NAV-FIRST-REPLY', 'NAV-SECOND-REPLY')
-    await page.press('ArrowUp', { code: 'ArrowUp', keyCode: 38, modifiers: 1 })
+    await page.press('ArrowUp', { code: 'ArrowUp', keyCode: 38, modifiers: ALT })
     await current('NAV-SECOND-REPLY', 'NAV-FIRST-REPLY')
 
     // No wrapping at the first or last session.
-    await page.press('ArrowUp', { code: 'ArrowUp', keyCode: 38, modifiers: 1 })
-    await settle()
-    assert.ok(await page.evaluate(visible('NAV-SECOND-REPLY')))
-    await page.press('ArrowDown', { code: 'ArrowDown', keyCode: 40, modifiers: 1 })
+    await page.press('ArrowUp', { code: 'ArrowUp', keyCode: 38, modifiers: ALT })
+    await stays('NAV-SECOND-REPLY', 'NAV-FIRST-REPLY')
+    await page.press('ArrowDown', { code: 'ArrowDown', keyCode: 40, modifiers: ALT })
     await current('NAV-FIRST-REPLY', 'NAV-SECOND-REPLY')
-    await page.press('ArrowDown', { code: 'ArrowDown', keyCode: 40, modifiers: 1 })
-    await settle()
-    assert.ok(await page.evaluate(visible('NAV-FIRST-REPLY')))
+    await page.press('ArrowDown', { code: 'ArrowDown', keyCode: 40, modifiers: ALT })
+    await stays('NAV-FIRST-REPLY', 'NAV-SECOND-REPLY')
 
     // Add a second workspace and derive direction from the actual sidebar order.
     writeFileSync(chooser, `${join(h.home, 'other')}\n`)
     await page.press('o', { code: 'KeyO', keyCode: 79, modifiers: 2 })
     await page.waitFor(`!${visible('NAV-FIRST-REPLY')}`, { what: 'a blank session in the second workspace' })
     await send('proj third nav message', 'NAV-THIRD-REPLY')
-    const workspaces = JSON.parse(await page.evaluate(`JSON.stringify([...document.querySelectorAll('[data-row-key^="workspace:"]')].map((row) => row.innerText))`))
-    const other = workspaces.findIndex((text) => text.split('\n')[0].trim() === 'other')
-    const proj = workspaces.findIndex((text) => text.split('\n')[0].trim() === 'proj')
+    const workspaceIds = JSON.parse(await page.evaluate(`(async () => {
+      const ids = {}
+      for (const [name, path] of Object.entries(${JSON.stringify({ proj: join(h.home, 'proj'), other: join(h.home, 'other') })})) {
+        const rpcId = 'workspace-id-' + name
+        const response = await fetch('api/workspace/create', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ type: 'client-request', rpcId, method: 'workspace/create', payload: { args: { request: { path } } } }) })
+        const body = await response.json()
+        if (!body.result?.ok) throw new Error('workspace/create failed: ' + JSON.stringify(body.result?.error ?? body))
+        ids[name] = body.result.value.workspace.workspaceId
+      }
+      return JSON.stringify(ids)
+    })()`))
+    const workspaces = JSON.parse(await page.evaluate(`JSON.stringify([...document.querySelectorAll('[data-row-key^="workspace:"]')].map((row) => row.dataset.rowKey))`))
+    const other = workspaces.indexOf(`workspace:${workspaceIds.other}`)
+    const proj = workspaces.indexOf(`workspace:${workspaceIds.proj}`)
     assert.ok(other >= 0 && proj >= 0, `workspace rows: ${JSON.stringify(workspaces)}`)
     const toProj = other < proj ? 'ArrowDown' : 'ArrowUp'
     const toOther = toProj === 'ArrowDown' ? 'ArrowUp' : 'ArrowDown'
     await page.evaluate(`${composer}.focus()`)
-    await page.press(toProj, { code: toProj, keyCode: toProj === 'ArrowDown' ? 40 : 38, modifiers: 1 | 8 })
+    await page.press(toProj, { code: toProj, keyCode: toProj === 'ArrowDown' ? 40 : 38, modifiers: ALT | SHIFT })
     await current('NAV-SECOND-REPLY', 'NAV-THIRD-REPLY')
-    await page.press(toOther, { code: toOther, keyCode: toOther === 'ArrowDown' ? 40 : 38, modifiers: 1 | 8 })
+    await page.press(toOther, { code: toOther, keyCode: toOther === 'ArrowDown' ? 40 : 38, modifiers: ALT | SHIFT })
     await current('NAV-THIRD-REPLY', 'NAV-SECOND-REPLY')
 
     // A dialog owns its arrows: do not move the conversation behind it.
     await page.press(',', { code: 'Comma', keyCode: 188, modifiers: 2 })
     await page.waitFor(`document.activeElement?.closest('[role=dialog]') !== null`, { what: 'focus inside Settings' })
-    await page.press(toProj, { code: toProj, keyCode: toProj === 'ArrowDown' ? 40 : 38, modifiers: 1 | 8 })
+    await page.press(toProj, { code: toProj, keyCode: toProj === 'ArrowDown' ? 40 : 38, modifiers: ALT | SHIFT })
     await page.press('Escape', { code: 'Escape', keyCode: 27 })
-    await settle()
-    await current('NAV-THIRD-REPLY', 'NAV-SECOND-REPLY')
+    await stays('NAV-THIRD-REPLY', 'NAV-SECOND-REPLY')
   } finally {
     await app.kill()
     await llm.close()
