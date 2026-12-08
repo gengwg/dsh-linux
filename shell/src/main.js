@@ -12,7 +12,7 @@ import { watchInstall } from './install-watch.js'
 import { createRestartCoordinator, runningSessionsScript, withTimeout } from './idle-restart.js'
 import { aboutPanelOptions } from './about.js'
 import { installPageKeysScript } from './page-keys.js'
-import { opensInBrowser } from './external-link.js'
+import { opensInBrowser, openInBrowser as openPortal } from './external-link.js'
 import { ensureSessionScript, onceWithin, pageReadyScript, selectRowScript, shiftTitle, wantsOncall } from './oncall-launch.js'
 import { cursorHostEnv } from './cursor.js'
 import { openAgentAccounts } from './agent-accounts.js'
@@ -140,16 +140,24 @@ function sameOrigin(url, origin) {
   try { return !!origin && new URL(url).origin === origin } catch { return false }
 }
 
+// onError logs every failure; fire-and-forget callers consume the rejection.
+function logOpenError(message) {
+  try { appendFileSync(logFile, `--- ${new Date().toISOString()} ${message}\n`) } catch {}
+}
+function openInBrowser(url) {
+  return openPortal(url, { env, openExternal: shell.openExternal, onError: logOpenError })
+}
+
 // Navigation stays on the app origin; http(s) links open in the system browser;
 // everything else is refused. Attached once per webContents.
 function hardenWebContents(contents, originOf) {
   const guard = (event, url) => {
     if (sameOrigin(url, originOf())) return
     event.preventDefault()
-    if (opensInBrowser(url)) shell.openExternal(url)
+    if (opensInBrowser(url)) openInBrowser(url).catch(() => {})
   }
   contents.setWindowOpenHandler(({ url }) => {
-    if (!sameOrigin(url, originOf()) && opensInBrowser(url)) shell.openExternal(url)
+    if (!sameOrigin(url, originOf()) && opensInBrowser(url)) openInBrowser(url).catch(() => {})
     return { action: 'deny' }
   })
   contents.on('will-navigate', guard)
@@ -187,7 +195,7 @@ async function runSetup(useKeyring) {
       return { ok: true }
     })
     ipcMain.handle('setup:open-external', (event, url) => {
-      if (fromSetup(event) && /^https:\/\/(platform\.deepseek\.com|openrouter\.ai)\//.test(url)) shell.openExternal(url)
+      if (fromSetup(event) && /^https:\/\/(platform\.deepseek\.com|openrouter\.ai)\//.test(url)) openInBrowser(url).catch(() => {})
     })
     win.on('closed', async () => {
       for (const ch of ['setup:state', 'setup:apply', 'setup:open-external']) ipcMain.removeHandler(ch)
@@ -319,6 +327,7 @@ function showAgentAccounts() {
   openAgentAccounts({
     env, runtimeDir: paths.runtime, settings: settingsModule, nodeExecutable: paths.node,
     onDelegationChange: () => restartAfterSettings('Your Cursor delegation setting is saved'),
+    onError: logOpenError,
   })
 }
 
