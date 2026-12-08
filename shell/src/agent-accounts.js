@@ -1,6 +1,6 @@
 // Native Agent accounts window: Cursor status, opt-in delegation and a bounded
 // smoke test. The renderer never supplies executable paths, settings or URLs.
-import { BrowserWindow, ipcMain } from 'electron'
+import { BrowserWindow, ipcMain, shell } from 'electron'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { CURSOR_USAGE_URL, findCursorAgent, readCursorStatus } from './cursor.js'
@@ -14,7 +14,7 @@ function detail(error) {
   return String(error?.message ?? error ?? 'Action failed').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 200) || 'Action failed'
 }
 
-export function openAgentAccounts({ env = process.env, runtimeDir, settings, nodeExecutable = process.execPath, onDelegationChange = async () => {}, openExternal = openInBrowser }) {
+export function openAgentAccounts({ env = process.env, runtimeDir, settings, nodeExecutable = process.execPath, onDelegationChange = async () => {}, openExternal = (url) => openInBrowser(url, { openExternal: shell.openExternal }) }) {
   if (accountWindow && !accountWindow.isDestroyed()) {
     accountWindow.show()
     accountWindow.focus()

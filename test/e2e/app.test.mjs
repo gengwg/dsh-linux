@@ -10,6 +10,7 @@ import { launchApp, attach, electronBin } from '../support/cdp.mjs'
 import { startMockLlm } from '../support/mock-llm.mjs'
 import { makeHome, mockProviderPatch, vendorEngram, approveImports, fakeClaudePlugins, fakeSsh, runtimeDir } from '../support/dsh-env.mjs'
 import { fakeZenity, clickExpr, openWorkspace, UI } from '../support/app-ui.mjs'
+import { PORTAL_TIMEOUT_MESSAGE, PORTAL_TIMEOUT_MS } from '../../shell/src/external-link.js'
 
 const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux-bundle']
 const fixture = resolve(import.meta.dirname, '../support/mcp-fixture.mjs')
@@ -290,7 +291,6 @@ test('app: Agent accounts manages Cursor securely', { skip: !canRun }, async () 
   delete env.DISPLAY
   const command = [electronBin, resolve(import.meta.dirname, '../support/agent-accounts-window.mjs')]
   const app = await launchApp({ env, command, checkout: true })
-  const readJsonl = (path) => existsSync(path) ? readFileSync(path, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line)) : []
   const settingsPath = join(h.home, '.config/dsh-linux/settings.json')
   const saved = () => existsSync(settingsPath) ? JSON.parse(readFileSync(settingsPath, 'utf8')).cursorDelegation : undefined
   let page
@@ -354,7 +354,7 @@ test('app: Agent accounts usage opens through the desktop portal for a Snap brow
     await page.waitFor('document.body.innerText.includes("Signed in")', { what: 'Cursor signed-in status' })
     await page.evaluate('document.querySelector("#usage").click()')
     await page.waitFor('document.querySelector("#result").textContent.includes("Usage opened")', { what: 'usage link opened' })
-    const calls = existsSync(actions) ? readFileSync(actions, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line)) : []
+    const calls = readJsonl(actions)
     assert.deepEqual(calls.filter((entry) => entry.type === 'portal'), [{
       type: 'portal',
       args: ['--user', 'call', 'org.freedesktop.portal.Desktop', '/org/freedesktop/portal/desktop', 'org.freedesktop.portal.OpenURI', 'OpenURI', 'ssa{sv}', '', 'https://cursor.com/dashboard/spending', '0'],
@@ -993,7 +993,7 @@ const chatPortalCall = {
   args: ['--user', 'call', 'org.freedesktop.portal.Desktop', '/org/freedesktop/portal/desktop', 'org.freedesktop.portal.OpenURI', 'OpenURI', 'ssa{sv}', '', chatLinkUrl, '0'],
 }
 
-function openCalls(path) {
+function readJsonl(path) {
   return existsSync(path) ? readFileSync(path, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line)) : []
 }
 
@@ -1001,14 +1001,14 @@ async function waitForOpenCalls(path, count = 1, timeoutMs = 8000) {
   let previous = ''
   let stableSince = 0
   for (const deadline = Date.now() + timeoutMs; Date.now() < deadline; await new Promise((r) => setTimeout(r, 100))) {
-    const calls = openCalls(path)
+    const calls = readJsonl(path)
     const serialized = JSON.stringify(calls)
     if (calls.length >= count) {
       if (serialized !== previous) { previous = serialized; stableSince = Date.now() }
       else if (Date.now() - stableSince >= 250) return calls
     }
   }
-  return openCalls(path)
+  return readJsonl(path)
 }
 
 async function withChatLink({ portal, direct }, run) {
@@ -1064,11 +1064,12 @@ test('app: clicking a chat URL does not open twice when the portal reply times o
     const calls = await waitForOpenCalls(openLog)
     assert.equal(calls[0]?.opener, 'portal')
     let timedOut = false
-    for (const deadline = Date.now() + 8000; Date.now() < deadline && !timedOut; await new Promise((r) => setTimeout(r, 100))) {
-      if (openCalls(openLog).length > calls.length) break
-      timedOut = existsSync(appLog) && readFileSync(appLog, 'utf8').includes('desktop portal timed out')
+    for (const deadline = Date.now() + PORTAL_TIMEOUT_MS + 3000; Date.now() < deadline && !timedOut; await new Promise((r) => setTimeout(r, 100))) {
+      if (readJsonl(openLog).length > calls.length) break
+      timedOut = existsSync(appLog) && readFileSync(appLog, 'utf8').includes(PORTAL_TIMEOUT_MESSAGE)
     }
     assert.equal(timedOut, true, 'the portal timeout callback must run before checking for a duplicate open')
+    await new Promise((r) => setTimeout(r, 1000))
     assert.deepEqual(await waitForOpenCalls(openLog), calls)
   })
 })
