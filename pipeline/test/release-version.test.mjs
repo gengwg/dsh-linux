@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { assertVersion, nextVersion, previousTag, renderNotes, setVersion } from '../../scripts/release-version.mjs'
+import { assertTagTarget, assertVersion, assertVersionAvailable, nextVersion, previousTag, renderNotes, setVersion } from '../../scripts/release-version.mjs'
 
 const repo = resolve(import.meta.dirname, '../..')
 const script = join(repo, 'scripts/release-version.mjs')
@@ -74,4 +74,40 @@ test('previousTag excludes the tag being built and falls back to HEAD for an unt
     assert.equal(previousTag(root, '0.2.0'), 'v0.1.0')
     assert.equal(previousTag(root, '0.3.0'), 'v0.2.0')
   } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('the first tag has no same-version previous release', () => {
+  const root = mkdtempSync(join(tmpdir(), 'dsh-release-first-tag-'))
+  try {
+    const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { cwd: root, stdio: 'ignore' })
+    git('init', '-q', '-b', 'main')
+    writeFileSync(join(root, 'file'), 'one')
+    git('add', '.'); git('commit', '-q', '-m', 'one'); git('tag', 'v0.1.0')
+    assert.equal(previousTag(root, '0.1.0'), 'the previous release')
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('duplicate versions are rejected and an existing tag must match the release commit', () => {
+  const remote = mkdtempSync(join(tmpdir(), 'dsh-release-remote-'))
+  const root = mkdtempSync(join(tmpdir(), 'dsh-release-local-'))
+  try {
+    execFileSync('git', ['init', '-q', '--bare', remote], { stdio: 'ignore' })
+    const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { cwd: root, stdio: 'ignore' })
+    git('init', '-q', '-b', 'main')
+    writeFileSync(join(root, 'file'), 'one')
+    git('add', '.'); git('commit', '-q', '-m', 'one')
+    git('remote', 'add', 'origin', remote)
+    git('push', '-q', '-u', 'origin', 'main')
+    git('tag', 'v0.1.0'); git('push', '-q', 'origin', 'v0.1.0')
+    const sha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim()
+    assertTagTarget(root, '0.1.0', sha)
+    assert.throws(() => assertTagTarget(root, '0.1.0', '0'.repeat(40)), /does not match/)
+    assert.throws(() => assertVersionAvailable(root, '0.1.0'), /already exists/)
+    git('tag', '-a', 'v0.2.0', '-m', 'release'); git('push', '-q', 'origin', 'v0.2.0')
+    assertTagTarget(root, '0.2.0', sha)
+    assertVersionAvailable(root, '0.3.0')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+    rmSync(remote, { recursive: true, force: true })
+  }
 })

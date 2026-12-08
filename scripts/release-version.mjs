@@ -81,10 +81,28 @@ ${changes}
 }
 
 export function previousTag(root, version) {
-  const describe = (ref) => {
-    try { return execFileSync('git', ['describe', '--tags', '--abbrev=0', ref], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() } catch { return undefined }
+  const describe = (ref, exclude) => {
+    try { return execFileSync('git', ['describe', '--tags', '--abbrev=0', ...(exclude ? ['--exclude', exclude] : []), ref], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() } catch { return undefined }
   }
-  return describe(`v${version}^`) ?? describe('HEAD') ?? 'the previous release'
+  return describe(`v${version}^`) ?? describe('HEAD', `v${version}`) ?? 'the previous release'
+}
+
+function remoteTagTarget(root, version) {
+  const output = execFileSync('git', ['ls-remote', '--tags', 'origin', `v${version}`, `v${version}^{}`], { cwd: root, encoding: 'utf8' }).trim()
+  if (!output) return undefined
+  return output.split('\n').at(-1).split(/\s+/)[0]
+}
+
+export function assertVersionAvailable(root, version) {
+  parseVersion(version)
+  if (remoteTagTarget(root, version)) throw new Error(`v${version} already exists`)
+}
+
+export function assertTagTarget(root, version, sha) {
+  parseVersion(version)
+  if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error(`invalid release commit: ${sha}`)
+  const target = remoteTagTarget(root, version)
+  if (target && target !== sha) throw new Error(`v${version} target ${target} does not match release commit ${sha}`)
 }
 
 function releaseSubjects(root, previousTag) {
@@ -94,7 +112,7 @@ function releaseSubjects(root, previousTag) {
 }
 
 function run() {
-  const [command, argument] = process.argv.slice(2)
+  const [command, argument, secondArgument] = process.argv.slice(2)
   const current = readJson(root, 'shell/package.json').version
   if (command === 'next') {
     console.log(nextVersion(current))
@@ -110,13 +128,21 @@ function run() {
     assertVersion(root, argument ?? current)
     return
   }
+  if (command === 'available') {
+    assertVersionAvailable(root, argument ?? nextVersion(current))
+    return
+  }
+  if (command === 'target') {
+    assertTagTarget(root, argument ?? current, secondArgument)
+    return
+  }
   if (command === 'notes') {
     const version = argument ?? current
     const previous = previousTag(root, version)
     console.log(renderNotes({ version, previousTag: previous, subjects: releaseSubjects(root, previous) }))
     return
   }
-  throw new Error('usage: release-version.mjs next|set [version]|check [version]|notes [version]')
+  throw new Error('usage: release-version.mjs next|set [version]|check [version]|available [version]|target [version] [sha]|notes [version]')
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

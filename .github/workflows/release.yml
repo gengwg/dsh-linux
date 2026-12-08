@@ -45,6 +45,7 @@ jobs:
           VERSION="$(node scripts/release-version.mjs next)"
           if [ -n "$REQUESTED_VERSION" ]; then VERSION="$REQUESTED_VERSION"; fi
           printf 'version=%s\n' "$VERSION" >> "$GITHUB_OUTPUT"
+          node scripts/release-version.mjs available "$VERSION"
           git switch -c "release/v$VERSION"
           node scripts/release-version.mjs set "$VERSION"
           mkdir -p dist
@@ -57,6 +58,7 @@ jobs:
       - name: Install and test the release candidate
         run: |
           set -euo pipefail
+          npm --prefix runtime install --install-links --ignore-scripts --no-audit --no-fund
           npm run setup
           if [ ! -x shell/node_modules/electron/dist/electron ]; then vendor/x64/node/bin/node shell/node_modules/electron/install.js; fi
           if [ ! -e plugins/node_modules ]; then ln -s ../runtime/node_modules plugins/node_modules; fi
@@ -118,20 +120,21 @@ jobs:
           set -euo pipefail
           if [ "$EVENT_NAME" = 'push' ]; then
             VERSION="${REF_NAME#v}"
-            RELEASE_SHA="$GITHUB_SHA"
           else
             VERSION="${PR_HEAD_REF#release/v}"
             case "$PR_TITLE" in "Prepare v$VERSION") ;; *) printf 'Unexpected release PR title\n' >&2; exit 1;; esac
-            RELEASE_SHA="$PR_MERGE_SHA"
           fi
+          RELEASE_SHA="$(git rev-parse HEAD)"
           [[ "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]]
           node scripts/release-version.mjs check "$VERSION"
+          node scripts/release-version.mjs target "$VERSION" "$RELEASE_SHA"
           printf 'version=%s\nrelease_sha=%s\n' "$VERSION" "$RELEASE_SHA" >> "$GITHUB_OUTPUT"
       - name: Install desktop test dependencies
         run: sudo apt-get update && sudo apt-get install -y xvfb dbus-x11 gnome-keyring secret-tool
       - name: Install and test the release candidate
         run: |
           set -euo pipefail
+          npm --prefix runtime install --install-links --ignore-scripts --no-audit --no-fund
           npm run setup
           if [ ! -x shell/node_modules/electron/dist/electron ]; then vendor/x64/node/bin/node shell/node_modules/electron/install.js; fi
           if [ ! -e plugins/node_modules ]; then ln -s ../runtime/node_modules plugins/node_modules; fi
