@@ -45,7 +45,11 @@ export function openAgentAccounts({ env = process.env, runtimeDir, settings, nod
         if (!current.found || current.authenticated !== true) return { ok: false, error: 'Cursor must be installed and signed in first' }
       }
       settings.writeSettings({ cursorDelegation: enabled }, env)
-      await onDelegationChange(enabled)
+      try {
+        await onDelegationChange(enabled)
+      } catch (error) {
+        return { ok: true, enabled, warning: `Setting saved, but restart failed: ${detail(error)}` }
+      }
       return { ok: true, enabled }
     } catch (error) { return { ok: false, error: detail(error) } }
   })
@@ -67,6 +71,9 @@ export function openAgentAccounts({ env = process.env, runtimeDir, settings, nod
     for (const channel of CHANNELS) ipcMain.removeHandler(`agent-accounts:${channel}`)
     accountWindow = undefined
   })
-  void win.loadFile(html)
+  win.loadFile(html).catch((error) => {
+    console.error('Agent accounts page failed to load:', detail(error))
+    win.destroy()
+  })
   return win
 }

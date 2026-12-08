@@ -289,7 +289,7 @@ test('app: Agent accounts manages Cursor securely', { skip: !canRun }, async () 
   const env = h.env({ PATH: `${bin}:${process.env.PATH}`, AGENT_ACCOUNTS_ACTIONS: actions, FAKE_CURSOR_LOG: cursorLog })
   delete env.DISPLAY
   const command = [electronBin, resolve(import.meta.dirname, '../support/agent-accounts-window.mjs')]
-  const app = await launchApp({ env, command, dev: true })
+  const app = await launchApp({ env, command, checkout: true })
   const readJsonl = (path) => existsSync(path) ? readFileSync(path, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line)) : []
   const settingsPath = join(h.home, '.config/dsh-linux/settings.json')
   const saved = () => existsSync(settingsPath) ? JSON.parse(readFileSync(settingsPath, 'utf8')).cursorDelegation : undefined
@@ -344,13 +344,36 @@ test('app: Agent accounts restores controls after an IPC rejection', { skip: !ca
   const env = h.env({ PATH: `${bin}:${process.env.PATH}`, AGENT_ACCOUNTS_IPC_REJECT: '1' })
   delete env.DISPLAY
   const command = [electronBin, resolve(import.meta.dirname, '../support/agent-accounts-window.mjs')]
-  const app = await launchApp({ env, command, dev: true })
+  const app = await launchApp({ env, command, checkout: true })
   try {
     const page = await app.attach((url) => url.startsWith('file://') && !url.includes('attacker=1'), 10_000)
     await page.waitFor('document.body.innerText.includes("Signed in")', { what: 'Cursor signed-in status' })
     await page.evaluate('document.querySelector("#enabled").click()')
     await page.waitFor('document.querySelector("#result").textContent.includes("ipc failed")', { what: 'IPC error to be shown', timeoutMs: 5000 })
     await page.waitFor('!document.querySelector("#enabled").disabled && !document.querySelector("#test").disabled', { what: 'controls to recover after the IPC error' })
+  } finally {
+    await app.kill()
+    h.cleanup()
+  }
+})
+
+test('app: Agent accounts reports a persisted setting when restart fails', { skip: !canRun }, async () => {
+  const h = makeHome({ bundles: BUNDLES })
+  const bin = join(h.home, 'fake-cursor-bin')
+  mkdirSync(bin, { recursive: true })
+  writeFileSync(join(bin, 'cursor-agent'), readFileSync(resolve(import.meta.dirname, '../support/fake-cursor-agent.cjs')), { mode: 0o755 })
+  const env = h.env({ PATH: `${bin}:${process.env.PATH}`, AGENT_ACCOUNTS_RESTART_REJECT: '1' })
+  delete env.DISPLAY
+  const command = [electronBin, resolve(import.meta.dirname, '../support/agent-accounts-window.mjs')]
+  const app = await launchApp({ env, command, checkout: true })
+  try {
+    const page = await app.attach((url) => url.startsWith('file://') && !url.includes('attacker=1'), 10_000)
+    await page.waitFor('document.body.innerText.includes("Signed in")', { what: 'Cursor signed-in status' })
+    await page.evaluate('document.querySelector("#enabled").click()')
+    await page.waitFor('document.querySelector("#result").textContent.includes("Setting saved, but restart failed")', { what: 'restart failure warning' })
+    assert.equal(await page.evaluate('document.querySelector("#enabled").checked'), true)
+    const settings = JSON.parse(readFileSync(join(h.home, '.config/dsh-linux/settings.json'), 'utf8'))
+    assert.equal(settings.cursorDelegation, true)
   } finally {
     await app.kill()
     h.cleanup()
@@ -369,7 +392,7 @@ test('app: Agent accounts allows opting out after Cursor signs out', { skip: !ca
   const env = h.env({ PATH: `${bin}:${process.env.PATH}`, AGENT_ACCOUNTS_ACTIONS: actions, FAKE_CURSOR_AUTH: 'false' })
   delete env.DISPLAY
   const command = [electronBin, resolve(import.meta.dirname, '../support/agent-accounts-window.mjs')]
-  const app = await launchApp({ env, command, dev: true })
+  const app = await launchApp({ env, command, checkout: true })
   try {
     const page = await app.attach((url) => url.startsWith('file://') && !url.includes('attacker=1'), 10_000)
     await page.waitFor('document.body.innerText.includes("Signed out")', { what: 'signed-out Cursor status' })
@@ -425,7 +448,7 @@ test('app: Cursor delegation uses Ask ACP and rejects permission', { skip: !canR
     assert.ok(JSON.stringify(prompt.value.params.prompt).includes('TRIGGER_PERMISSION'))
     assert.equal(calls.find((entry) => entry.type === 'permissionDenied').denied, true)
   } catch (error) {
-    const visible = (await page.evaluate('document.body.innerText')).slice(-1600)
+    const visible = page ? (await page.evaluate('document.body.innerText')).slice(-1600) : 'no page'
     const child = existsSync(cursorLog) ? readFileSync(cursorLog, 'utf8').slice(-3000) : 'cursor never logged'
     const parent = existsSync(log) ? readFileSync(log, 'utf8').slice(-2000) : 'model never logged'
     const hostLog = join(h.home, '.local/state/dsh-linux/dsh.log')

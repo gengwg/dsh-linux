@@ -21,13 +21,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
  * pass the installed binary to test a package. `wrap` prefixes the command
  * (xvfb-run, dbus-run-session).
  */
-export async function launchApp({ env, command, args = [], dev = false, wrap = ['xvfb-run', '-a', '-s', '-screen 0 1440x920x24'] }) {
+export async function launchApp({ env, command, args = [], checkout = false, wrap = ['xvfb-run', '-a', '-s', '-screen 0 1440x920x24'] }) {
   const port = await freePort()
   const cmd = command ?? [electronBin, join(repo, 'shell')]
   // A checkout's Electron has no root-owned sandbox helper and installing one
-  // needs root, so checkout runs go without Chromium's sandbox. Installed
-  // packages (command given with dev false) always run with it.
-  const devFlags = command && !dev ? [] : ['--no-sandbox']
+  // needs root. Only an explicit checkout launch may disable it; an installed
+  // binary always keeps Chromium's sandbox, including with a custom entrypoint.
+  const devFlags = command && !checkout ? [] : ['--no-sandbox']
   // Under Xvfb, never pick up the desktop's Wayland session.
   env = { ...env, XDG_SESSION_TYPE: 'x11', ELECTRON_OZONE_PLATFORM_HINT: 'x11' }
   delete env.WAYLAND_DISPLAY

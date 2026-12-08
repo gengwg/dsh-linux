@@ -34,7 +34,7 @@ enabled.addEventListener('change', async () => {
   test.disabled = true
   try {
     const answer = await window.dshAgentAccounts.setEnabled(enabled.checked)
-    show(answer.ok ? 'Delegation setting saved.' : answer.error, !answer.ok)
+    show(answer.ok ? (answer.warning ?? 'Delegation setting saved.') : answer.error, !answer.ok || Boolean(answer.warning))
   } catch (error) {
     show(error.message, true)
   } finally {

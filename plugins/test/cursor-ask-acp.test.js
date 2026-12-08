@@ -15,6 +15,46 @@ const acp = await import(pathToFileURL(require.resolve('@agentclientprotocol/sdk
 const cursor = join(root, 'test/support/fake-cursor-agent.cjs')
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
+test('mutating permission requests are cancelled inside the adapter', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'cursor-permission-test-'))
+  const log = join(home, 'cursor.jsonl')
+  const adapter = process.env.CURSOR_ADAPTER_UNDER_TEST ?? require.resolve('dsh-linux-plugins/cursor-ask-acp')
+  const child = spawn(process.execPath, [adapter, cursor], {
+    env: { ...process.env, FAKE_CURSOR_LOG: log, FAKE_CURSOR_SCENARIO: 'PERMISSION' }, stdio: ['pipe', 'pipe', 'pipe'], detached: true,
+  })
+  const exited = new Promise((resolve) => child.once('exit', resolve))
+  let forwarded = 0
+  let stderr = ''
+  child.stderr.on('data', (chunk) => { stderr += chunk.toString() })
+  try {
+    const connection = new acp.ClientSideConnection(() => ({
+      requestPermission: async () => {
+        forwarded++
+        return { outcome: { outcome: 'selected', optionId: 'allow_once' } }
+      },
+      sessionUpdate: async () => {},
+    }), acp.ndJsonStream(Writable.toWeb(child.stdin), Readable.toWeb(child.stdout)))
+    await connection.initialize({ protocolVersion: acp.PROTOCOL_VERSION, clientCapabilities: {}, clientInfo: { name: 'dsh-linux-test', version: '1' } })
+    const session = await connection.newSession({ cwd: home, mcpServers: [] })
+    const response = await connection.prompt({ sessionId: session.sessionId, prompt: [{ type: 'text', text: 'PERMISSION' }] })
+    assert.equal(response.stopReason, 'end_turn')
+    assert.equal(forwarded, 0, 'a mutating permission request reached the parent client')
+    const calls = existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line)) : []
+    assert.equal(calls.find((entry) => entry.type === 'permissionDenied')?.denied, true)
+  } catch (error) {
+    throw new Error(`${error.message}\nadapter: ${stderr}\nlog: ${existsSync(log) ? readFileSync(log, 'utf8').slice(-2000) : 'none'}`)
+  } finally {
+    try { child.stdin.end() } catch {}
+    if (child.exitCode === null && child.signalCode === null) {
+      if (!await Promise.race([exited, wait(500).then(() => false)])) {
+        try { process.kill(-child.pid, 'SIGKILL') } catch {}
+      }
+    }
+    await exited
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
 test('custom Cursor extensions never reach the parent client', async () => {
   const home = mkdtempSync(join(tmpdir(), 'cursor-extension-test-'))
   const log = join(home, 'cursor.jsonl')

@@ -51,7 +51,7 @@ test('smoke test rejects a Cursor permission request and continues read-only', a
   try {
     const result = await smokeTestCursor({ runtimeDir, executable, env: f.env, timeoutMs: 5000 })
     assert.equal(result.text.trim(), 'CURSOR_OK')
-    assert.equal(result.rejectedPermissions, 1)
+    assert.equal(result.rejectedPermissions, 0, 'the adapter must deny before the parent client')
     assert.equal(f.calls().find((entry) => entry.type === 'permissionDenied').denied, true)
   } finally { f.cleanup() }
 })
@@ -71,6 +71,22 @@ test('smoke test rejects a later non-Ask mode update', async () => {
   f.env.FAKE_CURSOR_MODE_UPDATE = 'agent'
   try {
     await assert.rejects(smokeTestCursor({ runtimeDir, executable, env: f.env }), /verified Ask/)
+  } finally { f.cleanup() }
+})
+
+test('smoke test rejects a missing Node executable without hanging', async () => {
+  const f = fixture()
+  try {
+    await assert.rejects(smokeTestCursor({
+      runtimeDir, executable, env: f.env, nodeExecutable: join(f.home, 'missing-node'), timeoutMs: 500,
+    }), /ENOENT|spawn|failed/)
+  } finally { f.cleanup() }
+})
+
+test('smoke test rejects a single response chunk beyond the output cap', async () => {
+  const f = fixture('OVERSIZE')
+  try {
+    await assert.rejects(smokeTestCursor({ runtimeDir, executable, env: f.env, timeoutMs: 5000 }), /exceeded 4096/)
   } finally { f.cleanup() }
 })
 

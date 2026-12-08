@@ -40,13 +40,14 @@ async function main() {
       if (params.update.sessionUpdate === 'current_mode_update' && params.update.currentModeId !== 'ask') verifiedAsk.delete(params.sessionId)
       return upstream.sessionUpdate(params)
     },
-    requestPermission: (params) => {
-      if (!verifiedAsk.has(params.sessionId)) return { outcome: { outcome: 'cancelled' } }
-      return upstream.requestPermission(params)
-    },
+    // This adapter is read-only even if the parent client would approve a
+    // request or Cursor's Ask-mode enforcement regresses.
+    requestPermission: () => ({ outcome: { outcome: 'cancelled' } }),
     extMethod: (method) => { throw new acp.RequestError(-32601, `Cursor extension method not allowed: ${method}`) },
     // Notifications have no response; never forward a custom side channel.
-    extNotification: () => {},
+    extNotification: (method) => {
+      process.stderr.write(`cursor-ask-acp: dropped extension notification ${String(method).slice(0, 100)}\n`)
+    },
   }), acp.ndJsonStream(Writable.toWeb(child.stdin), Readable.toWeb(child.stdout)))
 
   upstream = new acp.AgentSideConnection(() => ({
@@ -57,8 +58,11 @@ async function main() {
       try {
         if (!session.modes?.availableModes.some((mode) => mode.id === 'ask')) throw new Error('Ask mode unavailable')
         await downstream.setSessionMode({ sessionId: session.sessionId, modeId: 'ask' })
-      } catch {
-        try { await downstream.closeSession({ sessionId: session.sessionId }) } catch {}
+      } catch (error) {
+        try { await downstream.closeSession({ sessionId: session.sessionId }) } catch (closeError) {
+          process.stderr.write(`cursor-ask-acp: session cleanup failed: ${String(closeError.message ?? closeError).slice(0, 100)}\n`)
+        }
+        process.stderr.write(`cursor-ask-acp: Ask setup failed: ${String(error.message ?? error).slice(0, 100)}\n`)
         throw new acp.RequestError(-32000, 'Cursor could not enter Ask mode')
       }
       verifiedAsk.add(session.sessionId)

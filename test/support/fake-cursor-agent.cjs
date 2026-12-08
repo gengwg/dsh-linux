@@ -91,6 +91,11 @@ async function main() {
     } else if (message.method === 'session/prompt') {
       const text = [process.env.FAKE_CURSOR_SCENARIO, promptText(message)].filter(Boolean).join('\n')
       if (text.includes('HANG')) continue
+      if (text.includes('OVERSIZE')) {
+        prompt = message
+        finishPrompt('x'.repeat(5000))
+        continue
+      }
       if (text.includes('MALFORMED')) { process.stdout.write('not-json\n'); continue }
       if (text.includes('EXIT')) process.exit(2)
       if (text.includes('EXTENSION')) {

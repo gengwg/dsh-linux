@@ -36,12 +36,17 @@ export async function smokeTestCursor({ runtimeDir, executable, env = process.en
   const child = spawn(nodeExecutable, [adapter, executable], {
     cwd, env: hostEnv(env, { NO_OPEN_BROWSER: '1' }), stdio: ['pipe', 'pipe', 'pipe'], detached: true,
   })
-  const exited = new Promise((resolve) => { child.once('exit', resolve) })
+  const exited = new Promise((resolve) => { child.once('close', resolve) })
   let stderr = ''
   let timedOut = false
   const timer = setTimeout(() => { timedOut = true; signalGroup(child, 'SIGKILL') }, timeoutMs)
   try {
     child.stderr.on('data', (chunk) => { stderr = (stderr + chunk.toString()).slice(-2000) })
+    const childFailure = new Promise((_, reject) => {
+      child.once('error', reject)
+      child.once('exit', (code) => { if (code !== 0) reject(new Error(`Cursor adapter exited ${code}`)) })
+    })
+    childFailure.catch(() => {})
     let text = ''
     let rejectedPermissions = 0
     let oversized = false
@@ -52,28 +57,31 @@ export async function smokeTestCursor({ runtimeDir, executable, env = process.en
       },
       sessionUpdate: async ({ update }) => {
         if (update.sessionUpdate !== 'agent_message_chunk' || update.content.type !== 'text') return
-        if (text.length < 4096) text += update.content.text
-        else oversized = true
+        if (text.length + update.content.text.length > 4096) oversized = true
+        else text += update.content.text
       },
     }), acp.ndJsonStream(Writable.toWeb(child.stdin), Readable.toWeb(child.stdout)))
 
-    await connection.initialize({
-      protocolVersion: acp.PROTOCOL_VERSION,
-      clientCapabilities: {},
-      clientInfo: { name: 'dsh-linux', version: '0.3.0' },
-    })
-    const session = await connection.newSession({ cwd, mcpServers: [] })
-    const mode = session.modes?.currentModeId
-    if (mode && mode !== 'ask') throw new Error(`Cursor session is not in Ask mode: ${mode}`)
-    const response = await connection.prompt({
-      sessionId: session.sessionId,
-      prompt: [{ type: 'text', text: 'Reply with exactly CURSOR_OK and do not use any tools.' }],
-    })
-    if (timedOut) throw new Error('Cursor ACP test timed out')
-    if (response.stopReason !== 'end_turn') throw new Error(`Cursor ACP stopped with reason: ${response.stopReason}`)
-    if (oversized) throw new Error('Cursor ACP response exceeded 4096 characters')
-    if (text.trim() !== 'CURSOR_OK') throw new Error(`Unexpected Cursor response: ${text.trim()}`)
-    return { text, mode: mode ?? 'unreported', rejectedPermissions }
+    const operation = (async () => {
+      await connection.initialize({
+        protocolVersion: acp.PROTOCOL_VERSION,
+        clientCapabilities: {},
+        clientInfo: { name: 'dsh-linux', version: '0.3.0' },
+      })
+      const session = await connection.newSession({ cwd, mcpServers: [] })
+      const mode = session.modes?.currentModeId
+      if (mode && mode !== 'ask') throw new Error(`Cursor session is not in Ask mode: ${mode}`)
+      const response = await connection.prompt({
+        sessionId: session.sessionId,
+        prompt: [{ type: 'text', text: 'Reply with exactly CURSOR_OK and do not use any tools.' }],
+      })
+      if (timedOut) throw new Error('Cursor ACP test timed out')
+      if (response.stopReason !== 'end_turn') throw new Error(`Cursor ACP stopped with reason: ${response.stopReason}`)
+      if (oversized) throw new Error('Cursor ACP response exceeded 4096 characters')
+      if (text.trim() !== 'CURSOR_OK') throw new Error(`Unexpected Cursor response: ${text.trim()}`)
+      return { text, mode: mode ?? 'unreported', rejectedPermissions }
+    })()
+    return await Promise.race([operation, childFailure])
   } catch (error) {
     if (timedOut) throw new Error('Cursor ACP test timed out')
     throw new Error(detail([error.message, stderr].filter(Boolean).join(': ')))

@@ -67,6 +67,7 @@ function adapt(config, { id, name, description, order, persona, extra = [], curs
   Object.assign(out, { id, name, description, order })
   if (cursor) {
     withRow(out.plugins, 'delegation', (row) => {
+      row.config ??= []
       row.config.push({
         id: 'tool-subagent-cursor',
         name: '@deepseek-ai/dsh-tool-subagent',
