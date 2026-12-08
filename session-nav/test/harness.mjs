@@ -1,0 +1,66 @@
+// Loads client.js the way DSH's module system does (window.__ModuleLoader__),
+// with a fake window, sidebar DOM and client services.
+import { readFileSync } from 'node:fs'
+
+export function loadClient(window = {}) {
+  let registration
+  window.__ModuleLoader__ = { load(r) { registration = r } }
+  new Function('window', readFileSync(new URL('../client.js', import.meta.url), 'utf8'))(window)
+  return { id: registration.id, exports: registration.factory(() => { throw new Error('no requires expected') }) }
+}
+
+const row = key => ({ dataset: { rowKey: key } })
+
+/**
+ * @param {object} o
+ * @param {string[]} o.rows - sidebar data-row-key values in visual order.
+ * @param {object[]} o.sessions - session summaries in host list order.
+ * @param {string} o.current - the session shown in the main view.
+ */
+export function setup({ rows = [], sessions = [], current, archived = [], menuOpen = false } = {}) {
+  const listeners = new Map()
+  const { exports } = loadClient({
+    addEventListener(type, fn) { listeners.set(type, fn) },
+    removeEventListener(type, fn) { if (listeners.get(type) === fn) listeners.delete(type) },
+  })
+  const opened = []
+  const byId = Object.fromEntries(sessions.map(s => [s.id, {
+    blank: false, updatedAt: 0, ...s, retainedBy: s.id === current ? { mainView: 1 } : {},
+  }]))
+  globalThis.document = {
+    querySelectorAll(selector) {
+      assert(selector === '[data-row-key]', selector)
+      return rows.map(row)
+    },
+    querySelector(selector) {
+      assert(selector === '[role="menu"]', selector)
+      return menuOpen ? {} : null
+    },
+  }
+  const disposers = []
+  const ctx = {
+    effect(fn) { disposers.push(fn()) },
+    sessions: { list: { getSnapshot: () => ({ ids: sessions.map(s => s.id), byId }) } },
+    workspaces: { list: { getSnapshot: () => ({ archivedSessionIds: archived }) } },
+    uiWorkspace: {
+      openSession(id) { opened.push(['session', id]) },
+      openWorkspace(id) { opened.push(['workspace', id]); return Promise.resolve() },
+    },
+  }
+  exports.apply(ctx)
+
+  function press(key, { alt = true, shift = false, ctrl = false, meta = false, composing = false, prevented = false, inDialog = false } = {}) {
+    let defaultPrevented = prevented
+    const event = {
+      key, altKey: alt, shiftKey: shift, ctrlKey: ctrl, metaKey: meta, isComposing: composing, repeat: false,
+      get defaultPrevented() { return defaultPrevented },
+      preventDefault() { defaultPrevented = true },
+      target: { closest: sel => (inDialog && /dialog/.test(sel) ? {} : null) },
+    }
+    listeners.get('keydown')?.(event)
+    return event.defaultPrevented
+  }
+  return { press, opened, listeners, dispose() { while (disposers.length) disposers.pop()() } }
+}
+
+function assert(ok, what) { if (!ok) throw new Error(`unexpected selector ${what}`) }

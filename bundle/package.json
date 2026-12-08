@@ -11,7 +11,8 @@
     "test": "node --test test/*.test.js"
   },
   "dependencies": {
-    "dsh-linux-plugins": "file:../plugins"
+    "dsh-linux-plugins": "file:../plugins",
+    "dsh-session-nav": "file:../session-nav"
   },
   "dsh": {
     "bundle": {

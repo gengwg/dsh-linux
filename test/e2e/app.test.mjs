@@ -437,6 +437,90 @@ for (const [lang, ui] of Object.entries(KEY_UI)) test(`app (${lang}): desktop ke
   }
 })
 
+test('app: Alt arrows navigate sessions and workspaces in sidebar order', { skip: !canRun }, async () => {
+  const llm = await startMockLlm({ rules: [
+    { when: 'first nav message', reply: { text: 'NAV-FIRST-REPLY' } },
+    { when: 'second nav message', reply: { text: 'NAV-SECOND-REPLY' } },
+    { when: 'third nav message', reply: { text: 'NAV-THIRD-REPLY' } },
+  ] })
+  const h = makeHome({ bundles: BUNDLES, patch: mockProviderPatch(llm.url), files: {
+    'proj/README.md': 'first workspace\n',
+    'other/README.md': 'second workspace\n',
+  } })
+  mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
+  writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
+  const path = fakeZenity(h)
+  const chooser = join(h.home, 'chooser-path')
+  writeFileSync(chooser, `${join(h.home, 'proj')}\n`)
+  writeFileSync(join(h.home, 'bin/zenity'), `#!/bin/sh\ncat "${chooser}"\n`)
+  const env = { ...h.env(), PATH: path, DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+  delete env.DISPLAY
+  const app = await launchApp({ env, command: appCommand })
+  const composer = `document.querySelector('[contenteditable=true]')`
+  let page
+  const visible = (marker) => `[...document.querySelectorAll('body *')].some((n) => n.children.length === 0 && n.textContent.includes(${JSON.stringify(marker)}) && !n.closest('[role=treeitem]'))`
+  const current = async (present, absent) => {
+    await page.waitFor(`${visible(present)} && !${visible(absent)}`, { what: `${present} to be the current conversation`, timeoutMs: 5_000 })
+  }
+  const send = async (text, marker) => {
+    await page.typeInto('[contenteditable=true]', text)
+    assert.ok(await page.evaluate(clickExpr('Send message')))
+    await page.waitFor(visible(marker), { what: marker })
+  }
+  try {
+    page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
+    await openWorkspace(page)
+    await send('first nav message', 'NAV-FIRST-REPLY')
+    await page.press('n', { code: 'KeyN', keyCode: 78, modifiers: 2 })
+    await page.waitFor(`!${visible('NAV-FIRST-REPLY')}`, { what: 'a second blank session' })
+    await send('second nav message', 'NAV-SECOND-REPLY')
+
+    await page.evaluate(`${composer}.focus()`)
+    await page.press('ArrowDown', { code: 'ArrowDown', keyCode: 40, modifiers: 1 })
+    await current('NAV-FIRST-REPLY', 'NAV-SECOND-REPLY')
+    await page.press('ArrowUp', { code: 'ArrowUp', keyCode: 38, modifiers: 1 })
+    await current('NAV-SECOND-REPLY', 'NAV-FIRST-REPLY')
+
+    // No wrapping at the first or last session.
+    await page.press('ArrowUp', { code: 'ArrowUp', keyCode: 38, modifiers: 1 })
+    await new Promise((r) => setTimeout(r, 500))
+    assert.ok(await page.evaluate(visible('NAV-SECOND-REPLY')))
+    await page.press('ArrowDown', { code: 'ArrowDown', keyCode: 40, modifiers: 1 })
+    await current('NAV-FIRST-REPLY', 'NAV-SECOND-REPLY')
+    await page.press('ArrowDown', { code: 'ArrowDown', keyCode: 40, modifiers: 1 })
+    await new Promise((r) => setTimeout(r, 500))
+    assert.ok(await page.evaluate(visible('NAV-FIRST-REPLY')))
+
+    // Add a second workspace and derive direction from the actual sidebar order.
+    writeFileSync(chooser, `${join(h.home, 'other')}\n`)
+    await page.press('o', { code: 'KeyO', keyCode: 79, modifiers: 2 })
+    await page.waitFor(`!${visible('NAV-FIRST-REPLY')}`, { what: 'a blank session in the second workspace' })
+    await send('third nav message', 'NAV-THIRD-REPLY')
+    const workspaces = JSON.parse(await page.evaluate(`JSON.stringify([...document.querySelectorAll('[data-row-key^="workspace:"]')].map((row) => row.innerText))`))
+    const other = workspaces.findIndex((text) => text.includes('other'))
+    const proj = workspaces.findIndex((text) => text.includes('proj'))
+    assert.ok(other >= 0 && proj >= 0, `workspace rows: ${JSON.stringify(workspaces)}`)
+    const toProj = other < proj ? 'ArrowDown' : 'ArrowUp'
+    const toOther = toProj === 'ArrowDown' ? 'ArrowUp' : 'ArrowDown'
+    await page.evaluate(`${composer}.focus()`)
+    await page.press(toProj, { code: toProj, keyCode: toProj === 'ArrowDown' ? 40 : 38, modifiers: 1 | 8 })
+    await current('NAV-SECOND-REPLY', 'NAV-THIRD-REPLY')
+    await page.press(toOther, { code: toOther, keyCode: toOther === 'ArrowDown' ? 40 : 38, modifiers: 1 | 8 })
+    await current('NAV-THIRD-REPLY', 'NAV-SECOND-REPLY')
+
+    // A dialog owns its arrows: do not move the conversation behind it.
+    await page.press(',', { code: 'Comma', keyCode: 188, modifiers: 2 })
+    await page.waitFor(`document.activeElement?.closest('[role=dialog]') !== null`, { what: 'focus inside Settings' })
+    await page.press(toProj, { code: toProj, keyCode: toProj === 'ArrowDown' ? 40 : 38, modifiers: 1 | 8 })
+    await page.press('Escape', { code: 'Escape', keyCode: 27 })
+    await current('NAV-THIRD-REPLY', 'NAV-SECOND-REPLY')
+  } finally {
+    await app.kill()
+    await llm.close()
+    h.cleanup()
+  }
+})
+
 test('app: typing while nothing has focus goes into the message box', { skip: !canRun }, async () => {
   const h = makeHome({ bundles: BUNDLES, files: { 'proj/README.md': 'hello\n' } })
   mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })

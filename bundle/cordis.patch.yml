@@ -29,6 +29,10 @@
     - id: dsh-linux-forge-gitlab
       name: dsh-linux-plugins/forge-gitlab
 
+    # Alt+Up/Down: previous/next session; add Shift for previous/next workspace.
+    - id: session-nav
+      name: dsh-session-nav
+
     # Shared long-term memory. The same store (~/.engram) is what Engram's
     # setup for opencode and Claude Code points at, so memories cross tools.
     - id: mcp-memory
