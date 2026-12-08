@@ -35,7 +35,7 @@ jobs:
         with:
           node-version: 24
       - name: Install desktop test dependencies
-        run: sudo apt-get update && sudo apt-get install -y xvfb dbus-x11 gnome-keyring secret-tool
+        run: sudo apt-get update && sudo apt-get install -y xvfb dbus-x11 gnome-keyring libsecret-tools
       - name: Create the release branch and notes
         id: version
         env:
@@ -130,7 +130,7 @@ jobs:
           node scripts/release-version.mjs target "$VERSION" "$RELEASE_SHA"
           printf 'version=%s\nrelease_sha=%s\n' "$VERSION" "$RELEASE_SHA" >> "$GITHUB_OUTPUT"
       - name: Install desktop test dependencies
-        run: sudo apt-get update && sudo apt-get install -y xvfb dbus-x11 gnome-keyring secret-tool
+        run: sudo apt-get update && sudo apt-get install -y xvfb dbus-x11 gnome-keyring libsecret-tools
       - name: Install and test the release candidate
         run: |
           set -euo pipefail

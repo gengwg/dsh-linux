@@ -69,6 +69,14 @@ test('publish uses the release environment and downloaded artifacts only', () =>
   assert.doesNotMatch(run, /npm run build/)
 })
 
+test('desktop dependency setup installs libsecret-tools', () => {
+  for (const job of ['prepare', 'build']) {
+    const run = steps(job)
+    assert.match(run, /libsecret-tools/)
+    assert.doesNotMatch(run, /gnome-keyring secret-tool/)
+  }
+})
+
 test('every third-party action is pinned to a full commit SHA', () => {
   for (const job of Object.keys(jobs)) {
     for (const action of uses(job)) assert.match(action, /@[0-9a-f]{40}$/, `${job}: ${action}`)
