@@ -44,7 +44,10 @@ async function main() {
     },
     // This adapter is read-only even if the parent client would approve a
     // request or Cursor's Ask-mode enforcement regresses.
-    requestPermission: () => ({ outcome: { outcome: 'cancelled' } }),
+    requestPermission: (params) => {
+      process.stderr.write(`cursor-ask-acp: denied permission request for ${String(params.toolCall?.kind ?? 'unknown').slice(0, 40)}\n`)
+      return { outcome: { outcome: 'cancelled' } }
+    },
     extMethod: (method) => { throw new acp.RequestError(-32601, `Cursor extension method not allowed: ${method}`) },
     // Notifications have no response; never forward a custom side channel.
     extNotification: (method) => {
@@ -76,8 +79,11 @@ async function main() {
       verifiedAsk.add(params.sessionId)
       return result
     },
-    prompt: (params) => {
+    prompt: async (params) => {
       if (!verifiedAsk.has(params.sessionId)) throw new acp.RequestError(-32000, 'Cursor session is not verified Ask')
+      // Reassert Ask for every prompt; a missed mode notification must not
+      // leave a previously verified session free to request write access.
+      await downstream.setSessionMode({ sessionId: params.sessionId, modeId: 'ask' })
       return downstream.prompt(params)
     },
     cancel: (params) => downstream.cancel(params),

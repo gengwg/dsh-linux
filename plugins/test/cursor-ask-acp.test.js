@@ -41,6 +41,9 @@ test('mutating permission requests are cancelled inside the adapter', async () =
     assert.equal(forwarded, 0, 'a mutating permission request reached the parent client')
     const calls = existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line)) : []
     assert.equal(calls.find((entry) => entry.type === 'permissionDenied')?.denied, true)
+    const modeCalls = calls.filter((entry) => entry.type === 'receive' && entry.value.method === 'session/set_mode')
+    assert.equal(modeCalls.length, 2, 'Ask must be reasserted immediately before the prompt')
+    assert.equal(modeCalls[1].value.params.modeId, 'ask')
   } catch (error) {
     throw new Error(`${error.message}\nadapter: ${stderr}\nlog: ${existsSync(log) ? readFileSync(log, 'utf8').slice(-2000) : 'none'}`)
   } finally {

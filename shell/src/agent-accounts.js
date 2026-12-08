@@ -68,6 +68,7 @@ export function openAgentAccounts({ env = process.env, runtimeDir, settings, nod
   })
   win.once('ready-to-show', () => win.show())
   win.once('closed', () => {
+    if (accountWindow !== win) return
     for (const channel of CHANNELS) ipcMain.removeHandler(`agent-accounts:${channel}`)
     accountWindow = undefined
   })
