@@ -131,3 +131,30 @@ test('dispose removes the listener', () => {
   s.dispose()
   assert.equal(s.listeners.size, 0)
 })
+
+test('dispose restores the previous global document', () => {
+  const previous = globalThis.document
+  const marker = { previous: true }
+  globalThis.document = marker
+  try {
+    const s = setup({ rows: sidebar, sessions, current: 'b' })
+    s.dispose()
+    assert.equal(globalThis.document, marker)
+  } finally {
+    globalThis.document = previous
+  }
+})
+
+test('duplicate sidebar rows do not repeatedly scan the session array', () => {
+  const original = Array.prototype.includes
+  let calls = 0
+  Array.prototype.includes = function (...args) { calls++; return original.apply(this, args) }
+  try {
+    const s = setup({ rows: ['workspace:w1', ...Array(50).fill('session:a')], sessions: [{ id: 'a' }], current: 'a' })
+    s.press('ArrowDown')
+    assert.ok(calls < 10, `50 duplicate rows caused ${calls} membership scans`)
+    s.dispose()
+  } finally {
+    Array.prototype.includes = original
+  }
+})

@@ -2,6 +2,8 @@
 // with a fake window, sidebar DOM and client services.
 import { readFileSync } from 'node:fs'
 
+// Test-only: evaluates the local client.js source as DSH's loader does.
+// Never used in production code.
 export function loadClient(window = {}) {
   let registration
   window.__ModuleLoader__ = { load(r) { registration = r } }
@@ -27,6 +29,7 @@ export function setup({ rows = [], sessions = [], current, archived = [], menuOp
   const byId = Object.fromEntries(sessions.map(s => [s.id, {
     blank: false, updatedAt: 0, ...s, retainedBy: s.id === current ? { mainView: 1 } : {},
   }]))
+  const previousDocument = globalThis.document
   globalThis.document = {
     querySelectorAll(selector) {
       assert(selector === '[data-row-key]', selector)
@@ -60,7 +63,7 @@ export function setup({ rows = [], sessions = [], current, archived = [], menuOp
     listeners.get('keydown')?.(event)
     return event.defaultPrevented
   }
-  return { press, opened, listeners, dispose() { while (disposers.length) disposers.pop()() } }
+  return { press, opened, listeners, dispose() { while (disposers.length) disposers.pop()(); globalThis.document = previousDocument } }
 }
 
 function assert(ok, what) { if (!ok) throw new Error(`unexpected selector ${what}`) }

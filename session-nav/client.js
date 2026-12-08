@@ -22,12 +22,12 @@ window.__ModuleLoader__.load({
       const groups = []
       for (const el of document.querySelectorAll('[data-row-key]')) {
         const key = el.dataset.rowKey
-        if (key.startsWith('workspace:')) groups.push({ workspace: key.slice('workspace:'.length), sessions: [] })
+        if (key.startsWith('workspace:')) groups.push({ workspace: key.slice('workspace:'.length), sessions: [], seen: new Set() })
         else if (key.startsWith('session:')) {
-          if (groups.length === 0) groups.push({ workspace: undefined, sessions: [] })
-          const ids = groups[groups.length - 1].sessions
+          if (groups.length === 0) groups.push({ workspace: undefined, sessions: [], seen: new Set() })
+          const group = groups[groups.length - 1]
           const id = key.slice('session:'.length)
-          if (!ids.includes(id)) ids.push(id)
+          if (!group.seen.has(id)) { group.seen.add(id); group.sessions.push(id) }
         }
       }
       return groups
