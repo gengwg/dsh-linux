@@ -80,8 +80,11 @@ ${changes}
 `
 }
 
-function latestTag(root) {
-  try { return execFileSync('git', ['describe', '--tags', '--abbrev=0'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() } catch { return 'the previous release' }
+export function previousTag(root, version) {
+  const describe = (ref) => {
+    try { return execFileSync('git', ['describe', '--tags', '--abbrev=0', ref], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() } catch { return undefined }
+  }
+  return describe(`v${version}^`) ?? describe('HEAD') ?? 'the previous release'
 }
 
 function releaseSubjects(root, previousTag) {
@@ -109,8 +112,8 @@ function run() {
   }
   if (command === 'notes') {
     const version = argument ?? current
-    const previousTag = latestTag(root)
-    console.log(renderNotes({ version, previousTag, subjects: releaseSubjects(root, previousTag) }))
+    const previous = previousTag(root, version)
+    console.log(renderNotes({ version, previousTag: previous, subjects: releaseSubjects(root, previous) }))
     return
   }
   throw new Error('usage: release-version.mjs next|set [version]|check [version]|notes [version]')

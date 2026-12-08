@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { assertVersion, nextVersion, renderNotes, setVersion } from '../../scripts/release-version.mjs'
+import { assertVersion, nextVersion, previousTag, renderNotes, setVersion } from '../../scripts/release-version.mjs'
 
 const repo = resolve(import.meta.dirname, '../..')
 const script = join(repo, 'scripts/release-version.mjs')
@@ -60,4 +60,18 @@ test('CLI computes the next version and accepts the current manifests', () => {
   const current = JSON.parse(readFileSync(join(repo, 'shell/package.json'), 'utf8')).version
   assert.equal(execFileSync(process.execPath, [script, 'next'], { cwd: repo, encoding: 'utf8' }).trim(), nextVersion(current))
   execFileSync(process.execPath, [script, 'check', current], { cwd: repo, stdio: 'pipe' })
+})
+
+test('previousTag excludes the tag being built and falls back to HEAD for an untagged release', () => {
+  const root = mkdtempSync(join(tmpdir(), 'dsh-release-tags-'))
+  try {
+    const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { cwd: root, stdio: 'ignore' })
+    git('init', '-q', '-b', 'main')
+    writeFileSync(join(root, 'file'), 'one')
+    git('add', '.'); git('commit', '-q', '-m', 'one'); git('tag', 'v0.1.0')
+    writeFileSync(join(root, 'file'), 'two')
+    git('add', '.'); git('commit', '-q', '-m', 'two'); git('tag', 'v0.2.0')
+    assert.equal(previousTag(root, '0.2.0'), 'v0.1.0')
+    assert.equal(previousTag(root, '0.3.0'), 'v0.2.0')
+  } finally { rmSync(root, { recursive: true, force: true }) }
 })
