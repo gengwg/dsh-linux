@@ -73,6 +73,7 @@ test('desktop dependency setup installs libsecret-tools', () => {
   for (const job of ['prepare', 'build']) {
     const run = steps(job)
     assert.match(run, /libsecret-tools/)
+    assert.match(run, /bubblewrap/)
     assert.doesNotMatch(run, /gnome-keyring secret-tool/)
   }
 })
