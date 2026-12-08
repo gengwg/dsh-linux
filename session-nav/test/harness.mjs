@@ -20,7 +20,7 @@ const row = key => ({ dataset: { rowKey: key } })
  * @param {object[]} o.sessions - session summaries in host list order.
  * @param {string} o.current - the session shown in the main view.
  */
-export function setup({ rows = [], sessions = [], current, archived = [], menuOpen = false } = {}) {
+export function setup({ rows = [], sessions = [], current, archived = [], menuOpen = false, failOpen = false } = {}) {
   const listeners = new Map()
   const { exports } = loadClient({
     addEventListener(type, fn) { listeners.set(type, fn) },
@@ -34,11 +34,11 @@ export function setup({ rows = [], sessions = [], current, archived = [], menuOp
   after(() => { globalThis.document = previousDocument })
   globalThis.document = {
     querySelectorAll(selector) {
-      assert(selector === '[data-row-key]', selector)
+      expectSelector(selector === '[data-row-key]', selector)
       return rows.map(row)
     },
     querySelector(selector) {
-      assert(selector === '[role="menu"]', selector)
+      expectSelector(selector === '[role="menu"]', selector)
       return menuOpen ? {} : null
     },
   }
@@ -48,7 +48,7 @@ export function setup({ rows = [], sessions = [], current, archived = [], menuOp
     sessions: { list: { getSnapshot: () => ({ ids: sessions.map(s => s.id), byId }) } },
     workspaces: { list: { getSnapshot: () => ({ archivedSessionIds: archived }) } },
     uiWorkspace: {
-      openSession(id) { opened.push(['session', id]) },
+      openSession(id) { if (failOpen) throw new Error('open failed'); opened.push(['session', id]) },
       openWorkspace(id) { opened.push(['workspace', id]); return Promise.resolve() },
     },
   }
@@ -68,4 +68,4 @@ export function setup({ rows = [], sessions = [], current, archived = [], menuOp
   return { press, opened, listeners, dispose() { while (disposers.length) disposers.pop()(); globalThis.document = previousDocument } }
 }
 
-function assert(ok, what) { if (!ok) throw new Error(`unexpected selector ${what}`) }
+function expectSelector(ok, what) { if (!ok) throw new Error(`unexpected selector ${what}`) }

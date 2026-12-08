@@ -219,7 +219,7 @@ check('plugin unit tests', () => {
 
 check('session navigation tests against the candidate', () => {
   const r = nodeTest(['session-nav/test/nav.test.mjs', 'session-nav/test/upstream.test.mjs'], { DSH_NODE_MODULES: join(work, 'runtime/node_modules') })
-  const skipped = /^# skipped [1-9]/m.test(r.stdout)
+  const skipped = /^# skipped [1-9]/m.test(`${r.stdout}\n${r.stderr}`)
   return { ok: r.status === 0 && !skipped, detail: r.status === 0 && !skipped ? undefined : tail(r) || 'session-nav contract tests skipped' }
 })
 

@@ -53,6 +53,14 @@ test('an open menu blocks navigation even when focus stays on its trigger', () =
   assert.deepEqual(s.opened, [])
 })
 
+test('a synchronous navigation failure is contained and consumed', (t) => {
+  t.mock.method(console, 'warn', () => {})
+  const s = setup({ rows: sidebar, sessions, current: 'b', failOpen: true })
+  assert.equal(s.press('ArrowDown'), true)
+  assert.deepEqual(s.opened, [])
+  assert.equal(console.warn.mock.calls.length, 1)
+})
+
 test('from no current session, Alt+Down opens the first and Alt+Up the last', () => {
   const s = setup({ rows: sidebar, sessions })
   s.press('ArrowDown')
@@ -171,7 +179,7 @@ test('document is restored', () => { assert.equal(globalThis.document, undefined
 `)
     const env = { ...process.env }
     delete env.NODE_TEST_CONTEXT
-    const result = spawnSync(process.execPath, ['--test', file], { env, encoding: 'utf8' })
+    const result = spawnSync(process.execPath, ['--test', file], { env, encoding: 'utf8', timeout: 5_000 })
     assert.equal(result.status, 1, 'the intentional first failure should fail the subprocess')
     assert.match(result.stdout, /ok 2 - document is restored/)
   } finally {

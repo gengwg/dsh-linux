@@ -91,7 +91,15 @@ window.__ModuleLoader__.load({
         // DSH menus can leave focus on their trigger rather than inside the menu.
         if (document.querySelector('[role="menu"]')) return
         const direction = event.key === 'ArrowDown' ? 1 : -1
-        if (event.shiftKey ? stepWorkspace(direction) : stepSession(direction)) event.preventDefault()
+        let handled = false
+        try {
+          handled = event.shiftKey ? stepWorkspace(direction) : stepSession(direction)
+        } catch (error) {
+          // Consume an attempted chord rather than also running the page's default action.
+          console.warn('dsh-session-nav: navigation failed', error)
+          handled = true
+        }
+        if (handled) event.preventDefault()
       }
 
       ctx.effect(() => {
