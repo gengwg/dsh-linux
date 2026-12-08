@@ -18,7 +18,11 @@ app.whenReady().then(async () => {
     runtimeDir,
     settings,
     nodeExecutable: process.env.DSH_LINUX_NODE ?? join(root, 'vendor', process.arch === 'arm64' ? 'arm64' : 'x64', 'node/bin/node'),
-    onDelegationChange: async (enabled) => { record({ type: 'restart', enabled }) },
+    preload: process.env.AGENT_ACCOUNTS_IPC_REJECT === '1' ? join(root, 'test/support/preload-agent-accounts-reject.cjs') : undefined,
+    onDelegationChange: async (enabled) => {
+      if (process.env.AGENT_ACCOUNTS_RESTART_FAIL === '1') throw new Error('restart failed')
+      record({ type: 'restart', enabled })
+    },
     openExternal: (url) => { record({ type: 'open', url }); return Promise.resolve() },
   })
   const attacker = new BrowserWindow({

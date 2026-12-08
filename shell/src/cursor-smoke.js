@@ -36,6 +36,10 @@ export async function smokeTestCursor({ runtimeDir, executable, env = process.en
   const child = spawn(nodeExecutable, [adapter, executable], {
     cwd, env: hostEnv(env, { NO_OPEN_BROWSER: '1' }), stdio: ['pipe', 'pipe', 'pipe'], detached: true,
   })
+  if (!child.pid) {
+    rmSync(cwd, { recursive: true, force: true })
+    throw new Error('Could not start the Cursor ACP adapter')
+  }
   const exited = new Promise((resolve) => { child.once('exit', resolve) })
   let stderr = ''
   let timedOut = false
@@ -52,8 +56,8 @@ export async function smokeTestCursor({ runtimeDir, executable, env = process.en
       },
       sessionUpdate: async ({ update }) => {
         if (update.sessionUpdate !== 'agent_message_chunk' || update.content.type !== 'text') return
-        if (text.length < 4096) text += update.content.text
-        else oversized = true
+        if (text.length + update.content.text.length > 4096) oversized = true
+        else text += update.content.text
       },
     }), acp.ndJsonStream(Writable.toWeb(child.stdin), Readable.toWeb(child.stdout)))
 

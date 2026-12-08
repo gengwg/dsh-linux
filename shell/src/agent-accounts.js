@@ -13,7 +13,7 @@ function detail(error) {
   return String(error?.message ?? error ?? 'Action failed').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 200) || 'Action failed'
 }
 
-export function openAgentAccounts({ env = process.env, runtimeDir, settings, nodeExecutable = process.execPath, onDelegationChange = async () => {}, openExternal = shell.openExternal }) {
+export function openAgentAccounts({ env = process.env, runtimeDir, settings, nodeExecutable = process.execPath, preload = join(import.meta.dirname, 'preload-agent-accounts.cjs'), onDelegationChange = async () => {}, openExternal = shell.openExternal }) {
   if (accountWindow && !accountWindow.isDestroyed()) {
     accountWindow.show()
     accountWindow.focus()
@@ -23,7 +23,7 @@ export function openAgentAccounts({ env = process.env, runtimeDir, settings, nod
   const htmlUrl = pathToFileURL(html).href
   const win = accountWindow = new BrowserWindow({
     width: 640, height: 620, title: 'DSH for Linux: agent accounts', backgroundColor: '#151517', show: false, autoHideMenuBar: true,
-    webPreferences: { preload: join(import.meta.dirname, 'preload-agent-accounts.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false },
+    webPreferences: { preload, sandbox: true, contextIsolation: true, nodeIntegration: false },
   })
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   const guard = (event, url) => { if (url !== htmlUrl) event.preventDefault() }
@@ -44,8 +44,14 @@ export function openAgentAccounts({ env = process.env, runtimeDir, settings, nod
         const current = await status()
         if (!current.found || current.authenticated !== true) return { ok: false, error: 'Cursor must be installed and signed in first' }
       }
+      const previous = settings.readSettings(env).cursorDelegation === true
       settings.writeSettings({ cursorDelegation: enabled }, env)
-      await onDelegationChange(enabled)
+      try {
+        await onDelegationChange(enabled)
+      } catch (error) {
+        settings.writeSettings({ cursorDelegation: previous }, env)
+        return { ok: false, error: `Restart failed; delegation setting restored: ${detail(error)}` }
+      }
       return { ok: true, enabled }
     } catch (error) { return { ok: false, error: detail(error) } }
   })
@@ -67,6 +73,9 @@ export function openAgentAccounts({ env = process.env, runtimeDir, settings, nod
     for (const channel of CHANNELS) ipcMain.removeHandler(`agent-accounts:${channel}`)
     accountWindow = undefined
   })
-  void win.loadFile(html)
+  win.loadFile(html).catch((error) => {
+    console.error('agent accounts load failed', error)
+    win.destroy()
+  })
   return win
 }

@@ -46,7 +46,7 @@ async function main() {
     },
     extMethod: (method) => { throw new acp.RequestError(-32601, `Cursor extension method not allowed: ${method}`) },
     // Notifications have no response; never forward a custom side channel.
-    extNotification: () => {},
+    extNotification: (method) => { process.stderr.write(`cursor-ask-acp: dropped extension notification ${method}\n`) },
   }), acp.ndJsonStream(Writable.toWeb(child.stdin), Readable.toWeb(child.stdout)))
 
   upstream = new acp.AgentSideConnection(() => ({
@@ -58,7 +58,9 @@ async function main() {
         if (!session.modes?.availableModes.some((mode) => mode.id === 'ask')) throw new Error('Ask mode unavailable')
         await downstream.setSessionMode({ sessionId: session.sessionId, modeId: 'ask' })
       } catch {
-        try { await downstream.closeSession({ sessionId: session.sessionId }) } catch {}
+        try { await downstream.closeSession({ sessionId: session.sessionId }) } catch (closeError) {
+          process.stderr.write(`cursor-ask-acp: failed to close session: ${String(closeError.message ?? closeError).slice(0, 200)}\n`)
+        }
         throw new acp.RequestError(-32000, 'Cursor could not enter Ask mode')
       }
       verifiedAsk.add(session.sessionId)

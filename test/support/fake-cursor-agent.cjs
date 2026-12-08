@@ -44,7 +44,7 @@ function promptText(request) {
 function finishPrompt(text) {
   const current = prompt
   prompt = undefined
-  send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: current.params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } } } })
+  send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: current.params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: process.env.FAKE_CURSOR_TEXT ?? text } } } })
   result(current.id, { stopReason: 'end_turn' })
 }
 

@@ -56,6 +56,14 @@ test('smoke test rejects a Cursor permission request and continues read-only', a
   } finally { f.cleanup() }
 })
 
+test('smoke test rejects a single oversized assistant chunk', async () => {
+  const f = fixture()
+  f.env.FAKE_CURSOR_TEXT = 'x'.repeat(5000)
+  try {
+    await assert.rejects(smokeTestCursor({ runtimeDir, executable, env: f.env }), /exceeded 4096/)
+  } finally { f.cleanup() }
+})
+
 test('smoke test refuses a session that is not in Ask mode', async () => {
   const f = fixture()
   f.env.FAKE_CURSOR_MODE = 'agent'
