@@ -343,7 +343,8 @@ test('app: Agent accounts usage opens through the desktop portal for a Snap brow
   const bin = join(h.home, 'fake-cursor-bin')
   mkdirSync(bin, { recursive: true })
   writeFileSync(join(bin, 'cursor-agent'), readFileSync(resolve(import.meta.dirname, '../support/fake-cursor-agent.cjs')), { mode: 0o755 })
-  writeFileSync(join(bin, 'busctl'), `#!${process.execPath}\nrequire('node:fs').appendFileSync(${JSON.stringify(actions)}, JSON.stringify({ type: 'portal', args: process.argv.slice(2) }) + '\\n')\n`, { mode: 0o755 })
+  const hangPortal = join(h.home, 'hang-portal')
+  writeFileSync(join(bin, 'busctl'), `#!${process.execPath}\nconst fs = require('node:fs')\nfs.appendFileSync(${JSON.stringify(actions)}, JSON.stringify({ type: 'portal', args: process.argv.slice(2) }) + '\\n')\nif (fs.existsSync(${JSON.stringify(hangPortal)})) setInterval(() => {}, 1000)\n`, { mode: 0o755 })
   writeFileSync(join(bin, 'xdg-open'), `#!${process.execPath}\nconst fs = require('node:fs')\nif (fs.readFileSync('/proc/self/status', 'utf8').includes('NoNewPrivs:\\t1')) process.exit(0)\nfs.appendFileSync(${JSON.stringify(actions)}, JSON.stringify({ type: 'direct', args: process.argv.slice(2) }) + '\\n')\n`, { mode: 0o755 })
   const env = h.env({ PATH: `${bin}:${process.env.PATH}`, AGENT_ACCOUNTS_ACTIONS: actions, AGENT_ACCOUNTS_REAL_OPENER: '1', FAKE_CURSOR_LOG: cursorLog })
   delete env.DISPLAY
@@ -360,6 +361,11 @@ test('app: Agent accounts usage opens through the desktop portal for a Snap brow
       args: ['--user', 'call', 'org.freedesktop.portal.Desktop', '/org/freedesktop/portal/desktop', 'org.freedesktop.portal.OpenURI', 'OpenURI', 'ssa{sv}', '', 'https://cursor.com/dashboard/spending', '0'],
     }])
     assert.equal(calls.filter((entry) => entry.type === 'direct').length, 0, 'the Snap-blocked direct opener must not be used')
+
+    writeFileSync(hangPortal, '')
+    await page.evaluate('document.querySelector("#result").textContent = ""; document.querySelector("#usage").click()')
+    await page.waitFor('document.querySelector("#result").textContent.includes("Desktop portal timed out")', { what: 'usage timeout error', timeoutMs: PORTAL_TIMEOUT_MS + 3000 })
+    assert.deepEqual(readJsonl(actions).filter((entry) => entry.type === 'open-error'), [{ type: 'open-error', message: PORTAL_TIMEOUT_MESSAGE }])
   } finally {
     await app.kill()
     h.cleanup()

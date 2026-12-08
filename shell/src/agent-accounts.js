@@ -14,7 +14,7 @@ function detail(error) {
   return String(error?.message ?? error ?? 'Action failed').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 200) || 'Action failed'
 }
 
-export function openAgentAccounts({ env = process.env, runtimeDir, settings, nodeExecutable = process.execPath, onDelegationChange = async () => {}, openExternal = (url) => openInBrowser(url, { openExternal: shell.openExternal }) }) {
+export function openAgentAccounts({ env = process.env, runtimeDir, settings, nodeExecutable = process.execPath, onDelegationChange = async () => {}, onError = () => {}, openExternal = (url) => openInBrowser(url, { openExternal: shell.openExternal, onError }) }) {
   if (accountWindow && !accountWindow.isDestroyed()) {
     accountWindow.show()
     accountWindow.focus()

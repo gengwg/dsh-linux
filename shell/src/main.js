@@ -141,12 +141,11 @@ function sameOrigin(url, origin) {
 }
 
 // onError logs every failure; fire-and-forget callers consume the rejection.
+function logOpenError(message) {
+  try { appendFileSync(logFile, `--- ${new Date().toISOString()} ${message}\n`) } catch {}
+}
 function openInBrowser(url) {
-  return openPortal(url, {
-    env,
-    openExternal: shell.openExternal,
-    onError: (message) => { try { appendFileSync(logFile, `--- ${new Date().toISOString()} ${message}\n`) } catch {} },
-  })
+  return openPortal(url, { env, openExternal: shell.openExternal, onError: logOpenError })
 }
 
 // Navigation stays on the app origin; http(s) links open in the system browser;
@@ -328,6 +327,7 @@ function showAgentAccounts() {
   openAgentAccounts({
     env, runtimeDir: paths.runtime, settings: settingsModule, nodeExecutable: paths.node,
     onDelegationChange: () => restartAfterSettings('Your Cursor delegation setting is saved'),
+    onError: logOpenError,
   })
 }
 

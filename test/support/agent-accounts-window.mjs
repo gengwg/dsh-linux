@@ -22,6 +22,7 @@ app.whenReady().then(async () => {
       record({ type: 'restart', enabled })
       if (process.env.AGENT_ACCOUNTS_RESTART_REJECT === '1') throw new Error('restart failed')
     },
+    onError: (message) => record({ type: 'open-error', message }),
     ...(process.env.AGENT_ACCOUNTS_REAL_OPENER === '1' ? {} : { openExternal: (url) => { record({ type: 'open', url }); return Promise.resolve() } }),
   })
   if (process.env.AGENT_ACCOUNTS_IPC_REJECT === '1') {
