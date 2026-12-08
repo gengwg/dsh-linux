@@ -35,6 +35,11 @@ window.__ModuleLoader__.load({
       return groups
     }
 
+    function stepTarget(order, at, direction) {
+      if (at === -1) return direction > 0 ? order[0] : order[order.length - 1]
+      return order[at + direction]
+    }
+
     function apply(ctx) {
       const snapshot = () => ctx.sessions.list.getSnapshot()
       const currentId = list => Object.values(list.byId).find(s => (s.retainedBy?.mainView ?? 0) > 0)?.id
@@ -55,9 +60,7 @@ window.__ModuleLoader__.load({
         const fromSidebar = sidebarGroups().flatMap(g => g.sessions).filter(id => !archived.has(id))
         const order = fromSidebar.length > 0 ? fromSidebar : byRecency(list, current, archived)
         const at = order.indexOf(current)
-        let target
-        if (at === -1) target = order.at(direction > 0 ? 0 : -1)
-        else target = order[at + direction]
+        const target = stepTarget(order, at, direction)
         if (target === undefined) return false
         ctx.uiWorkspace.openSession(target)
         return true

@@ -106,6 +106,16 @@ test('sidebar navigation skips archived rows even when they are displayed', () =
   assert.deepEqual(s.opened, [['session', 'old']])
 })
 
+test('session rows before any workspace stay in the leading group', () => {
+  const s = setup({
+    rows: ['session:a', 'session:b', 'workspace:w1', 'session:c'],
+    sessions: [{ id: 'a' }, { id: 'b' }, { id: 'c' }], current: 'a',
+  })
+  s.press('ArrowDown')
+  s.press('ArrowDown', { shift: true })
+  assert.deepEqual(s.opened, [['session', 'b'], ['session', 'c']])
+})
+
 test('Alt+Shift+Down opens the first session of the next workspace', () => {
   const s = setup({ rows: sidebar, sessions, current: 'a' })
   assert.equal(s.press('ArrowDown', { shift: true }), true)

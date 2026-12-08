@@ -642,6 +642,7 @@ test('app: Alt arrows navigate sessions and workspaces in sidebar order', { skip
   const composer = `document.querySelector('[contenteditable=true]')`
   const { ALT, SHIFT } = MODIFIERS
   const KEYS = { ArrowDown: 40, ArrowUp: 38 }
+  const NAV_MARKERS = ['NAV-FIRST-REPLY', 'NAV-SECOND-REPLY', 'NAV-THIRD-REPLY']
   let page
   const visible = (marker) => `[...document.querySelectorAll('[data-conversation-content] [data-chat-flow]')].some((root) => root.getClientRects().length > 0 && [...root.querySelectorAll('*')].some((n) => n.children.length === 0 && n.textContent.includes(${JSON.stringify(marker)})))`
   const current = async (present, absent) => {
@@ -678,24 +679,24 @@ test('app: Alt arrows navigate sessions and workspaces in sidebar order', { skip
     await page.press('Backspace', { code: 'Backspace', keyCode: 8 })
     await page.waitFor(`${composer}.innerText.trim() === ''`, { what: 'the decoy draft to be cleared', timeoutMs: 5_000 })
     await page.evaluate(`window.__visited = ['NAV-SECOND-REPLY']; window.__visitObserver = new MutationObserver(() => {
-      ${['NAV-FIRST-REPLY', 'NAV-SECOND-REPLY', 'NAV-THIRD-REPLY'].map((name) => `if (${visible(name)} && window.__visited.at(-1) !== ${JSON.stringify(name)}) window.__visited.push(${JSON.stringify(name)})`).join('\n')}
+      ${NAV_MARKERS.map((name) => `if (${visible(name)} && window.__visited.at(-1) !== ${JSON.stringify(name)}) window.__visited.push(${JSON.stringify(name)})`).join('\n')}
     }); for (const root of document.querySelectorAll('[data-conversation-content]')) window.__visitObserver.observe(root, { subtree: true, childList: true, characterData: true })`)
 
     await page.evaluate(`${composer}.focus()`)
-    await page.press('ArrowDown', { code: 'ArrowDown', keyCode: 40, modifiers: ALT })
+    await page.press('ArrowDown', { code: 'ArrowDown', keyCode: KEYS.ArrowDown, modifiers: ALT })
     await current('NAV-FIRST-REPLY', 'NAV-SECOND-REPLY')
-    await page.press('ArrowUp', { code: 'ArrowUp', keyCode: 38, modifiers: ALT })
+    await page.press('ArrowUp', { code: 'ArrowUp', keyCode: KEYS.ArrowUp, modifiers: ALT })
     await current('NAV-SECOND-REPLY', 'NAV-FIRST-REPLY')
 
     // No wrapping at the first or last session.
     const topVisits = await visits()
-    await page.press('ArrowUp', { code: 'ArrowUp', keyCode: 38, modifiers: ALT })
+    await page.press('ArrowUp', { code: 'ArrowUp', keyCode: KEYS.ArrowUp, modifiers: ALT })
     await stays('NAV-SECOND-REPLY', 'NAV-FIRST-REPLY')
     assert.equal(await visits(), topVisits, 'Alt+Up at the first session must not wrap')
-    await page.press('ArrowDown', { code: 'ArrowDown', keyCode: 40, modifiers: ALT })
+    await page.press('ArrowDown', { code: 'ArrowDown', keyCode: KEYS.ArrowDown, modifiers: ALT })
     await current('NAV-FIRST-REPLY', 'NAV-SECOND-REPLY')
     const bottomVisits = await visits()
-    await page.press('ArrowDown', { code: 'ArrowDown', keyCode: 40, modifiers: ALT })
+    await page.press('ArrowDown', { code: 'ArrowDown', keyCode: KEYS.ArrowDown, modifiers: ALT })
     await stays('NAV-FIRST-REPLY', 'NAV-SECOND-REPLY')
     assert.equal(await visits(), bottomVisits, 'Alt+Down at the last session must not wrap')
 
@@ -710,7 +711,7 @@ test('app: Alt arrows navigate sessions and workspaces in sidebar order', { skip
     })))`))
     const other = workspaces.findIndex((row) => row.title === 'other')
     const proj = workspaces.findIndex((row) => row.title === 'proj')
-    assert.ok(other >= 0 && proj >= 0, `workspace rows: ${JSON.stringify(workspaces)}`)
+    assert.ok(other >= 0 && proj >= 0 && other !== proj, `workspace rows: ${JSON.stringify(workspaces)}`)
     const toProj = other < proj ? 'ArrowDown' : 'ArrowUp'
     const toOther = toProj === 'ArrowDown' ? 'ArrowUp' : 'ArrowDown'
     await page.evaluate(`${composer}.focus()`)
