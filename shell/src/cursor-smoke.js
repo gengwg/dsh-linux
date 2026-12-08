@@ -25,7 +25,8 @@ async function stopChild(child, exited) {
   signalGroup(child, 'SIGTERM')
   if (await Promise.race([exited, wait(500).then(() => false)])) return
   signalGroup(child, 'SIGKILL')
-  await exited
+  // A grandchild can inherit stdio and keep close pending after the child exits.
+  await Promise.race([exited, wait(1000)])
 }
 
 export async function smokeTestCursor({ runtimeDir, executable, env = process.env, timeoutMs = 60_000, nodeExecutable = process.execPath }) {
@@ -39,7 +40,14 @@ export async function smokeTestCursor({ runtimeDir, executable, env = process.en
   const exited = new Promise((resolve) => { child.once('close', resolve) })
   let stderr = ''
   let timedOut = false
-  const timer = setTimeout(() => { timedOut = true; signalGroup(child, 'SIGKILL') }, timeoutMs)
+  let rejectDeadline
+  const deadline = new Promise((_, reject) => { rejectDeadline = reject })
+  deadline.catch(() => {})
+  const timer = setTimeout(() => {
+    timedOut = true
+    rejectDeadline(new Error('Cursor ACP test timed out'))
+    signalGroup(child, 'SIGKILL')
+  }, timeoutMs)
   try {
     child.stderr.on('data', (chunk) => { stderr = (stderr + chunk.toString()).slice(-2000) })
     const childFailure = new Promise((_, reject) => {
@@ -81,13 +89,15 @@ export async function smokeTestCursor({ runtimeDir, executable, env = process.en
       if (text.trim() !== 'CURSOR_OK') throw new Error(`Unexpected Cursor response: ${text.trim()}`)
       return { text, mode: mode ?? 'unreported', rejectedPermissions }
     })()
-    return await Promise.race([operation, childFailure])
+    return await Promise.race([operation, childFailure, deadline])
   } catch (error) {
     if (timedOut) throw new Error('Cursor ACP test timed out')
     throw new Error(detail([error.message, stderr].filter(Boolean).join(': ')))
   } finally {
     clearTimeout(timer)
     await stopChild(child, exited)
-    rmSync(cwd, { recursive: true, force: true })
+    try { rmSync(cwd, { recursive: true, force: true }) } catch (cleanupError) {
+      console.error('Cursor smoke cleanup failed:', detail(cleanupError))
+    }
   }
 }

@@ -20,6 +20,7 @@ async function refresh() {
     status.textContent = `Cursor: ${state.message}`
     enabled.checked = state.enabled
     const signedIn = state.found && state.authenticated === true
+    // Allow turning delegation off even when Cursor is no longer signed in.
     enabled.disabled = !signedIn && !state.enabled
     test.disabled = !signedIn
   } catch (error) {

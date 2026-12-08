@@ -28,6 +28,8 @@ async function main() {
   const acp = await import(pathToFileURL(sdk).href)
   // Credentials stay in Cursor's own store. Only permission configuration is
   // isolated, so saved/project allowlists cannot grant work to a delegation.
+  // Cursor owns this config schema; Ask mode and unconditional ACP cancellation
+  // below remain the enforcement boundaries if a CLI version ignores it.
   configDir = mkdtempSync(join(tmpdir(), 'dsh-cursor-config-'))
   writeFileSync(join(configDir, 'cli-config.json'), JSON.stringify({ permissions: { allow: [], deny: DENY } }))
   child = spawn(cursor, ['--mode', 'ask', '--disable-project-configs', 'acp'], {

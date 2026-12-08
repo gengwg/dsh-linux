@@ -146,10 +146,12 @@ writeFileSync(join(work, 'plugins/package.json'), `${JSON.stringify(pluginsPkg, 
 const lockPath = join(work, 'runtime/package-lock.json')
 if (existsSync(lockPath)) writeFileSync(lockPath, `${JSON.stringify(dropFollowed(readJson(lockPath)), null, 2)}\n`)
 
-check('resolve bundle ACP candidate', () => {
-  const r = sh('npm', ['view', `@deepseek-ai/dsh-subagent-acp@${candidate}`, 'version'], { cwd: join(work, 'bundle') })
-  if (r.status !== 0 || !r.stdout.trim()) return { ok: false, detail: r.stderr.slice(-400) }
-  return { ok: true, detail: `dsh-subagent-acp ${r.stdout.trim()} resolves` }
+check('resolve candidate bundle packages', () => {
+  for (const pkg of ['@deepseek-ai/dsh-subagent-acp', '@deepseek-ai/dsh-client-ui-primitives']) {
+    const r = sh('npm', ['view', `${pkg}@${candidate}`, 'version'], { cwd: join(work, 'bundle') })
+    if (r.status !== 0 || !r.stdout.trim()) return { ok: false, detail: `${pkg}: ${r.stderr.slice(-400)}` }
+  }
+  return { ok: true, detail: 'ACP and client UI packages resolve' }
 })
 
 check('install candidate', () => {
