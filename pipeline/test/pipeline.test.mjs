@@ -85,6 +85,27 @@ test('a pass is reused only for the same clean commit and an equally thorough ru
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
+test('a candidate updates the selected bundle ACP pin before dependency installation', () => {
+  const dir = mkdtempSync(join(homedir(), '.cache', 'dsh-linux-pipeline-test-'))
+  let work
+  try {
+    const r = spawnSync(process.execPath, [join(repo, 'pipeline/upgrade.mjs'), '--candidate', '9.9.9-test', '--channel', 'edge'], {
+      env: { ...process.env, XDG_STATE_HOME: join(dir, 'state'), DSH_LINUX_KEEP_WORK: '1' }, encoding: 'utf8', timeout: 60_000,
+    })
+    assert.notEqual(r.status, 0, 'the nonexistent candidate should fail installation')
+    const report = JSON.parse(readFileSync(join(dir, 'state/dsh-linux-pipeline/latest.json'), 'utf8'))
+    work = report.workDir
+    assert.equal(report.checks.at(-1).name, 'resolve candidate bundle packages')
+    const bundle = JSON.parse(readFileSync(join(work, 'bundle/package.json'), 'utf8'))
+    assert.equal(bundle.dependencies['@deepseek-ai/dsh-subagent-acp'], '9.9.9-test')
+    const plugins = JSON.parse(readFileSync(join(work, 'plugins/package.json'), 'utf8'))
+    assert.equal(plugins.dependencies['@deepseek-ai/dsh-client-ui-primitives'], '9.9.9-test')
+  } finally {
+    if (work) rmSync(work, { recursive: true, force: true })
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('a dist-tag that moved behind the pin is not an upgrade, and a malformed version is refused', () => {
   const dir = mkdtempSync(join(homedir(), '.cache', 'dsh-linux-pipeline-test-'))
   try {
