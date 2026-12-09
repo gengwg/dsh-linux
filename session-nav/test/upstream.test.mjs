@@ -1,6 +1,8 @@
 // Checks against an installed DSH (DSH_NODE_MODULES=<dsh>/node_modules) that the
 // upstream behavior this plugin relies on still holds. The root suite checks the
 // pinned release; the upgrade pipeline checks each candidate before it ships.
+// These are intentional source-contract guards: an upstream formatting change may
+// require updating a pattern, but a failure must be reviewed before the candidate ships.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'

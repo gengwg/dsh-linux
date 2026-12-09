@@ -16,6 +16,8 @@ window.__ModuleLoader__.load({
   id: 'dsh-session-nav',
   factory() {
     const OVERLAY = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]'
+    // DSH sidebar DOM contract: rows carry session:/workspace: ids in data-row-key.
+    const SIDEBAR_ROW_SELECTOR = '[data-row-key]'
     const WORKSPACE_PREFIX = 'workspace:'
     const SESSION_PREFIX = 'session:'
 
@@ -23,7 +25,7 @@ window.__ModuleLoader__.load({
     function sidebarGroups() {
       const groups = []
       const seenSessions = new Set()
-      for (const el of document.querySelectorAll('[data-row-key]')) {
+      for (const el of document.querySelectorAll(SIDEBAR_ROW_SELECTOR)) {
         const key = el.dataset.rowKey
         if (key.startsWith(WORKSPACE_PREFIX)) groups.push({ workspace: key.slice(WORKSPACE_PREFIX.length), sessions: [] })
         else if (key.startsWith(SESSION_PREFIX)) {

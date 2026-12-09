@@ -189,7 +189,7 @@ test('document is restored', () => { assert.equal(globalThis.document, undefined
     const env = { ...process.env }
     delete env.NODE_TEST_CONTEXT
     for (const key of Object.keys(env)) if (/^npm_(config|lifecycle|package)_/i.test(key)) delete env[key]
-    const result = spawnSync(process.execPath, ['--test', file], { env, encoding: 'utf8', timeout: 15_000 })
+    const result = spawnSync(process.execPath, ['--test', '--test-reporter=tap', file], { env, encoding: 'utf8', timeout: 15_000 })
     assert.equal(result.status, 1, 'the intentional first failure should fail the subprocess')
     assert.match(result.stdout, /ok 2 - document is restored/)
   } finally {

@@ -663,7 +663,11 @@ test('app: Alt arrows navigate sessions and workspaces in sidebar order', { skip
     await current(present, absent)
   }
   const visits = () => page.evaluate('JSON.stringify(window.__visited)')
-  const pressArrow = (key, modifiers) => page.press(key, { code: key, keyCode: ARROW_KEY_CODES[key], modifiers })
+  const pressArrow = (key, modifiers) => {
+    const keyCode = ARROW_KEY_CODES[key]
+    assert.notEqual(keyCode, undefined, `no key code for ${key}`)
+    return page.press(key, { code: key, keyCode, modifiers })
+  }
   const pressChord = (key) => pressArrow(key, ALT | SHIFT)
   try {
     page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
@@ -745,6 +749,7 @@ test('app: Alt arrows navigate sessions and workspaces in sidebar order', { skip
     await stays('NAV-THIRD-REPLY', 'NAV-SECOND-REPLY')
     assert.equal(await visits(), dialogVisits, 'dialog navigation must not change the conversation')
   } finally {
+    if (page) await page.evaluate('window.__visitObserver?.disconnect()').catch(() => {})
     await app.kill()
     await llm.close()
     h.cleanup()

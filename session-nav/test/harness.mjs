@@ -15,6 +15,7 @@ export function loadClient(window = {}) {
   let registration
   window.__ModuleLoader__ = { load(r) { registration = r } }
   runInNewContext(readFileSync(new URL('../client.js', import.meta.url), 'utf8'), { window, document: globalThis.document, console })
+  if (!registration) throw new Error('dsh-session-nav did not register with the module loader')
   return { id: registration.id, exports: registration.factory(() => { throw new Error('no requires expected') }) }
 }
 
