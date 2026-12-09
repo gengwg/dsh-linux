@@ -22,14 +22,16 @@ window.__ModuleLoader__.load({
     /** Sidebar rows in visual order, as `{ workspace, sessions }` groups. */
     function sidebarGroups() {
       const groups = []
+      const seenSessions = new Set()
       for (const el of document.querySelectorAll('[data-row-key]')) {
         const key = el.dataset.rowKey
-        if (key.startsWith(WORKSPACE_PREFIX)) groups.push({ workspace: key.slice(WORKSPACE_PREFIX.length), sessions: [], seen: new Set() })
+        if (key.startsWith(WORKSPACE_PREFIX)) groups.push({ workspace: key.slice(WORKSPACE_PREFIX.length), sessions: [] })
         else if (key.startsWith(SESSION_PREFIX)) {
-          if (groups.length === 0) groups.push({ workspace: undefined, sessions: [], seen: new Set() })
+          // Sessions before any workspace row belong to the Ungrouped section.
+          if (groups.length === 0) groups.push({ workspace: undefined, sessions: [] })
           const group = groups[groups.length - 1]
           const id = key.slice(SESSION_PREFIX.length)
-          if (!group.seen.has(id)) { group.seen.add(id); group.sessions.push(id) }
+          if (!seenSessions.has(id)) { seenSessions.add(id); group.sessions.push(id) }
         }
       }
       return groups
@@ -95,9 +97,8 @@ window.__ModuleLoader__.load({
         try {
           handled = event.shiftKey ? stepWorkspace(direction) : stepSession(direction)
         } catch (error) {
-          // Consume an attempted chord rather than also running the page's default action.
+          // The action did not start, so leave the page's default key behavior intact.
           console.warn('dsh-session-nav: navigation failed', error)
-          handled = true
         }
         if (handled) event.preventDefault()
       }

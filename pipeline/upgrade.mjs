@@ -219,8 +219,11 @@ check('plugin unit tests', () => {
 
 check('session navigation tests against the candidate', () => {
   const r = nodeTest(['session-nav/test/nav.test.mjs', 'session-nav/test/upstream.test.mjs'], { DSH_NODE_MODULES: join(work, 'runtime/node_modules') })
-  const skipped = /^# skipped [1-9]/m.test(`${r.stdout}\n${r.stderr}`)
-  return { ok: r.status === 0 && !skipped, detail: r.status === 0 && !skipped ? undefined : tail(r) || 'session-nav contract tests skipped' }
+  const output = `${r.stdout}\n${r.stderr}`
+  const skipped = /^# skipped [1-9]/m.test(output)
+  const passed = Number((output.match(/^# pass (\d+)/m) ?? [])[1] ?? 0)
+  const ok = r.status === 0 && !skipped && passed > 0
+  return { ok, detail: ok ? undefined : tail(r) || 'session-nav contract tests skipped or empty' }
 })
 
 check('compatibility checker rejects a known-incompatible plugin', () => {

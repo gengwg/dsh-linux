@@ -53,10 +53,10 @@ test('an open menu blocks navigation even when focus stays on its trigger', () =
   assert.deepEqual(s.opened, [])
 })
 
-test('a synchronous navigation failure is contained and consumed', (t) => {
+test('a synchronous navigation failure is contained and leaves the chord alone', (t) => {
   t.mock.method(console, 'warn', () => {})
   const s = setup({ rows: sidebar, sessions, current: 'b', failOpen: true })
-  assert.equal(s.press('ArrowDown'), true)
+  assert.equal(s.press('ArrowDown'), false)
   assert.deepEqual(s.opened, [])
   assert.equal(console.warn.mock.calls.length, 1)
 })
@@ -122,6 +122,15 @@ test('session rows before any workspace stay in the leading group', () => {
   s.press('ArrowDown')
   s.press('ArrowDown', { shift: true })
   assert.deepEqual(s.opened, [['session', 'b'], ['session', 'c']])
+})
+
+test('a session repeated under another workspace appears only once in flattened order', () => {
+  const s = setup({
+    rows: ['workspace:w1', 'session:a', 'workspace:w2', 'session:a', 'session:b'],
+    sessions: [{ id: 'a' }, { id: 'b' }], current: 'a',
+  })
+  s.press('ArrowDown')
+  assert.deepEqual(s.opened, [['session', 'b']])
 })
 
 test('Alt+Shift+Down opens the first session of the next workspace', () => {
@@ -195,4 +204,12 @@ test('duplicate sidebar rows yield each session once', () => {
   s.press('ArrowDown')
   assert.deepEqual(s.opened, [['session', 'b']])
   s.dispose()
+})
+
+test('one setup restores the global before the next test', () => {
+  setup({ rows: [], sessions: [] })
+})
+
+test('the next test sees the restored global document', () => {
+  assert.equal(globalThis.document, undefined)
 })

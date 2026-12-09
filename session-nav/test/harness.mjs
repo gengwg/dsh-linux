@@ -1,7 +1,12 @@
 // Loads client.js the way DSH's module system does (window.__ModuleLoader__),
 // with a fake window, sidebar DOM and client services.
 import { readFileSync } from 'node:fs'
-import { after } from 'node:test'
+import { afterEach } from 'node:test'
+
+const previousDocuments = new WeakMap()
+afterEach(() => {
+  if (previousDocuments.has(globalThis.document)) globalThis.document = previousDocuments.get(globalThis.document)
+})
 
 // Test-only: evaluates the local client.js source as DSH's loader does.
 // Never used in production code.
@@ -31,8 +36,7 @@ export function setup({ rows = [], sessions = [], current, archived = [], menuOp
     blank: false, updatedAt: 0, ...s, retainedBy: s.id === current ? { mainView: 1 } : {},
   }]))
   const previousDocument = globalThis.document
-  after(() => { globalThis.document = previousDocument })
-  globalThis.document = {
+  const document = globalThis.document = {
     querySelectorAll(selector) {
       expectSelector(selector === '[data-row-key]', selector)
       return rows.map(row)
@@ -42,6 +46,7 @@ export function setup({ rows = [], sessions = [], current, archived = [], menuOp
       return menuOpen ? {} : null
     },
   }
+  previousDocuments.set(document, previousDocument)
   const disposers = []
   const ctx = {
     effect(fn) { disposers.push(fn()) },
