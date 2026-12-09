@@ -74,6 +74,7 @@ test('desktop dependency setup installs libsecret-tools', () => {
     const run = steps(job)
     assert.match(run, /libsecret-tools/)
     assert.match(run, /bubblewrap/)
+    assert.match(run, /apparmor_restrict_unprivileged_userns=0/)
     assert.doesNotMatch(run, /gnome-keyring secret-tool/)
   }
 })
