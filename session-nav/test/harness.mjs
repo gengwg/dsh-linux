@@ -19,6 +19,7 @@ export function loadClient(window = {}) {
 }
 
 const row = key => ({ dataset: { rowKey: key } })
+const OVERLAY = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]'
 
 /**
  * @param {object} o
@@ -66,7 +67,7 @@ export function setup({ rows = [], sessions = [], current, archived = [], menuOp
       key, altKey: alt, shiftKey: shift, ctrlKey: ctrl, metaKey: meta, isComposing: composing, repeat: false,
       get defaultPrevented() { return defaultPrevented },
       preventDefault() { defaultPrevented = true },
-      target: { closest: sel => (inDialog && /dialog/.test(sel) ? {} : null) },
+      target: { closest: sel => { expectSelector(sel === OVERLAY, sel); return inDialog ? {} : null } },
     }
     listeners.get('keydown')?.(event)
     return event.defaultPrevented

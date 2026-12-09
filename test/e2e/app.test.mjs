@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, sym
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { launchApp, attach, electronBin, MODIFIERS } from '../support/cdp.mjs'
+import { launchApp, attach, electronBin, MODIFIERS, ARROW_KEY_CODES } from '../support/cdp.mjs'
 import { startMockLlm } from '../support/mock-llm.mjs'
 import { makeHome, mockProviderPatch, vendorEngram, approveImports, fakeClaudePlugins, fakeSsh, runtimeDir } from '../support/dsh-env.mjs'
 import { fakeZenity, clickExpr, openWorkspace, UI } from '../support/app-ui.mjs'
@@ -641,7 +641,6 @@ test('app: Alt arrows navigate sessions and workspaces in sidebar order', { skip
   const app = await launchApp({ env, command: appCommand })
   const composer = `document.querySelector('[contenteditable=true]')`
   const { ALT, SHIFT } = MODIFIERS
-  const KEYS = { ArrowDown: 40, ArrowUp: 38 }
   const NAV_MARKERS = ['NAV-FIRST-REPLY', 'NAV-SECOND-REPLY', 'NAV-THIRD-REPLY']
   let page
   const visible = (marker) => `[...document.querySelectorAll('[data-conversation-content] [data-chat-flow]')].some((root) => root.getClientRects().length > 0 && [...root.querySelectorAll('*')].some((n) => n.children.length === 0 && n.textContent.includes(${JSON.stringify(marker)})))`
@@ -653,16 +652,18 @@ test('app: Alt arrows navigate sessions and workspaces in sidebar order', { skip
     assert.ok(await page.evaluate(clickExpr('Send message')))
     await page.waitFor(visible(marker), { what: marker })
   }
-  // Hold the current conversation for half a second so a late navigation cannot pass unnoticed.
+  // Process a sentinel edit before requiring the visit log to remain unchanged.
   const stays = async (present, absent) => {
-    const until = Date.now() + 500
-    do {
-      await current(present, absent)
-      await new Promise((resolve) => setTimeout(resolve, 50))
-    } while (Date.now() < until)
+    await current(present, absent)
+    await page.typeInto('[contenteditable=true]', 'j')
+    await page.waitFor(`${composer}.innerText.trim() === 'j'`, { what: 'the sentinel edit to be processed', timeoutMs: 5_000 })
+    await page.evaluate(`${composer}.focus()`)
+    await page.press('a', { code: 'KeyA', keyCode: 65, modifiers: MODIFIERS.CTRL })
+    await page.press('Backspace', { code: 'Backspace', keyCode: 8 })
+    await current(present, absent)
   }
   const visits = () => page.evaluate('JSON.stringify(window.__visited)')
-  const pressArrow = (key, modifiers) => page.press(key, { code: key, keyCode: KEYS[key], modifiers })
+  const pressArrow = (key, modifiers) => page.press(key, { code: key, keyCode: ARROW_KEY_CODES[key], modifiers })
   const pressChord = (key) => pressArrow(key, ALT | SHIFT)
   try {
     page = await app.attach((u) => u.startsWith('http://127.0.0.1'))

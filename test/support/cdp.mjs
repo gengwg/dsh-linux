@@ -18,6 +18,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 // CDP key modifier bits shared by tests that send physical key chords.
 export const MODIFIERS = Object.freeze({ ALT: 1, CTRL: 2, META: 4, SHIFT: 8 })
+export const ARROW_KEY_CODES = Object.freeze({ ArrowDown: 40, ArrowUp: 38 })
 
 /**
  * Start the app. `command` defaults to the checkout (`electron shell/`);
