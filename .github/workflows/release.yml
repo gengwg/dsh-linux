@@ -51,7 +51,12 @@ jobs:
           if [ -n "$REQUESTED_VERSION" ]; then VERSION="$REQUESTED_VERSION"; fi
           printf 'version=%s\n' "$VERSION" >> "$GITHUB_OUTPUT"
           node scripts/release-version.mjs available "$VERSION"
-          git switch -c "release/v$VERSION"
+          if git ls-remote --exit-code --heads origin "release/v$VERSION" >/dev/null 2>&1; then
+            git fetch origin "release/v$VERSION:refs/remotes/origin/release/v$VERSION"
+            git switch -c "release/v$VERSION" --track "origin/release/v$VERSION"
+          else
+            git switch -c "release/v$VERSION"
+          fi
           node scripts/release-version.mjs set "$VERSION"
           mkdir -p dist
           node scripts/release-version.mjs notes "$VERSION" > dist/RELEASE.md
@@ -77,7 +82,7 @@ jobs:
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add shell/package.json shell/package-lock.json bundle/package.json plugins/package.json
           git diff --cached --check
-          git commit -m "Prepare v$VERSION"
+          if ! git diff --cached --quiet; then git commit -m "Prepare v$VERSION"; fi
           git push -u origin "release/v$VERSION"
       - name: Open the release PR and record verification
         env:
@@ -88,7 +93,12 @@ jobs:
         run: |
           set -euo pipefail
           RELEASE_SHA="$(git rev-parse HEAD)"
-          gh pr create --title "Prepare v$VERSION" --body-file dist/PR.md --base main --head "release/v$VERSION"
+          PR_URL="$(gh pr view "release/v$VERSION" --json url -q .url 2>/dev/null || true)"
+          if [ -n "$PR_URL" ]; then
+            gh pr edit "release/v$VERSION" --body-file dist/PR.md
+          else
+            gh pr create --title "Prepare v$VERSION" --body-file dist/PR.md --base main --head "release/v$VERSION"
+          fi
           gh api "repos/$REPO/statuses/$RELEASE_SHA" -f state=success -f context='release / prepare' -f description='Full test suite passed' -f target_url="$RUN_URL"
 
   build:
