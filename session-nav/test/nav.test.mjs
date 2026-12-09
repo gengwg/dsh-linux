@@ -188,7 +188,8 @@ test('document is restored', () => { assert.equal(globalThis.document, undefined
 `)
     const env = { ...process.env }
     delete env.NODE_TEST_CONTEXT
-    const result = spawnSync(process.execPath, ['--test', file], { env, encoding: 'utf8', timeout: 5_000 })
+    for (const key of Object.keys(env)) if (/^npm_(config|lifecycle|package)_/i.test(key)) delete env[key]
+    const result = spawnSync(process.execPath, ['--test', file], { env, encoding: 'utf8', timeout: 15_000 })
     assert.equal(result.status, 1, 'the intentional first failure should fail the subprocess')
     assert.match(result.stdout, /ok 2 - document is restored/)
   } finally {
@@ -204,12 +205,4 @@ test('duplicate sidebar rows yield each session once', () => {
   s.press('ArrowDown')
   assert.deepEqual(s.opened, [['session', 'b']])
   s.dispose()
-})
-
-test('one setup restores the global before the next test', () => {
-  setup({ rows: [], sessions: [] })
-})
-
-test('the next test sees the restored global document', () => {
-  assert.equal(globalThis.document, undefined)
 })

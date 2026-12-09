@@ -2,6 +2,7 @@
 // with a fake window, sidebar DOM and client services.
 import { readFileSync } from 'node:fs'
 import { afterEach } from 'node:test'
+import { runInNewContext } from 'node:vm'
 
 const previousDocuments = new WeakMap()
 afterEach(() => {
@@ -13,7 +14,7 @@ afterEach(() => {
 export function loadClient(window = {}) {
   let registration
   window.__ModuleLoader__ = { load(r) { registration = r } }
-  new Function('window', readFileSync(new URL('../client.js', import.meta.url), 'utf8'))(window)
+  runInNewContext(readFileSync(new URL('../client.js', import.meta.url), 'utf8'), { window, document: globalThis.document, console })
   return { id: registration.id, exports: registration.factory(() => { throw new Error('no requires expected') }) }
 }
 
@@ -27,10 +28,6 @@ const row = key => ({ dataset: { rowKey: key } })
  */
 export function setup({ rows = [], sessions = [], current, archived = [], menuOpen = false, failOpen = false } = {}) {
   const listeners = new Map()
-  const { exports } = loadClient({
-    addEventListener(type, fn) { listeners.set(type, fn) },
-    removeEventListener(type, fn) { if (listeners.get(type) === fn) listeners.delete(type) },
-  })
   const opened = []
   const byId = Object.fromEntries(sessions.map(s => [s.id, {
     blank: false, updatedAt: 0, ...s, retainedBy: s.id === current ? { mainView: 1 } : {},
@@ -47,6 +44,10 @@ export function setup({ rows = [], sessions = [], current, archived = [], menuOp
     },
   }
   previousDocuments.set(document, previousDocument)
+  const { exports } = loadClient({
+    addEventListener(type, fn) { listeners.set(type, fn) },
+    removeEventListener(type, fn) { if (listeners.get(type) === fn) listeners.delete(type) },
+  })
   const disposers = []
   const ctx = {
     effect(fn) { disposers.push(fn()) },

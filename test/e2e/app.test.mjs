@@ -679,8 +679,13 @@ test('app: Alt arrows navigate sessions and workspaces in sidebar order', { skip
     await page.press('a', { code: 'KeyA', keyCode: 65, modifiers: MODIFIERS.CTRL })
     await page.press('Backspace', { code: 'Backspace', keyCode: 8 })
     await page.waitFor(`${composer}.innerText.trim() === ''`, { what: 'the decoy draft to be cleared', timeoutMs: 5_000 })
-    await page.evaluate(`window.__visited = ['NAV-SECOND-REPLY']; window.__visitObserver = new MutationObserver(() => {
-      ${NAV_MARKERS.map((name) => `if (${visible(name)} && window.__visited.at(-1) !== ${JSON.stringify(name)}) window.__visited.push(${JSON.stringify(name)})`).join('\n')}
+    await page.evaluate(`window.__visited = ['NAV-SECOND-REPLY']; window.__visitFrame = false; window.__visitObserver = new MutationObserver(() => {
+      if (window.__visitFrame) return
+      window.__visitFrame = true
+      requestAnimationFrame(() => {
+        window.__visitFrame = false
+        ${NAV_MARKERS.map((name) => `if (${visible(name)} && window.__visited.at(-1) !== ${JSON.stringify(name)}) window.__visited.push(${JSON.stringify(name)})`).join('\n')}
+      })
     }); window.__visitObserver.observe(document.body, { subtree: true, childList: true })`)
 
     await page.evaluate(`${composer}.focus()`)
@@ -689,6 +694,7 @@ test('app: Alt arrows navigate sessions and workspaces in sidebar order', { skip
     await page.waitFor(`window.__visited.includes('NAV-FIRST-REPLY')`, { what: 'the observer to record a positive navigation', timeoutMs: 5_000 })
     await pressArrow('ArrowUp', ALT)
     await current('NAV-SECOND-REPLY', 'NAV-FIRST-REPLY')
+    await page.waitFor(`window.__visited.at(-1) === 'NAV-SECOND-REPLY'`, { what: 'the return navigation to be logged', timeoutMs: 5_000 })
 
     // No wrapping at the first or last session.
     const topVisits = await visits()
@@ -697,6 +703,7 @@ test('app: Alt arrows navigate sessions and workspaces in sidebar order', { skip
     assert.equal(await visits(), topVisits, 'Alt+Up at the first session must not wrap')
     await pressArrow('ArrowDown', ALT)
     await current('NAV-FIRST-REPLY', 'NAV-SECOND-REPLY')
+    await page.waitFor(`window.__visited.at(-1) === 'NAV-FIRST-REPLY'`, { what: 'the older conversation to be logged', timeoutMs: 5_000 })
     const bottomVisits = await visits()
     await pressArrow('ArrowDown', ALT)
     await stays('NAV-FIRST-REPLY', 'NAV-SECOND-REPLY')
@@ -727,6 +734,7 @@ test('app: Alt arrows navigate sessions and workspaces in sidebar order', { skip
     await current('NAV-THIRD-REPLY', 'NAV-SECOND-REPLY')
 
     // A dialog owns its arrows: do not move the conversation behind it.
+    await page.waitFor(`window.__visited.at(-1) === 'NAV-THIRD-REPLY'`, { what: 'the second workspace conversation to be logged', timeoutMs: 5_000 })
     const dialogVisits = await visits()
     assert.ok(await page.evaluate(clickExpr('Account menu')))
     await page.waitFor(clickExpr('Settings'), { what: 'the Settings menu item' })
