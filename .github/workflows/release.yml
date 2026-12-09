@@ -36,6 +36,11 @@ jobs:
           node-version: 24
       - name: Install desktop test dependencies
         run: sudo apt-get update && sudo apt-get install -y xvfb dbus-x11 gnome-keyring libsecret-tools bubblewrap
+      - name: Allow unprivileged user namespaces for the test sandbox
+        run: |
+          # Ubuntu 24.04 blocks bwrap's uid map through AppArmor. This is an ephemeral CI VM.
+          sudo sysctl -w kernel.unprivileged_userns_clone=1
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Create the release branch and notes
         id: version
         env:
@@ -131,6 +136,11 @@ jobs:
           printf 'version=%s\nrelease_sha=%s\n' "$VERSION" "$RELEASE_SHA" >> "$GITHUB_OUTPUT"
       - name: Install desktop test dependencies
         run: sudo apt-get update && sudo apt-get install -y xvfb dbus-x11 gnome-keyring libsecret-tools bubblewrap
+      - name: Allow unprivileged user namespaces for the test sandbox
+        run: |
+          # Ubuntu 24.04 blocks bwrap's uid map through AppArmor. This is an ephemeral CI VM.
+          sudo sysctl -w kernel.unprivileged_userns_clone=1
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Install and test the release candidate
         run: |
           set -euo pipefail
