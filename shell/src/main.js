@@ -5,7 +5,7 @@ import { app, BrowserWindow, Menu, Tray, dialog, ipcMain, nativeImage, session, 
 import { appendFileSync, existsSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { hostEnv, startHost, stopHost, userPath } from './host.js'
+import { hostEnv, selectEngram, startHost, stopHost, userPath } from './host.js'
 import { ensureProfile, dshHome, PROFILE } from './profile.js'
 import { applySetup, keyringAvailable, loadSettingsModule, setupState } from './setup.js'
 import { watchInstall } from './install-watch.js'
@@ -218,7 +218,8 @@ async function launchHost(useKeyring) {
   if (!existsSync(paths.node)) throw new Error(`bundled Node is missing at ${paths.node}`)
   const extra = { DSH_LINUX_CREDENTIALS: useKeyring ? 'keyring' : 'file' }
   Object.assign(extra, cursorHostEnv(env, settingsModule.readSettings(env).cursorDelegation === true))
-  if (existsSync(paths.engram)) extra.DSH_LINUX_ENGRAM = paths.engram
+  const engram = selectEngram(env.DSH_LINUX_ENGRAM, join(home, '.local/bin/engram'), paths.engram)
+  if (engram) extra.DSH_LINUX_ENGRAM = engram
   if (existsSync(paths.grafana)) extra.DSH_LINUX_MCP_GRAFANA = paths.grafana
   // dsh runs `pnpm` (plugin installs) and `node` (worktrees) from PATH, and a
   // desktop session may have neither. The bundled ones go last, as a fallback:

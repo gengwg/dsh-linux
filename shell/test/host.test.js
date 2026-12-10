@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { hostEnv, parseLaunchUrl, redact, startHost, stopHost, userPath } from '../src/host.js'
+import { hostEnv, parseLaunchUrl, redact, selectEngram, startHost, stopHost, userPath } from '../src/host.js'
 
 const TOKEN = 'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcdefg'
 
@@ -25,6 +25,14 @@ test('user bin folders that exist go first on PATH, once, like Ubuntu\'s login p
   assert.equal(userPath('/usr/bin', '/h', (p) => p === '/h/.local/bin'), '/h/.local/bin:/usr/bin', 'only folders that exist')
   assert.equal(userPath('/h/bin:/usr/bin:/h/.local/bin', '/h', exists), '/h/bin:/usr/bin:/h/.local/bin', 'a terminal launch already has them')
   assert.equal(userPath(undefined, '/h', exists), '/h/.local/bin:/h/bin')
+})
+
+test('Engram selection prefers the explicit override, then the user binary, then the bundle', () => {
+  const exists = (p) => ['/shared', '/bundled'].includes(p)
+  assert.equal(selectEngram('/explicit', '/shared', '/bundled', () => true), '/explicit')
+  assert.equal(selectEngram(undefined, '/shared', '/bundled', exists), '/shared')
+  assert.equal(selectEngram('/missing', undefined, '/bundled', exists), '/bundled')
+  assert.equal(selectEngram(undefined, undefined, undefined, () => false), undefined)
 })
 
 test('a token split across output chunks never reaches the log; stop kills the whole group', async () => {
