@@ -1,6 +1,6 @@
 {
   "name": "dsh-linux-bundle",
-  "version": "0.3.0-beta.9",
+  "version": "0.3.0-beta.10",
   "private": true,
   "description": "The DSH Linux client's default composition: Build/Review/Debug modes, shared memory, context from other coding agents, connector approvals, keyring credentials.",
   "type": "module",
