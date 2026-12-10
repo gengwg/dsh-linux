@@ -4,9 +4,9 @@ import { readFileSync } from 'node:fs'
 import { afterEach, beforeEach } from 'node:test'
 import { runInNewContext } from 'node:vm'
 
-const previousDocuments = []
-beforeEach(() => { previousDocuments.length = 0 })
-afterEach(() => { if (previousDocuments.length > 0) globalThis.document = previousDocuments[0] })
+let originalDocument
+beforeEach(() => { originalDocument = globalThis.document })
+afterEach(() => { globalThis.document = originalDocument })
 
 // Test-only: evaluates the local client.js source as DSH's loader does.
 // Never used in production code.
@@ -46,7 +46,6 @@ export function setup({ rows = [], sessions = [], current, archived = [], menuOp
       return menuOpen ? {} : null
     },
   }
-  previousDocuments.push(previousDocument)
   const { exports } = loadClient({
     addEventListener(type, fn) { listeners.set(type, fn) },
     removeEventListener(type, fn) { if (listeners.get(type) === fn) listeners.delete(type) },
