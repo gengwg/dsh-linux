@@ -133,6 +133,16 @@ test('a session repeated under another workspace appears only once in flattened 
   assert.deepEqual(s.opened, [['session', 'b']])
 })
 
+test('Alt+Shift skips an archived first session in the target workspace', () => {
+  const s = setup({
+    rows: ['workspace:w1', 'session:a', 'workspace:w2', 'session:archived', 'session:b'],
+    sessions: [{ id: 'a' }, { id: 'archived' }, { id: 'b' }],
+    current: 'a', archived: ['archived'],
+  })
+  s.press('ArrowDown', { shift: true })
+  assert.deepEqual(s.opened, [['session', 'b']])
+})
+
 test('Alt+Shift+Down opens the first session of the next workspace', () => {
   const s = setup({ rows: sidebar, sessions, current: 'a' })
   assert.equal(s.press('ArrowDown', { shift: true }), true)

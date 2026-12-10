@@ -18,7 +18,7 @@
   ],
   "license": "MIT",
   "scripts": {
-    "test": "node --test test/*.test.mjs"
+    "test": "DSH_NODE_MODULES=${DSH_NODE_MODULES:-../runtime/node_modules} node --test test/*.test.mjs"
   },
   "keywords": [
     "dsh-plugin",

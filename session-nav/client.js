@@ -77,8 +77,10 @@ window.__ModuleLoader__.load({
         if (at === -1) return false
         const target = groups[at + direction]
         if (target === undefined) return false
-        if (target.sessions.length > 0) {
-          ctx.uiWorkspace.openSession(target.sessions[0])
+        const archived = new Set(ctx.workspaces.list.getSnapshot().archivedSessionIds)
+        const first = target.sessions.find(id => !archived.has(id))
+        if (first !== undefined) {
+          ctx.uiWorkspace.openSession(first)
           return true
         }
         // Collapsed or empty: connecting the workspace opens or creates its session.
