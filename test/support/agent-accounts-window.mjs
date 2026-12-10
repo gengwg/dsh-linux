@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url'
 import { openAgentAccounts } from '../../shell/src/agent-accounts.js'
 
 const root = resolve(import.meta.dirname, '../..')
-const runtimeDir = join(root, 'runtime')
+const runtimeDir = process.env.DSH_LINUX_RUNTIME ?? join(root, 'runtime')
 const actions = process.env.AGENT_ACCOUNTS_ACTIONS
 const record = (value) => { if (actions) appendFileSync(actions, `${JSON.stringify(value)}\n`) }
 

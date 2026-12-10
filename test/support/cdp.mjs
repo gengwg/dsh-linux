@@ -23,6 +23,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
  */
 export async function launchApp({ env, command, args = [], checkout = false, wrap = ['xvfb-run', '-a', '-s', '-screen 0 1440x920x24'] }) {
   const port = await freePort()
+  const pages = new Set()
   const cmd = command ?? [electronBin, join(repo, 'shell')]
   // A checkout's Electron has no root-owned sandbox helper and installing one
   // needs root. Only an explicit checkout launch may disable it; an installed
@@ -37,11 +38,18 @@ export async function launchApp({ env, command, args = [], checkout = false, wra
   child.stdout.on('data', (d) => { output += d })
   child.stderr.on('data', (d) => { output += d })
   const attachPage = async (match, timeoutMs) => {
-    try { return await attach(port, match, timeoutMs) } catch (error) {
+    try {
+      const page = await attach(port, match, timeoutMs)
+      pages.add(page)
+      return page
+    } catch (error) {
       throw new Error(`${error.message}\napp output (tail):\n${output.slice(-3000)}`)
     }
   }
-  return { child, port, output: () => output, attach: attachPage, kill: () => killTree(child, port) }
+  return { child, port, output: () => output, attach: attachPage, kill: () => {
+    for (const page of pages) page.close()
+    return killTree(child, port)
+  } }
 }
 
 // The app's main process: it carries the debugging port, is not a Chromium
