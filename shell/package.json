@@ -1,7 +1,7 @@
 {
   "name": "dsh-linux",
   "productName": "DSH for Linux",
-  "version": "0.3.0-beta.10",
+  "version": "0.3.0-beta.11",
   "private": true,
   "description": "A Linux desktop client for DeepSeek Harness (dsh): the official dsh web app in a desktop window, with curated defaults.",
   "license": "MIT",
