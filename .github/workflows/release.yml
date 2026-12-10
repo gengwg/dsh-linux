@@ -150,6 +150,7 @@ jobs:
           if [ ! -e plugins/node_modules ]; then ln -s ../runtime/node_modules plugins/node_modules; fi
           npm test
       - name: Build and verify the Debian package
+        timeout-minutes: 20
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
