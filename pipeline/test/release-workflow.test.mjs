@@ -63,6 +63,7 @@ test('publish uses the release environment and downloaded artifacts only', () =>
   assert.equal(jobs.publish.environment, 'release')
   assert.equal(jobs.publish.permissions.contents, 'write')
   assert.ok(uses('publish').includes('actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093'))
+  assert.equal(jobs.publish.steps.at(-1).env.GH_REPO, '${{ github.repository }}')
   const run = steps('publish')
   assert.match(run, /sha256sum -c SHA256SUMS/)
   assert.match(run, /gh release create/)
