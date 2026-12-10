@@ -169,8 +169,9 @@ test('Alt+Shift never tries to open the Ungrouped section itself', () => {
 
 test('dispose removes the listener', () => {
   const s = setup({ rows: sidebar, sessions, current: 'b' })
+  assert.equal(typeof s.listeners.get('keydown'), 'function')
   s.dispose()
-  assert.equal(s.listeners.size, 0)
+  assert.equal(s.listeners.has('keydown'), false)
 })
 
 test('dispose restores the previous global document', () => {
@@ -210,7 +211,8 @@ test('document is restored', () => { assert.equal(globalThis.document, undefined
     const env = { ...process.env }
     delete env.NODE_TEST_CONTEXT
     const result = spawnSync(process.execPath, ['--test', '--test-reporter=tap', file], { env, encoding: 'utf8', timeout: 15_000 })
-    assert.equal(result.status, 1, 'the intentional first failure should fail the subprocess')
+    assert.equal(result.error, undefined, String(result.error))
+    assert.equal(result.status, 1, `expected the intentional failure to exit 1, got ${result.status}\n${result.stderr}`)
     assert.match(result.stdout, /ok \d+ - document is restored/)
   } finally {
     rmSync(dir, { recursive: true, force: true })

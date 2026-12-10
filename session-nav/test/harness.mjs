@@ -1,13 +1,12 @@
 // Loads client.js the way DSH's module system does (window.__ModuleLoader__),
 // with a fake window, sidebar DOM and client services.
 import { readFileSync } from 'node:fs'
-import { afterEach } from 'node:test'
+import { afterEach, beforeEach } from 'node:test'
 import { runInNewContext } from 'node:vm'
 
-const previousDocuments = new WeakMap()
-afterEach(() => {
-  if (previousDocuments.has(globalThis.document)) globalThis.document = previousDocuments.get(globalThis.document)
-})
+const previousDocuments = []
+beforeEach(() => { previousDocuments.length = 0 })
+afterEach(() => { if (previousDocuments.length > 0) globalThis.document = previousDocuments[0] })
 
 // Test-only: evaluates the local client.js source as DSH's loader does.
 // Never used in production code.
@@ -16,7 +15,9 @@ export function loadClient(window = {}) {
   window.__ModuleLoader__ = { load(r) { registration = r } }
   runInNewContext(readFileSync(new URL('../client.js', import.meta.url), 'utf8'), { window, document: globalThis.document, console })
   if (!registration) throw new Error('dsh-session-nav did not register with the module loader')
-  return { id: registration.id, exports: registration.factory(() => { throw new Error('no requires expected') }) }
+  const exports = registration.factory(() => { throw new Error('dsh-session-nav: unexpected require() in client.js') })
+  if (typeof exports?.apply !== 'function') throw new Error('dsh-session-nav: factory did not return apply()')
+  return { id: registration.id, exports }
 }
 
 const row = key => ({ dataset: { rowKey: key } })
@@ -45,7 +46,7 @@ export function setup({ rows = [], sessions = [], current, archived = [], menuOp
       return menuOpen ? {} : null
     },
   }
-  previousDocuments.set(document, previousDocument)
+  previousDocuments.push(previousDocument)
   const { exports } = loadClient({
     addEventListener(type, fn) { listeners.set(type, fn) },
     removeEventListener(type, fn) { if (listeners.get(type) === fn) listeners.delete(type) },
