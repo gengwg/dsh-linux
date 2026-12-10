@@ -224,7 +224,10 @@ test('duplicate sidebar rows yield each session once', () => {
     rows: ['workspace:w1', 'session:a', 'session:a', 'session:b'],
     sessions: [{ id: 'a' }, { id: 'b' }], current: 'a',
   })
-  s.press('ArrowDown')
-  assert.deepEqual(s.opened, [['session', 'b']])
-  s.dispose()
+  try {
+    s.press('ArrowDown')
+    assert.deepEqual(s.opened, [['session', 'b']])
+  } finally {
+    s.dispose()
+  }
 })

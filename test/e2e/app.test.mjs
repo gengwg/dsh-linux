@@ -652,7 +652,7 @@ test('app: Alt arrows navigate sessions and workspaces in sidebar order', { skip
     assert.ok(await page.evaluate(clickExpr('Send message')))
     await page.waitFor(visible(marker), { what: marker })
   }
-  // Process a sentinel edit before requiring the visit log to remain unchanged.
+  // Type and clear a sentinel so the key handler runs before checking the conversation is unchanged.
   const stays = async (present, absent) => {
     await current(present, absent)
     await page.typeInto('[contenteditable=true]', 'j')
@@ -665,7 +665,7 @@ test('app: Alt arrows navigate sessions and workspaces in sidebar order', { skip
   const visits = () => page.evaluate('JSON.stringify(window.__visited)')
   const pressArrow = (key, modifiers) => {
     const keyCode = ARROW_KEY_CODES[key]
-    assert.notEqual(keyCode, undefined, `no key code for ${key}`)
+    if (keyCode === undefined) throw new Error(`no key code for ${key}`)
     return page.press(key, { code: key, keyCode, modifiers })
   }
   const pressChord = (key) => pressArrow(key, ALT | SHIFT)
