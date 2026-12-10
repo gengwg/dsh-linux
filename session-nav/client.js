@@ -46,6 +46,7 @@ window.__ModuleLoader__.load({
 
     function apply(ctx) {
       const snapshot = () => ctx.sessions.list.getSnapshot()
+      const archivedSessions = () => new Set(ctx.workspaces.list.getSnapshot().archivedSessionIds)
       const currentId = list => Object.values(list.byId).find(s => (s.retainedBy?.mainView ?? 0) > 0)?.id
 
       /** Sidebar membership: top-level, unarchived, and no blank session but the current one. */
@@ -60,7 +61,7 @@ window.__ModuleLoader__.load({
       function stepSession(direction) {
         const list = snapshot()
         const current = currentId(list)
-        const archived = new Set(ctx.workspaces.list.getSnapshot().archivedSessionIds)
+        const archived = archivedSessions()
         const fromSidebar = sidebarGroups().flatMap(g => g.sessions).filter(id => !archived.has(id))
         const order = fromSidebar.length > 0 ? fromSidebar : byRecency(list, current, archived)
         const at = order.indexOf(current)
@@ -77,7 +78,7 @@ window.__ModuleLoader__.load({
         if (at === -1) return false
         const target = groups[at + direction]
         if (target === undefined) return false
-        const archived = new Set(ctx.workspaces.list.getSnapshot().archivedSessionIds)
+        const archived = archivedSessions()
         const first = target.sessions.find(id => !archived.has(id))
         if (first !== undefined) {
           ctx.uiWorkspace.openSession(first)

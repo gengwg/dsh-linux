@@ -186,6 +186,17 @@ test('dispose restores the previous global document', () => {
   }
 })
 
+test('dispose restores the document even when a disposer throws', () => {
+  const previous = globalThis.document
+  try {
+    const s = setup({ rows: sidebar, sessions, current: 'b', failDispose: true })
+    assert.throws(() => s.dispose(), /dispose failed/)
+    assert.equal(globalThis.document, previous)
+  } finally {
+    globalThis.document = previous
+  }
+})
+
 test('a failing test still restores the document through the harness after hook', () => {
   const dir = mkdtempSync(join(tmpdir(), 'session-nav-harness-'))
   const file = join(dir, 'failure.test.mjs')
@@ -198,10 +209,9 @@ test('document is restored', () => { assert.equal(globalThis.document, undefined
 `)
     const env = { ...process.env }
     delete env.NODE_TEST_CONTEXT
-    for (const key of Object.keys(env)) if (/^npm_(config|lifecycle|package)_/i.test(key)) delete env[key]
     const result = spawnSync(process.execPath, ['--test', '--test-reporter=tap', file], { env, encoding: 'utf8', timeout: 15_000 })
     assert.equal(result.status, 1, 'the intentional first failure should fail the subprocess')
-    assert.match(result.stdout, /ok 2 - document is restored/)
+    assert.match(result.stdout, /ok \d+ - document is restored/)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

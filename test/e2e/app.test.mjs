@@ -673,6 +673,7 @@ test('app: Alt arrows navigate sessions and workspaces in sidebar order', { skip
     page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
     await openWorkspace(page)
     await send('first nav message', 'NAV-FIRST-REPLY')
+    await page.waitFor(`!!document.querySelector('[data-conversation-content] [data-chat-flow]')`, { what: 'conversation markup', timeoutMs: 5_000 })
     await page.press('n', { code: 'KeyN', keyCode: 78, modifiers: MODIFIERS.CTRL })
     await page.waitFor(`!${visible('NAV-FIRST-REPLY')}`, { what: 'a second blank session' })
     await send('second nav message', 'NAV-SECOND-REPLY')
@@ -719,6 +720,7 @@ test('app: Alt arrows navigate sessions and workspaces in sidebar order', { skip
     await page.press('o', { code: 'KeyO', keyCode: 79, modifiers: MODIFIERS.CTRL })
     await page.waitFor(`!${visible('NAV-FIRST-REPLY')}`, { what: 'a blank session in the second workspace' })
     await send('proj third nav message', 'NAV-THIRD-REPLY')
+    await page.waitFor(`document.querySelectorAll('[data-row-key^="workspace:"]').length > 0`, { what: 'workspace rows', timeoutMs: 5_000 })
     const workspaces = JSON.parse(await page.evaluate(`JSON.stringify([...document.querySelectorAll('[data-row-key^="workspace:"]')].map((row) => ({
       key: row.dataset.rowKey,
       title: (() => {
