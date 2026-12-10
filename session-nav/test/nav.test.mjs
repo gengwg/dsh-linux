@@ -94,6 +94,12 @@ test('the recency fallback skips every session that has an origin, as the sideba
   assert.deepEqual(s.opened, [['session', 'mid']])
 })
 
+test('the recency fallback tolerates missing updatedAt values', () => {
+  const s = setup({ rows: [], sessions: [{ id: 'new' }, { id: 'old' }], current: 'new' })
+  s.press('ArrowDown')
+  assert.deepEqual(s.opened, [['session', 'old']])
+})
+
 test('the recency fallback skips archived sessions', () => {
   const s = setup({
     rows: [],

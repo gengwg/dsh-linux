@@ -619,6 +619,7 @@ for (const [lang, ui] of Object.entries(KEY_UI)) test(`app (${lang}): desktop ke
   }
 })
 
+// English labels are sufficient for this key-behavior test; KEY_UI covers localized desktop keys.
 test('app: Alt arrows navigate sessions and workspaces in sidebar order', { skip: !canRun }, async () => {
   const llm = await startMockLlm({ rules: [
     { when: 'first nav message', reply: { text: 'NAV-FIRST-REPLY' } },

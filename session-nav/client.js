@@ -54,7 +54,7 @@ window.__ModuleLoader__.load({
         return list.ids
           .map(id => list.byId[id])
           .filter(s => s !== undefined && s.origin === undefined && !archived.has(s.id) && (!s.blank || s.id === current))
-          .sort((a, b) => b.updatedAt - a.updatedAt || (a.id < b.id ? -1 : 1))
+          .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0) || (a.id < b.id ? -1 : 1))
           .map(s => s.id)
       }
 
