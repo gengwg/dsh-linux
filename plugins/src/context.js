@@ -204,6 +204,10 @@ export function memoryGuideText(server) {
   ].join('\n')
 }
 
+export function cursorGuidanceText() {
+  return 'Cursor delegation uses read-only Ask mode on the user\'s Cursor subscription. Use `subagent_cursor` for research, review and analysis only, never for edits or commands that change state. Use `subagent` for implementation. Cursor runs its own tools outside DSH Linux\'s command sandbox.'
+}
+
 export async function apply(ctx, config) {
   const home = process.env.HOME || homedir()
   if (ctx.systemPrompt) {
@@ -214,6 +218,9 @@ export async function apply(ctx, config) {
     }
     if (config.memoryGuide) {
       ctx.systemPrompt.section({ name: 'dsh-linux:memory', order: 10110, text: memoryGuideText(config.memoryServer), interpolate: false })
+    }
+    if (process.env.DSH_LINUX_CURSOR_AGENT) {
+      ctx.systemPrompt.section({ name: 'dsh-linux:cursor', order: 10105, text: cursorGuidanceText(), interpolate: false })
     }
   }
   const settings = readJson(settingsFile(config)) ?? {}

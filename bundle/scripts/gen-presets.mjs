@@ -62,9 +62,19 @@ function withRow(plugins, id, change) {
 // errors and models otherwise keep retrying them or ask for tokens.
 const SANDBOX_NOTE = 'The shell runs in a sandbox that hides the user\'s logins and keys, so CLIs that use them (gcx, glab, gh, git over ssh, cloud CLIs) fail there with auth errors, and keys saved in Keys and connectors do not reach them. For those services use the connector tools (named mcp__<server>__<tool>); when a skill names a CLI or another app\'s tool, use the matching connector tool. If no connector covers it, say what is missing; do not retry the CLI or ask the user for more tokens.'
 
-function adapt(config, { id, name, description, order, persona, extra = [] }) {
+function adapt(config, { id, name, description, order, persona, extra = [], cursor = false }) {
   const out = rebase(clone(config))
   Object.assign(out, { id, name, description, order })
+  if (cursor) {
+    withRow(out.plugins, 'delegation', (row) => {
+      row.config ??= []
+      row.config.push({
+        id: 'tool-subagent-cursor',
+        name: '@deepseek-ai/dsh-tool-subagent',
+        config: { provider: 'cursor', toolName: 'subagent_cursor', maxDepth: 'provider-managed' },
+      })
+    })
+  }
   withRow(out.plugins, 'skill-filesystem', (row) => {
     row.config ??= {}
     row.config.customSkillDirs = [...(row.config.customSkillDirs ?? []), CLAUDE_SKILLS]
@@ -79,9 +89,11 @@ function adapt(config, { id, name, description, order, persona, extra = [] }) {
 const build = adapt(standard.config, {
   id: 'standard', name: 'Build', order: 1,
   description: 'Default. Plans when asked (/plan), edits files, runs commands in the sandbox.',
+  cursor: true,
 })
 const review = adapt(standard.config, {
   id: 'review', name: 'Review', order: 2,
+  cursor: true,
   description: 'Reviews the current changes. File-edit tools are off; shell commands still run in the sandbox.',
   persona: 'You are reviewing changes, not making them. Start from `git status` and `git diff` (or the diff the user names), read the surrounding code, and report concrete defects ranked by severity with file:line references and a failing scenario for each. Do not suggest style-only changes. Do not modify files: the file-edit tools are off, and you must not use the shell to change anything either. If the user asks you to change files, open a pull request or merge, say that Review mode is read-only and that they can switch to Build in the mode menu to have it done.',
   extra: [{
@@ -92,6 +104,7 @@ const review = adapt(standard.config, {
 })
 const debug = adapt(standard.config, {
   id: 'debug', name: 'Debug', order: 3,
+  cursor: true,
   description: 'Reproduce first, find the cause, then fix with a regression test.',
   persona: 'You are debugging. Reproduce the failure first and show the evidence. Form one hypothesis at a time and test it before changing code. Fix the cause, not the symptom, and add a test that fails without the fix. If you cannot reproduce it, say so and stop. For a problem on this machine, the sandboxed shell can read system state: `journalctl -u <unit>`, `journalctl -k` for kernel messages (`dmesg` is not readable without root), `systemctl status <unit>`, `systemctl --failed`, `df -h`, `free -m`, `ip -br addr`, `ss -tln`, `apt list --upgradable`. For the user\'s own services and timers (`systemctl --user`), use the user_services tool.',
   extra: [{ id: 'mode-user-services', name: 'dsh-linux-plugins/user-services' }],

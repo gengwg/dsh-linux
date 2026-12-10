@@ -14,6 +14,8 @@ import { aboutPanelOptions } from './about.js'
 import { installPageKeysScript } from './page-keys.js'
 import { opensInBrowser } from './external-link.js'
 import { ensureSessionScript, onceWithin, pageReadyScript, selectRowScript, shiftTitle, wantsOncall } from './oncall-launch.js'
+import { cursorHostEnv } from './cursor.js'
+import { openAgentAccounts } from './agent-accounts.js'
 import { importSessionsMenuItem, openSessionImport } from './session-import.js'
 
 const here = import.meta.dirname
@@ -215,6 +217,7 @@ function showStartError(error) {
 async function launchHost(useKeyring) {
   if (!existsSync(paths.node)) throw new Error(`bundled Node is missing at ${paths.node}`)
   const extra = { DSH_LINUX_CREDENTIALS: useKeyring ? 'keyring' : 'file' }
+  Object.assign(extra, cursorHostEnv(env, settingsModule.readSettings(env).cursorDelegation === true))
   const engram = selectEngram(env.DSH_LINUX_ENGRAM, join(home, '.local/bin/engram'), paths.engram)
   if (engram) extra.DSH_LINUX_ENGRAM = engram
   if (existsSync(paths.grafana)) extra.DSH_LINUX_MCP_GRAFANA = paths.grafana
@@ -304,10 +307,19 @@ async function stopCurrentHost() {
 }
 
 // Settings are read when dsh boots, so applying new ones restarts the host.
+async function restartAfterSettings(message) {
+  await restarts.request(async () => { await stopCurrentHost(); await startMain() }, {
+    message, detail: 'They take effect when DSH restarts, and DSH is still working:',
+  })
+}
 async function reconfigure() {
   try { await runSetup(currentKeyring) } catch { return }
-  await restarts.request(async () => { await stopCurrentHost(); await startMain() }, {
-    message: 'Your keys and connectors are saved', detail: 'They take effect when DSH restarts, and DSH is still working:',
+  await restartAfterSettings('Your keys and connectors are saved')
+}
+function showAgentAccounts() {
+  openAgentAccounts({
+    env, runtimeDir: paths.runtime, settings: settingsModule, nodeExecutable: paths.node,
+    onDelegationChange: () => restartAfterSettings('Your Cursor delegation setting is saved'),
   })
 }
 
@@ -392,7 +404,9 @@ function createTray() {
   tray.setContextMenu(trayMenu = Menu.buildFromTemplate([
     { label: 'Show DSH', click: () => showMain() },
     { id: 'restart-now', label: 'Restart now (stops running tasks)', visible: restarts.waiting, click: () => restarts.now() },
-    { label: 'Keys and connectors…', click: () => reconfigure() }, importSessionsMenuItem(() => { void openSessionImport({ mainWindow, showMain }) }),
+    { label: 'Keys and connectors…', click: () => reconfigure() },
+    { label: 'Agent accounts…', click: () => showAgentAccounts() },
+    importSessionsMenuItem(() => { void openSessionImport({ mainWindow, showMain }) }),
     typeToFocusItem(),
     { label: 'Open log', click: () => shell.openPath(logFile) },
     { type: 'separator' },
@@ -423,7 +437,7 @@ if (!app.requestSingleInstanceLock()) {
     typeToFocus = settings.readSettings(env).typeToFocus !== false
     app.setAboutPanelOptions(aboutPanelOptions({ appVersion: app.getVersion(), runtime: paths.runtime, icon: existsSync(paths.icon) ? paths.icon : undefined }))
     Menu.setApplicationMenu(Menu.buildFromTemplate([
-      { label: 'DSH', submenu: [{ role: 'about', label: 'About DSH for Linux' }, { type: 'separator' }, { label: 'Keys and connectors…', click: () => reconfigure() }, importSessionsMenuItem(() => { void openSessionImport({ mainWindow, showMain }) }), typeToFocusItem(), { id: 'restart-now', label: 'Restart now (stops running tasks)', visible: false, click: () => restarts.now() }, { role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { label: 'Quit', accelerator: 'Ctrl+Q', click: () => { quitting = true; app.quit() } }] },
+      { label: 'DSH', submenu: [{ role: 'about', label: 'About DSH for Linux' }, { type: 'separator' }, { label: 'Keys and connectors…', click: () => reconfigure() }, { label: 'Agent accounts…', click: () => showAgentAccounts() }, importSessionsMenuItem(() => { void openSessionImport({ mainWindow, showMain }) }), typeToFocusItem(), { id: 'restart-now', label: 'Restart now (stops running tasks)', visible: false, click: () => restarts.now() }, { role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { label: 'Quit', accelerator: 'Ctrl+Q', click: () => { quitting = true; app.quit() } }] },
       { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' },
     ]))
     ensureProfile(env)

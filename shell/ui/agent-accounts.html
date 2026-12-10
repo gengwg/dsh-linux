@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:">
+<title>DSH for Linux: agent accounts</title>
+<link rel="stylesheet" href="../../runtime/node_modules/@deepseek-ai/dsh-client-ui-theme/src/styles/design-platform.css">
+<link rel="stylesheet" href="../../runtime/node_modules/@deepseek-ai/dsh-client-ui-theme/src/styles/base.css">
+<link rel="stylesheet" href="../../runtime/node_modules/@deepseek-ai/dsh-client-ui-theme/src/styles/scrollbar.css">
+<link rel="stylesheet" href="setup.css">
+</head>
+<body data-ds-dark-theme>
+<main>
+  <header>
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 21c1.5-5 4-7 8-7s6.5 2 8 7"></path></svg>
+    <span>DSH for Linux</span>
+  </header>
+  <h1>Agent accounts</h1>
+  <p class="lead">Use an existing coding-agent login for delegated work.</p>
+
+  <section class="card">
+    <h2>Cursor</h2>
+    <p id="status" class="hint" aria-live="polite">Checking Cursor…</p>
+    <label class="check" for="enabled"><input type="checkbox" id="enabled" disabled> <span>Delegate read-only tasks to Cursor</span></label>
+    <p class="hint">Uses your Cursor CLI login and subscription in read-only Ask mode. Project permission configs are ignored, writes are denied and permission requests are refused. Cursor runs its own tools outside DSH Linux's command sandbox.</p>
+    <div class="actions">
+      <button id="test" type="button" class="secondary" disabled>Test delegation</button>
+      <button id="usage" type="button" class="secondary">Open Cursor usage</button>
+    </div>
+    <p id="result" class="hint" role="status" aria-live="polite"></p>
+  </section>
+</main>
+<script src="agent-accounts.js"></script>
+</body>
+</html>
