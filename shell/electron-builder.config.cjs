@@ -2,8 +2,9 @@
 // asar; the dsh runtime, the pinned Node and Engram ship unpacked as resources
 // because the dsh host runs them as ordinary files outside Electron.
 const { execFileSync } = require('node:child_process')
-const { cpSync, existsSync } = require('node:fs')
+const { existsSync } = require('node:fs')
 const { join } = require('node:path')
+const { copyRuntime } = require('./runtime-assets.cjs')
 
 const root = join(__dirname, '..')
 const arch = process.env.DSH_LINUX_ARCH ?? 'x64'
@@ -58,11 +59,9 @@ module.exports = {
     { from: join(root, 'LICENSE'), to: 'LICENSE.dsh-linux' },
   ],
   // electron-builder never copies node_modules through extraResources, so the
-  // runtime's dependency tree goes in here, symlinks kept as they are.
+  // runtime's dependency tree goes in here, with first-party development links materialized.
   afterPack: async ({ appOutDir }) => {
-    const src = join(root, 'runtime/node_modules')
-    if (!existsSync(join(src, '@deepseek-ai/dsh/lib/bin.js'))) throw new Error('runtime/node_modules has no dsh; run scripts/dev-install.sh first')
-    cpSync(src, join(appOutDir, 'resources/runtime/node_modules'), { recursive: true, verbatimSymlinks: true, dereference: false })
+    copyRuntime(join(root, 'runtime/node_modules'), join(appOutDir, 'resources/runtime/node_modules'))
   },
   linux: {
     target: [{ target: 'deb', arch: [arch] }],
