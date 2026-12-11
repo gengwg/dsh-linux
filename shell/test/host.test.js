@@ -112,10 +112,15 @@ test('remote access passes its flags to dsh and falls back to this computer when
     `)
     const logFile = join(dir, 'state/dsh.log')
     const start = (remoteAccessSetting) => startHost({ node: process.execPath, dshBin: fake, profile: 'x', env: process.env, cwd: dir, logFile, timeoutMs: 10_000, remoteAccessSetting })
-    const on = await start({ port: 47123, publicUrl: 'https://box.tail.ts.net/' })
+    // A fixed port such as 47123 may already be held by the installed app.
+    const probe = createServer()
+    await new Promise((r) => probe.listen(0, '127.0.0.1', r))
+    const port = probe.address().port
+    await new Promise((r) => probe.close(r))
+    const on = await start({ port, publicUrl: 'https://box.tail.ts.net/' })
     started.push(on.child)
-    assert.equal(on.url, `http://127.0.0.1:47123/?token=${TOKEN}`)
-    assert.deepEqual(JSON.parse(readFileSync(argvFile, 'utf8')).slice(2), ['--no-open', '--port', '47123', '--public-url', 'https://box.tail.ts.net/', '--trusted-host', 'box.tail.ts.net'])
+    assert.equal(on.url, `http://127.0.0.1:${port}/?token=${TOKEN}`)
+    assert.deepEqual(JSON.parse(readFileSync(argvFile, 'utf8')).slice(2), ['--no-open', '--port', String(port), '--public-url', 'https://box.tail.ts.net/', '--trusted-host', 'box.tail.ts.net'])
     await stopHost(on.child, 1000)
     const off = await start({ port: 47123, publicUrl: 'http://box.tail.ts.net/' })
     started.push(off.child)
