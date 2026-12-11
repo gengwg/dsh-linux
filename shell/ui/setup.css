@@ -42,3 +42,7 @@ button:disabled { opacity: 0.4; cursor: default; }
 .error { margin: 0; color: var(--dsw-alias-state-error-primary); min-height: 1.5em; }
 .spaced, .hint + label { margin-top: 12px; }
 label .src { margin-left: 6px; font: 11.5px var(--ds-font-family-code); font-weight: 400; color: var(--dsw-alias-label-tertiary); }
+.session-list { max-height: 280px; overflow-y: auto; }
+.session-list li { align-items: flex-start; }
+.session-list .check { min-width: 0; margin-top: 4px; }
+.session-list .check span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

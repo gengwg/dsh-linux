@@ -44,6 +44,7 @@ test('context: CLAUDE.md, AGENTS.md, Claude skills and memory reach the model', 
       '.claude/CLAUDE.md': 'CLAUDE-MD-CANARY',
       'proj/AGENTS.md': 'AGENTS-MD-CANARY',
       '.claude/skills/canary-skill/SKILL.md': '---\nname: canary-skill\ndescription: SKILL-CANARY marker skill\n---\nbody\n',
+      '.config/opencode/skills/opencode-canary/SKILL.md': '---\nname: OpenCode display name\ndescription: OPENCODE-SKILL-CANARY marker skill\n---\nbody\n',
     },
     setup: (h) => fakeClaudePlugins(h.home),
     prompts: ['say hello'],
@@ -52,7 +53,7 @@ test('context: CLAUDE.md, AGENTS.md, Claude skills and memory reach the model', 
     assert.equal(results[0].code, 0, results[0].stderr)
     assert.match(results[0].stdout, /HELLO/)
     const first = JSON.stringify(requests[0])
-    for (const canary of ['CLAUDE-MD-CANARY', 'AGENTS-MD-CANARY', 'SKILL-CANARY', 'mcp__memory__mem_search', 'PLUGIN-LISTED-CANARY', 'PLUGIN-DEFAULT-CANARY']) {
+    for (const canary of ['CLAUDE-MD-CANARY', 'AGENTS-MD-CANARY', 'SKILL-CANARY', 'OPENCODE-SKILL-CANARY', 'mcp__memory__mem_search', 'PLUGIN-LISTED-CANARY', 'PLUGIN-DEFAULT-CANARY']) {
       assert.ok(first.includes(canary), `model never saw ${canary}`)
     }
     for (const canary of ['PLUGIN-UNLISTED-CANARY', 'PLUGIN-SHADOWED-CANARY', 'PLUGIN-DISABLED-CANARY']) {
@@ -347,6 +348,33 @@ test('keyring: the provider key is read from the Secret Service, not a file', { 
   } finally { h.cleanup() }
 })
 
+test('real Cursor CLI delegation through DSH (opt-in, consumes account quota)', {
+  skip: Boolean(process.env.CI) || process.env.DSH_LINUX_REAL_CURSOR !== '1',
+}, async () => {
+  let waits = 0
+  const { h, results } = await scenario({
+    rules: [
+      { when: 'delegate to the real Cursor', reply: { tool: 'subagent_cursor', args: { name: 'real-cursor-check', description: 'Real read-only Cursor check', prompt: 'Reply with exactly CURSOR_OK and do not use any tools.' } } },
+      { when: (text) => text.includes('CURSOR_OK'), reply: { text: 'REAL-HEADLESS-CURSOR-DONE' } },
+      { when: () => waits++ < 20, reply: { tool: 'wait_agent', args: { timeout_ms: 10000 } } },
+    ],
+    // The headless profile keeps DSH_HOME temporary. Cursor's existing login and
+    // XDG account paths stay real; its permission config is isolated per run.
+    extraEnv: () => ({
+      HOME: process.env.HOME,
+      XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME,
+      XDG_DATA_HOME: process.env.XDG_DATA_HOME,
+      DSH_LINUX_CURSOR_AGENT: join(process.env.HOME, '.local/bin/cursor-agent'),
+    }),
+    userPatch: '\n- insert:\n    - id: real-cursor-tool\n      name: \'@deepseek-ai/dsh-tool-subagent\'\n      config:\n        provider: cursor\n        toolName: subagent_cursor\n        maxDepth: provider-managed\n',
+    prompts: ['delegate to the real Cursor'],
+  })
+  try {
+    assert.equal(results[0].code, 0, results[0].stderr)
+    assert.match(results[0].stdout, /REAL-HEADLESS-CURSOR-DONE/, results[0].stderr)
+  } finally { h.cleanup() }
+})
+
 test('plugins: install with no pnpm on the system, through the bundled one', async () => {
   // dsh runs `pnpm` from PATH for every plugin install; a desktop session has none.
   const dshVersion = JSON.parse(readFileSync(join(runtimeDir, 'node_modules/@deepseek-ai/dsh/package.json'), 'utf8')).version
@@ -362,5 +390,50 @@ test('plugins: install with no pnpm on the system, through the bundled one', asy
     assert.match(out, new RegExp(`using pnpm v${pnpmVersion.replaceAll('.', '\\.')}`))
     assert.ok(existsSync(join(h.dir, 'node_modules/dsh-linux-fixture-compatible/package.json')))
   } finally { h.cleanup() }
+})
+
+test('session import: queued Claude history resumes with the current DSH model and deduplicates', async () => {
+  const sourceId = '11111111-1111-4111-8111-111111111111'
+  const rows = [
+    { type: 'user', uuid: 'u1', timestamp: '2026-01-01T00:00:00.000Z', cwd: 'PROJECT', message: { role: 'user', content: 'IMPORTED-HISTORY-CANARY' } },
+    { type: 'assistant', uuid: 'a1', timestamp: '2026-01-01T00:00:01.000Z', message: { role: 'assistant', content: [{ type: 'text', text: 'imported answer' }] } },
+  ]
+  const h = makeHome({ bundles: BUNDLES, files: { 'proj/.git/HEAD': 'ref: refs/heads/main\n' } })
+  const transcript = join(h.home, `.claude/projects/project/${sourceId}.jsonl`)
+  mkdirSync(join(transcript, '..'), { recursive: true })
+  writeFileSync(transcript, `${rows.map((row) => JSON.stringify({ ...row, cwd: join(h.home, 'proj') })).join('\n')}\n`)
+  const log = join(h.home, 'llm.jsonl')
+  const llm = await startMockLlm({ log, rules: [{ when: 'continue now', reply: { text: 'IMPORT-RESUME-DONE' } }] })
+  writeFileSync(join(h.dir, 'cordis.patch.yml'), mockProviderPatch(llm.url))
+  const settingsPath = join(h.home, '.config/dsh-linux/settings.json')
+  mkdirSync(join(settingsPath, '..'), { recursive: true })
+  const selection = { source: 'claude-code', id: sourceId }
+  writeFileSync(settingsPath, JSON.stringify({ sessionImportQueue: [selection] }))
+  const { importedSessionId } = await import(join(runtimeDir, 'node_modules/dsh-linux-plugins/src/agent-session-import/events.js'))
+  try {
+    const warm = await runDsh(h, ['warm up'], { cwd: join(h.home, 'proj'), env: { PATH: '/usr/bin:/bin' } })
+    assert.equal(warm.code, 0, warm.stderr)
+    let settings = JSON.parse(readFileSync(settingsPath, 'utf8'))
+    assert.ok(settings.sessionImportStatus, `queue did not finish: ${warm.stderr}\nsettings: ${JSON.stringify(settings)}`)
+    assert.equal(settings.sessionImportStatus.imported.length, 1, warm.stderr)
+    const sessionId = importedSessionId(selection.source, selection.id)
+    const resumed = await runDsh(h, ['--session-id', sessionId, 'continue now'], { cwd: join(h.home, 'proj'), env: { PATH: '/usr/bin:/bin' } })
+    assert.equal(resumed.code, 0, resumed.stderr)
+    assert.match(resumed.stdout, /IMPORT-RESUME-DONE/)
+    const requests = readLog(log)
+    const request = requests.at(-1)
+    assert.equal(request.model, 'mock-model')
+    assert.ok(JSON.stringify(request.messages).includes('IMPORTED-HISTORY-CANARY'), 'resumed request lost imported history')
+    assert.ok(!JSON.stringify(request).includes('claude-sonnet'), 'source model leaked into the DSH request')
+    writeFileSync(settingsPath, JSON.stringify({ ...settings, sessionImportQueue: [selection] }))
+    const again = await runDsh(h, ['warm up'], { cwd: join(h.home, 'proj'), env: { PATH: '/usr/bin:/bin' } })
+    assert.equal(again.code, 0, again.stderr)
+    settings = JSON.parse(readFileSync(settingsPath, 'utf8'))
+    assert.equal(settings.sessionImportStatus.duplicates.length, 1)
+    assert.equal(settings.sessionImportStatus.imported.length, 0)
+  } finally {
+    await llm.close()
+    h.cleanup()
+  }
 })
 

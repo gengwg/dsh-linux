@@ -29,6 +29,10 @@ export function hostEnv(base, extra) {
   return { ...env, ...extra }
 }
 
+export function selectEngram(configured, shared, bundled, exists = existsSync) {
+  return [configured, shared, bundled].find((path) => path && exists(path))
+}
+
 // A desktop launch gets the session's PATH, which on Ubuntu lacks the user bin
 // folders that ~/.profile adds for login shells, so tools installed there
 // (gcx, uv) were "not found" in the app. Add them the way ~/.profile does.

@@ -54,6 +54,14 @@
     <label id="legacy" class="check" hidden><input type="checkbox" id="copy-legacy" checked> <span id="legacy-text"></span></label>
   </section>
 
+  <section class="card" id="session-import" hidden>
+    <h2>Bring your existing work</h2>
+    <p class="hint">Choose sessions to import when DSH starts. Claude Code and OpenCode stay unchanged, and you can import more later from the DSH menu or beside New session.</p>
+    <div id="session-errors" class="error" role="alert"></div>
+    <div id="session-sources"></div>
+    <p id="session-count" class="hint" aria-live="polite"></p>
+  </section>
+
   <p id="error" class="error" role="alert"></p>
 </main>
 <footer>

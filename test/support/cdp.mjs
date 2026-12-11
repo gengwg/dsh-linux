@@ -16,18 +16,23 @@ export function freePort() {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
+// CDP key modifier bits shared by tests that send physical key chords.
+export const MODIFIERS = Object.freeze({ ALT: 1, CTRL: 2, META: 4, SHIFT: 8 })
+export const ARROW_KEY_CODES = Object.freeze({ ArrowDown: 40, ArrowUp: 38 })
+
 /**
  * Start the app. `command` defaults to the checkout (`electron shell/`);
  * pass the installed binary to test a package. `wrap` prefixes the command
  * (xvfb-run, dbus-run-session).
  */
-export async function launchApp({ env, command, args = [], wrap = ['xvfb-run', '-a', '-s', '-screen 0 1440x920x24'] }) {
+export async function launchApp({ env, command, args = [], checkout = false, wrap = ['xvfb-run', '-a', '-s', '-screen 0 1440x920x24'] }) {
   const port = await freePort()
+  const pages = new Set()
   const cmd = command ?? [electronBin, join(repo, 'shell')]
   // A checkout's Electron has no root-owned sandbox helper and installing one
-  // needs root, so checkout runs go without Chromium's sandbox. Installed
-  // packages (command given) always run with it.
-  const devFlags = command ? [] : ['--no-sandbox']
+  // needs root. Only an explicit checkout launch may disable it; an installed
+  // binary always keeps Chromium's sandbox, including with a custom entrypoint.
+  const devFlags = command && !checkout ? [] : ['--no-sandbox']
   // Under Xvfb, never pick up the desktop's Wayland session.
   env = { ...env, XDG_SESSION_TYPE: 'x11', ELECTRON_OZONE_PLATFORM_HINT: 'x11' }
   delete env.WAYLAND_DISPLAY
@@ -37,11 +42,18 @@ export async function launchApp({ env, command, args = [], wrap = ['xvfb-run', '
   child.stdout.on('data', (d) => { output += d })
   child.stderr.on('data', (d) => { output += d })
   const attachPage = async (match, timeoutMs) => {
-    try { return await attach(port, match, timeoutMs) } catch (error) {
+    try {
+      const page = await attach(port, match, timeoutMs)
+      pages.add(page)
+      return page
+    } catch (error) {
       throw new Error(`${error.message}\napp output (tail):\n${output.slice(-3000)}`)
     }
   }
-  return { child, port, output: () => output, attach: attachPage, kill: () => killTree(child, port) }
+  return { child, port, output: () => output, attach: attachPage, kill: () => {
+    for (const page of pages) page.close()
+    return killTree(child, port)
+  } }
 }
 
 // The app's main process: it carries the debugging port, is not a Chromium

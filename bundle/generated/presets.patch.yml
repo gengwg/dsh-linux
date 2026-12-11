@@ -112,6 +112,12 @@
               provider: spawn
           - id: tool-workflow
             name: "@deepseek-ai/dsh-tool-workflow"
+          - id: tool-subagent-cursor
+            name: "@deepseek-ai/dsh-tool-subagent"
+            config:
+              provider: cursor
+              toolName: subagent_cursor
+              maxDepth: provider-managed
       - id: tool-ask-user
         name: "@deepseek-ai/dsh-tool-ask-user"
       - id: tool-todo
@@ -248,6 +254,12 @@
                   provider: spawn
               - id: tool-workflow
                 name: "@deepseek-ai/dsh-tool-workflow"
+              - id: tool-subagent-cursor
+                name: "@deepseek-ai/dsh-tool-subagent"
+                config:
+                  provider: cursor
+                  toolName: subagent_cursor
+                  maxDepth: provider-managed
           - id: tool-ask-user
             name: "@deepseek-ai/dsh-tool-ask-user"
           - id: tool-todo
@@ -392,6 +404,12 @@
                   provider: spawn
               - id: tool-workflow
                 name: "@deepseek-ai/dsh-tool-workflow"
+              - id: tool-subagent-cursor
+                name: "@deepseek-ai/dsh-tool-subagent"
+                config:
+                  provider: cursor
+                  toolName: subagent_cursor
+                  maxDepth: provider-managed
           - id: tool-ask-user
             name: "@deepseek-ai/dsh-tool-ask-user"
           - id: tool-todo

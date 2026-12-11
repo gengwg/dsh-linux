@@ -13,6 +13,10 @@
     - id: dsh-linux-context
       name: dsh-linux-plugins/context
 
+    # Selected local Claude Code/OpenCode sessions become native DSH sessions.
+    - id: dsh-linux-agent-session-import
+      name: dsh-linux-plugins
+
     # Connector writes (send, post, create, delete) ask first; reads never do.
     - id: dsh-linux-connector-approvals
       name: dsh-linux-plugins/connector-approvals
@@ -28,6 +32,10 @@
     # Inactive while the Change requests & worktrees bundle is turned off.
     - id: dsh-linux-forge-gitlab
       name: dsh-linux-plugins/forge-gitlab
+
+    # Alt+Up/Down: previous/next session; add Shift for previous/next workspace.
+    - id: session-nav
+      name: dsh-session-nav
 
     # Shared long-term memory. The same store (~/.engram) is what Engram's
     # setup for opencode and Claude Code points at, so memories cross tools.
@@ -68,6 +76,10 @@
     - id: skill-claude-plugins
       name: dsh-linux-plugins/claude-plugin-skills
 
+    # OpenCode global and project skills, with its nested paths and precedence.
+    - id: skill-opencode
+      name: dsh-linux-plugins/opencode-skills
+
 # Upstream uploads a session, context included, when you rate a reply or leave
 # feedback (FEEDBACK_ONLY). Off here; set mode: FEEDBACK_ONLY in your own patch
 # to share feedback with DeepSeek. Product analytics only run in the official
@@ -101,6 +113,22 @@
   name: '@deepseek-ai/dsh-client-hmr'
   config:
     pollIntervalMs: !!js "2 ** 31 - 1"
+
+# Optional read-only Cursor delegation. The shell supplies a path only after
+# the user opts in; Cursor still owns its login. Ask mode forbids edits, and
+# rejecting ACP permissions is defense in depth, not a sandbox boundary.
+- insert:
+    - id: subagent-cursor
+      name: '@deepseek-ai/dsh-subagent-acp'
+      disabled: !!js "!process.env.DSH_LINUX_CURSOR_AGENT"
+      config:
+        providerName: cursor
+        command: !!js "process.execPath"
+        args:
+          - !!js "process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('dsh-linux-plugins/cursor-ask-acp')"
+          - !!js "process.env.DSH_LINUX_CURSOR_AGENT"
+        permission: reject
+        env: {}
 
 # Models: the first-run key decides the starting model, and only providers the
 # user added a key for appear in the model picker. Both are defaults; the
