@@ -255,6 +255,7 @@ async function launchHost(useKeyring) {
     env: hostEnv(env, extra),
     cwd: home,
     logFile,
+    remoteAccessSetting: settingsModule.readSettings(env).remoteAccess,
     onChild: (child, log) => { pending = host = { child, log } },
   }).catch((error) => {
     if (host === pending) host = undefined

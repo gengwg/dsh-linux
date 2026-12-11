@@ -1,5 +1,6 @@
 // End-to-end through the real desktop app: Electron under Xvfb, the official
 // dsh web UI, our bundle, a scripted model, driven over CDP like a user would.
+import { createServer } from 'node:net'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
@@ -9,7 +10,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { launchApp, attach, electronBin, MODIFIERS, ARROW_KEY_CODES } from '../support/cdp.mjs'
 import { startMockLlm } from '../support/mock-llm.mjs'
 import { makeHome, mockProviderPatch, vendorEngram, approveImports, fakeClaudePlugins, fakeSsh, runtimeDir } from '../support/dsh-env.mjs'
-import { fakeZenity, clickExpr, openWorkspace, UI } from '../support/app-ui.mjs'
+import { fakeZenity, clickExpr, dismissNotice, openWorkspace, UI } from '../support/app-ui.mjs'
 
 const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux-bundle']
 const fixture = resolve(import.meta.dirname, '../support/mcp-fixture.mjs')
@@ -789,6 +790,37 @@ test('app: Alt arrows navigate sessions and workspaces in sidebar order', { skip
     if (page) await page.evaluate('window.__visitObserver?.disconnect()').catch(() => {})
     await app.kill()
     await llm.close()
+    h.cleanup()
+  }
+})
+
+test('app: with remote access set, Remote connection offers QR sign-in', { skip: !canRun }, async () => {
+  const h = makeHome({ bundles: BUNDLES })
+  mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
+  // A fixed port behind an HTTPS origin, as `tailscale serve` provides; the
+  // proxy itself is not needed for the page to offer the QR code.
+  const port = await new Promise((resolve) => { const s = createServer(); s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)) }) })
+  writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true, remoteAccess: { port, publicUrl: 'https://box.tail.ts.net/' } }))
+  const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+  delete env.DISPLAY
+  const app = await launchApp({ env, command: appCommand })
+  try {
+    // The window stays on loopback, at the fixed port.
+    const page = await app.attach((u) => u.startsWith(`http://127.0.0.1:${port}/`))
+    // No workspace is needed. dsh offers its in-app folder browser rather than
+    // the native chooser once a non-loopback host is trusted, by design.
+    await page.waitFor(`document.body.innerText.includes(${JSON.stringify(UI.en.choose)})`, { what: 'the dsh web UI', timeoutMs: 90_000 })
+    await dismissNotice(page)
+    assert.ok(await page.evaluate(clickExpr('Account menu')))
+    await page.waitFor(clickExpr('Settings'), { what: 'the Settings menu item' })
+    await page.waitFor(clickExpr('Remote connection'), { what: 'the Remote connection section' })
+    try {
+      await page.waitFor(`[...document.querySelectorAll('button')].some((b) => b.innerText.includes('Create QR code') && !b.disabled)`, { what: 'the Create QR code button', timeoutMs: 15_000 })
+    } catch (error) {
+      throw new Error(`${error.message}\nvisible: ${(await page.evaluate('document.body.innerText')).slice(-1200)}`)
+    }
+  } finally {
+    await app.kill()
     h.cleanup()
   }
 })
