@@ -83,3 +83,37 @@ test('offline, the token is saved anyway: only a definite refusal blocks it', as
     assert.equal(s.stored(), true)
   } finally { s.cleanup() }
 })
+
+// Saves provider keys in a throwaway home; returns the settings each save leaves.
+function keyHome() {
+  const home = mkdtempSync(join(tmpdir(), 'setup-'))
+  const env = { HOME: home, XDG_CONFIG_HOME: join(home, '.config') }
+  const save = async (choice) => {
+    await applySetup(choice, { runtimeDir, env, useKeyring: false, dshHome: join(home, '.dsh') })
+    return JSON.parse(readFileSync(join(home, '.config/dsh-linux/settings.json'), 'utf8'))
+  }
+  return { save, cleanup: () => rmSync(home, { recursive: true, force: true }) }
+}
+
+test('the first key sets the default model; a second provider\'s key keeps it', async () => {
+  const h = keyHome()
+  try {
+    const first = await h.save({ kind: 'key', key: 'sk-or-v1-first0123456789' })
+    assert.deepEqual(first.defaultModel, { provider: 'openrouter', model: '~deepseek/deepseek-flash-latest' })
+    // A DeepSeek key added for web search must not move every new session to DeepSeek.
+    const second = await h.save({ kind: 'key', key: 'sk-deepseek0123456789' })
+    assert.deepEqual(second.defaultModel, first.defaultModel)
+    const local = await h.save({ kind: 'ollama', model: 'llama3.2' })
+    assert.deepEqual(local.defaultModel, first.defaultModel)
+    assert.deepEqual(local.providers.sort(), ['ollama', 'openrouter'])
+  } finally { h.cleanup() }
+})
+
+test('picking another local model moves an Ollama default to it', async () => {
+  const h = keyHome()
+  try {
+    assert.deepEqual((await h.save({ kind: 'ollama', model: 'llama3.2' })).defaultModel, { provider: 'ollama', model: 'llama3.2' })
+    // The Ollama route only serves the chosen model, so the old default would stop working.
+    assert.deepEqual((await h.save({ kind: 'ollama', model: 'qwen3' })).defaultModel, { provider: 'ollama', model: 'qwen3' })
+  } finally { h.cleanup() }
+})

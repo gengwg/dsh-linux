@@ -216,6 +216,10 @@ export async function applySetup(choice, { runtimeDir, env = process.env, useKey
     connectors.add(id)
   }
   change.connectors = [...connectors]
+  // Only the first provider, or a new model of the same one, sets the default:
+  // a key added later (DeepSeek for web search, say) must not move every new session.
+  const savedDefault = current.defaultModel
+  const keepDefault = (next) => (typeof savedDefault?.provider === 'string' && savedDefault.provider !== next.provider ? savedDefault : next)
   if (choice.kind === 'key') {
     if (typeof choice.key !== 'string') throw new Error('Paste an API key.')
     const provider = settings.detectProvider(choice.key)
@@ -223,7 +227,7 @@ export async function applySetup(choice, { runtimeDir, env = process.env, useKey
     await storeCredential({ name: provider.credential, value: choice.key.trim(), useKeyring, dshHome, runtimeDir })
     const providers = new Set(settings.readSettings(env).providers ?? [])
     if (Object.keys(provider.route).length) providers.add(provider.id)
-    Object.assign(change, { providers: [...providers], defaultModel: provider.defaultModel })
+    Object.assign(change, { providers: [...providers], defaultModel: keepDefault(provider.defaultModel) })
   } else if (choice.kind === 'saved') {
     // Start with keys already in ~/.dsh/.credentials.yaml: into the keyring if
     // there is one, then routes and a default model for the providers found.
@@ -234,14 +238,14 @@ export async function applySetup(choice, { runtimeDir, env = process.env, useKey
     const providers = new Set(settings.readSettings(env).providers ?? [])
     for (const p of saved) if (Object.keys(p.route).length) providers.add(p.id)
     const preferred = ['deepseek', 'openrouter', 'anthropic'].map((id) => saved.find((p) => p.id === id)).find(Boolean)
-    Object.assign(change, { providers: [...providers], defaultModel: preferred.defaultModel })
+    Object.assign(change, { providers: [...providers], defaultModel: keepDefault(preferred.defaultModel) })
   } else if (choice.kind === 'ollama') {
     if (typeof choice.model !== 'string' || !choice.model) throw new Error('Pick a local model.')
     // Ollama ignores the key, but the OpenAI-compatible client insists on one.
     await storeCredential({ name: 'OLLAMA_API_KEY', value: 'ollama', useKeyring, dshHome, runtimeDir })
     const providers = new Set(settings.readSettings(env).providers ?? [])
     providers.add('ollama')
-    Object.assign(change, { providers: [...providers], ollamaModel: choice.model, defaultModel: { provider: 'ollama', model: choice.model } })
+    Object.assign(change, { providers: [...providers], ollamaModel: choice.model, defaultModel: keepDefault({ provider: 'ollama', model: choice.model }) })
   }
   return settings.writeSettings(change, env)
 }
