@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { Session, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
+import { validateSessionLog } from '@deepseek-ai/dsh-session-store'
 import { buildSessionEvents, importedSessionId, toolTranscript } from '../src/agent-session-import/events.js'
 import { importConversations } from '../src/agent-session-import/importer.js'
 
@@ -41,7 +42,7 @@ test('native seed events are contiguous, balanced and carry no source model rout
 test('the generated seed passes DSH validation', () => {
   const events = buildSessionEvents({ ...conversation, turns: [conversation.turns[0]] }, { createId })
   const id = importedSessionId(conversation.source, conversation.id)
-  assert.doesNotThrow(() => Session.create(id, events, { version: SESSION_FORMAT_VERSION, id, createdAt: events[0].time, cwd: conversation.cwd, isSeeded: false }))
+  assert.doesNotThrow(() => validateSessionLog({ version: SESSION_FORMAT_VERSION, id, createdAt: events[0].time, cwd: conversation.cwd, isSeeded: false }, events))
 })
 
 test('a conversation with no user turns is refused', () => {
@@ -103,11 +104,19 @@ function harness({ existing = [], ledgered = [], loadConversation } = {}) {
       return workspace
     },
   }
-  const projectionCache = { coldSnapshot(header, offset, events) { operations.push(`project:${header.id}`); return { header, offset, events } } }
+  // dsh's session layer: restoring an agent on stored data and disposing it
+  // writes the session list's title row.
+  const sessionData = { async open(id) { return { id, events: stored.get(id).events.length } } }
+  const agents = {
+    async createFromData(data, { mode }) {
+      assert.equal(mode, 'restore')
+      return { async dispose() { operations.push(`index:${data.id}:${data.events}`) } }
+    },
+  }
   return {
     stored, workspaces, operations,
     deps: {
-      env: {}, persistence, workspaceRegistry, projectionCache,
+      env: {}, persistence, sessionData, agents, workspaceRegistry,
       loadConversation: loadConversation ?? (async ({ source, id }) => ({ ...conversation, source, id, cwd: `/tmp/${id}`, turns: [conversation.turns[0]] })),
       ledger: {
         async has(source, id) { return ledger.has(key(source, id)) },
@@ -138,8 +147,23 @@ test('cold writes flush and close before attachment and ledger, and failures do 
     const id = entry.sessionId
     assert.ok(h.operations.indexOf(`flush:${id}`) < h.operations.indexOf(`attach:${id}`))
     assert.ok(h.operations.indexOf(`attach:${id}`) < h.operations.indexOf(`ledger:${id}`))
-    assert.ok(h.operations.includes(`project:${id}`))
+    const index = h.operations.findIndex((line) => line.startsWith(`index:${id}:`))
+    assert.ok(h.operations.indexOf(`close:${id}`) < index, 'the title is indexed only after the whole history is stored')
+    assert.notEqual(h.operations[index], `index:${id}:0`)
+    assert.ok(index < h.operations.indexOf(`attach:${id}`))
   }
+})
+
+test('a failed title index still imports the stored history, with a warning', async () => {
+  const h = harness()
+  h.deps.agents.createFromData = async () => { throw new Error('no agent factory') }
+  const result = await importConversations(h.deps, [{ source: 'claude-code', id: 'untitled' }])
+  const id = importedSessionId('claude-code', 'untitled')
+  assert.deepEqual(result.imported, [{ source: 'claude-code', id: 'untitled', sessionId: id }])
+  assert.equal(h.stored.get(id).flushed, true)
+  assert.ok(h.stored.get(id).events.length > 0)
+  assert.equal(await h.deps.ledger.has('claude-code', 'untitled', id), true)
+  assert.match(result.warnings[0].warning, /without a title.*no agent factory/)
 })
 
 test('an existing unledgered session is recovered without rewriting its events', async () => {
@@ -152,6 +176,7 @@ test('an existing unledgered session is recovered without rewriting its events',
   assert.deepEqual(h.stored.get(id).events, events)
   assert.deepEqual(h.workspaces[0].sessionIds, [id])
   assert.ok(!h.operations.some((line) => line.startsWith('append:')))
+  assert.ok(h.operations.includes(`index:${id}:${events.length}`), 'a recovered session gets its title row too')
 })
 
 test('an empty partial write is rejected instead of recovered and ledgered', async () => {

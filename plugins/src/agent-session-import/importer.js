@@ -1,5 +1,6 @@
 import { isAbsolute } from 'node:path'
-import { Session, SESSION_FORMAT_VERSION, SessionLogOffset } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
+import { validateSessionLog } from '@deepseek-ai/dsh-session-store'
 import { buildSessionEvents, importedSessionId } from './events.js'
 
 const errorText = (error) => error instanceof Error ? error.message : String(error)
@@ -24,15 +25,30 @@ async function validateExistingSession(deps, snapshot, signal) {
     const endSeed = events.findIndex((event) => event.type === 'session/end-seed')
     const seed = endSeed < 0 ? events : events.slice(0, endSeed)
     if (seed.length === 0 || !seed.some((event) => event.type === 'turn/end')) throw new Error('stored log has no complete turn')
-    Session.create(snapshot.header.id, seed, snapshot.header)
+    validateSessionLog(snapshot.header, seed)
   } catch (error) {
     throw new Error(`existing session has no complete imported history: ${errorText(error)}`, { cause: error })
   }
 }
 
-async function recover(deps, selection, snapshot, result) {
+// The session list reads titles only from the projection cache, which dsh
+// writes when an agent on the session is disposed. The history is already
+// stored, so a failure here (no agent factory yet at startup, the session open
+// elsewhere) only leaves it untitled until it is first opened.
+async function indexTitle(deps, selection, sessionId, result, signal) {
+  try {
+    const data = await deps.sessionData.open(sessionId, { mode: 'write', signal })
+    await (await deps.agents.createFromData(data, { mode: 'restore', signal })).dispose()
+  } catch (error) {
+    signal?.throwIfAborted()
+    result.warnings.push({ source: selection.source, id: selection.id, warning: `listed without a title until first opened: ${errorText(error)}` })
+  }
+}
+
+async function recover(deps, selection, snapshot, result, signal) {
   const { source, id } = selection
   const sessionId = importedSessionId(source, id)
+  await indexTitle(deps, selection, sessionId, result, signal)
   await attach(deps, snapshot.header.cwd, sessionId)
   await deps.ledger.record({ source, id, sessionId })
   result.recovered.push({ source, id, sessionId })
@@ -60,7 +76,7 @@ export async function importConversations(deps, selections, { signal, onProgress
         continue
       }
       if (snapshot) {
-        await recover(deps, selection, snapshot, result)
+        await recover(deps, selection, snapshot, result, signal)
         progress(selection, 'recovered')
         continue
       }
@@ -68,7 +84,7 @@ export async function importConversations(deps, selections, { signal, onProgress
       const events = buildSessionEvents(conversation)
       if (!isAbsolute(conversation.cwd ?? '')) throw new Error('source session has no absolute project directory')
       const header = { version: SESSION_FORMAT_VERSION, id: sessionId, createdAt: events[0].time, cwd: conversation.cwd, isSeeded: false }
-      Session.create(sessionId, events, header)
+      validateSessionLog(header, events)
       let handle
       try {
         handle = await deps.persistence.create(header, { signal })
@@ -77,17 +93,19 @@ export async function importConversations(deps, selections, { signal, onProgress
         snapshot = await deps.persistence.stat(sessionId, { signal })
         if (!snapshot) throw error
         await validateExistingSession(deps, snapshot, signal)
-        await recover(deps, selection, snapshot, result)
+        await recover(deps, selection, snapshot, result, signal)
         progress(selection, 'recovered')
         continue
       }
+      // The whole history is stored before anything else can fail, so a later
+      // failure never leaves a header-only session that recovery must refuse.
       try {
         await handle.append(events, { signal })
         await handle.flush({ signal })
       } finally {
         await handle.close()
       }
-      deps.projectionCache?.coldSnapshot(header, SessionLogOffset(0), events)
+      await indexTitle(deps, selection, sessionId, result, signal)
       await attach(deps, conversation.cwd, sessionId)
       await deps.ledger.record({ source, id, sessionId })
       result.imported.push({ source, id, sessionId })
