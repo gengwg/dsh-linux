@@ -27,12 +27,6 @@
     - id: dsh-linux-secret-paths
       name: dsh-linux-plugins/secret-paths
 
-    # GitLab merge requests in the Change requests panel, beside upstream's
-    # GitHub provider: read-only, through your own glab login on the host.
-    # Inactive while the Change requests & worktrees bundle is turned off.
-    - id: dsh-linux-forge-gitlab
-      name: dsh-linux-plugins/forge-gitlab
-
     # Alt+Up/Down: previous/next session; add Shift for previous/next workspace.
     - id: session-nav
       name: dsh-session-nav

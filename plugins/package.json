@@ -6,7 +6,7 @@
   "type": "module",
   "license": "MIT",
   "dependencies": {
-    "@deepseek-ai/dsh-client-ui-primitives": "0.2.2-rc.5"
+    "@deepseek-ai/dsh-client-ui-primitives": "0.3.0-alpha.1"
   },
   "exports": {
     ".": "./src/agent-session-import/index.js",
@@ -14,7 +14,6 @@
     "./connector-approvals": "./src/connector-approvals.js",
     "./context": "./src/context.js",
     "./keyring": "./src/keyring.js",
-    "./forge-gitlab": "./src/forge-gitlab.js",
     "./user-services": "./src/user-services.js",
     "./claude-plugin-skills": "./src/claude-plugin-skills.js",
     "./opencode-skills": "./src/opencode-skills.js",
