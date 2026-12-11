@@ -52,7 +52,7 @@ test('app: chat in a workspace, sandboxed command runs, connector write waits fo
     // The mode picker is the composer button labelled with the current mode.
     await page.waitFor(clickExpr('Build'), { what: 'the mode picker' })
     try {
-      await page.waitFor('document.body.innerText.includes("Review") && document.body.innerText.includes("Debug")', { what: 'Build/Review/Debug modes', timeoutMs: 15_000 })
+      await page.waitFor('["Review", "Debug", "Research"].every((m) => document.body.innerText.includes(m))', { what: 'Build/Review/Debug/Research modes', timeoutMs: 15_000 })
     } catch (error) {
       throw new Error(`${error.message}\nvisible: ${(await page.evaluate('document.body.innerText')).slice(0, 800)}`)
     }
@@ -501,6 +501,41 @@ test('app: Debug mode reads the user\'s own services through user_services, with
     assert.match(JSON.stringify(first.messages), /journalctl -k/, 'the Debug instructions should name the shell commands that work')
     await page.waitFor('document.body.innerText.includes("UNITS-DONE")', { what: 'the answer after reading the timers' })
     assert.deepEqual(readFileSync(argvLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l)), [['--user', 'list-timers', '--all', '--no-pager']])
+  } finally {
+    await app.kill()
+    await llm.close()
+    h.cleanup()
+  }
+})
+
+test('app: Research mode carries the research method and says when web search is missing', { skip: !canRun }, async () => {
+  const h = makeHome({ bundles: BUNDLES, files: { 'proj/README.md': 'hello\n' } })
+  const log = join(h.home, 'llm.jsonl')
+  const llm = await startMockLlm({ log, rules: [{ when: 'which release added', reply: { text: 'RESEARCH-DONE' } }] })
+  writeFileSync(join(h.dir, 'cordis.patch.yml'), `${mockProviderPatch(llm.url)}\n`)
+  mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
+  writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
+  const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+  delete env.DISPLAY
+  const app = await launchApp({ env, command: appCommand })
+  try {
+    const page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
+    await openWorkspace(page)
+    await page.waitFor(clickExpr('Build'), { what: 'the mode picker' })
+    await page.waitFor(`(() => { const o = [...document.querySelectorAll('[role=menuitem],[role=option],[role=menuitemradio]')].find((e) => e.innerText.trim().startsWith('Research')); if (!o) return false; o.click(); return true })()`, { what: 'the Research mode' })
+    await page.waitFor(`[...document.querySelectorAll('button')].some((b) => b.innerText.trim() === 'Research')`, { what: 'Research as the current mode' })
+    await page.typeInto('[contenteditable=true]', 'which release added this flag')
+    assert.ok(await page.evaluate(clickExpr('Send message')))
+    await page.waitFor('document.body.innerText.includes("RESEARCH-DONE")', { what: 'the answer' })
+    const first = readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).find((r) => JSON.stringify(r.messages).includes('which release added'))
+    const tools = first.tools.map((t) => t.function.name)
+    assert.ok(tools.includes('web_fetch'), 'Research mode did not offer web_fetch')
+    // The mock provider is not DeepSeek and there is no DeepSeek key, so dsh
+    // withholds web_search: the case the persona's fallback is for.
+    assert.ok(!tools.includes('web_search'), 'web_search should be withheld without a DeepSeek credential')
+    const messages = JSON.stringify(first.messages)
+    assert.match(messages, /primary sources/, 'the Research instructions should carry the method')
+    assert.match(messages, /DeepSeek API key/, 'the Research instructions should say how to get web search')
   } finally {
     await app.kill()
     await llm.close()
