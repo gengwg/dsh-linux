@@ -54,7 +54,7 @@ async function recover(deps, selection, snapshot, result, signal) {
   result.recovered.push({ source, id, sessionId })
 }
 
-/** Import each selection independently; existing native history is append-never. */
+/** Import each selection independently. Stored history is never rewritten; indexing its title appends dsh's session/end-seed marker, as any resume does. */
 export async function importConversations(deps, selections, { signal, onProgress } = {}) {
   const result = { imported: [], recovered: [], duplicates: [], failed: [], warnings: [] }
   let done = 0

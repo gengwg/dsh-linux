@@ -154,6 +154,16 @@ test('cold writes flush and close before attachment and ledger, and failures do 
   }
 })
 
+test('an abort while indexing the title stops the import before the ledger, keeping the stored history for recovery', async () => {
+  const h = harness()
+  const controller = new AbortController()
+  h.deps.agents.createFromData = async () => { controller.abort(new Error('app quitting')); throw new Error('aborted') }
+  await assert.rejects(importConversations(h.deps, [{ source: 'claude-code', id: 'quit' }], { signal: controller.signal }), /app quitting/)
+  const id = importedSessionId('claude-code', 'quit')
+  assert.equal(h.stored.get(id).flushed, true)
+  assert.equal(await h.deps.ledger.has('claude-code', 'quit', id), false)
+})
+
 test('a failed title index still imports the stored history, with a warning', async () => {
   const h = harness()
   h.deps.agents.createFromData = async () => { throw new Error('no agent factory') }
