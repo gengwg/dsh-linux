@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { hostEnv, parseLaunchUrl, redact, selectEngram, startHost, stopHost, userPath } from '../src/host.js'
+import { hostEnv, parseLaunchUrl, redact, remoteAccess, selectEngram, startHost, stopHost, userPath } from '../src/host.js'
 
 const TOKEN = 'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcdefg'
 
@@ -12,6 +12,30 @@ test('launch line parsing and redaction', () => {
   assert.equal(parseLaunchUrl('dsh web: http://0.0.0.0:4567/?token=x\n'), undefined, 'only loopback')
   assert.equal(parseLaunchUrl(`dsh web: http://127.0.0.1:4567/?token=${TOKEN.slice(0, 9)}`), undefined, 'not before the line is complete')
   assert.equal(redact(`GET /?token=${TOKEN} 200`), 'GET /?token=[redacted] 200')
+})
+
+test('remote access is off unless configured, and only a fixed port behind an HTTPS origin is accepted', () => {
+  assert.equal(remoteAccess(undefined), undefined)
+  assert.deepEqual(remoteAccess({ port: 47123, publicUrl: 'https://box.tail.ts.net' }), {
+    port: 47123, host: 'box.tail.ts.net',
+    args: ['--port', '47123', '--public-url', 'https://box.tail.ts.net/', '--trusted-host', 'box.tail.ts.net'],
+  })
+  for (const [setting, reason] of [
+    [{ port: 80, publicUrl: 'https://box.tail.ts.net/' }, /port/],
+    [{ port: '47123', publicUrl: 'https://box.tail.ts.net/' }, /port/],
+    [{ port: 47123 }, /publicUrl/],
+    [{ port: 47123, publicUrl: 'http://box.tail.ts.net/' }, /https/],
+    [{ port: 47123, publicUrl: 'https://box.tail.ts.net/dsh/' }, /no path/],
+    [{ port: 47123, publicUrl: 'https://me:pw@box.tail.ts.net/' }, /no path/],
+  ]) assert.throws(() => remoteAccess(setting), reason, JSON.stringify(setting))
+})
+
+test('with remote access the public launch line opens the window on loopback', () => {
+  const remote = remoteAccess({ port: 47123, publicUrl: 'https://box.tail.ts.net/' })
+  assert.equal(parseLaunchUrl(`dsh web: https://box.tail.ts.net/?token=${TOKEN}\n`, remote), `http://127.0.0.1:47123/?token=${TOKEN}`)
+  assert.equal(parseLaunchUrl(`dsh web: https://box.tail.ts.net/?token=${TOKEN}\n`), undefined, 'not without remote access')
+  assert.equal(parseLaunchUrl(`dsh web: https://other.example/?token=${TOKEN}\n`, remote), undefined, 'only the configured host')
+  assert.equal(parseLaunchUrl(`dsh web: http://127.0.0.1:47123/?token=${TOKEN}\n`, remote), `http://127.0.0.1:47123/?token=${TOKEN}`)
 })
 
 test('host env drops Electron variables and adds ours', () => {
@@ -64,6 +88,39 @@ test('a token split across output chunks never reaches the log; stop kills the w
     assert.match(log, /token=\[redacted\]/)
   } finally {
     await stopHost(started, 1000)
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('remote access passes its flags to dsh and falls back to this computer when invalid', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'host-'))
+  const started = []
+  try {
+    const fake = join(dir, 'remote.mjs')
+    const argvFile = join(dir, 'argv.json')
+    // Announces the public address when given one, as dsh does.
+    writeFileSync(fake, `
+      import { writeFileSync } from 'node:fs'
+      const args = process.argv.slice(2)
+      writeFileSync(${JSON.stringify(argvFile)}, JSON.stringify(args))
+      const i = args.indexOf('--public-url')
+      process.stdout.write('dsh web: ' + (i < 0 ? 'http://127.0.0.1:4567/' : args[i + 1]) + '?token=${TOKEN}\\n')
+      setInterval(() => {}, 1000)
+    `)
+    const logFile = join(dir, 'state/dsh.log')
+    const start = (remoteAccessSetting) => startHost({ node: process.execPath, dshBin: fake, profile: 'x', env: process.env, cwd: dir, logFile, timeoutMs: 10_000, remoteAccessSetting })
+    const on = await start({ port: 47123, publicUrl: 'https://box.tail.ts.net/' })
+    started.push(on.child)
+    assert.equal(on.url, `http://127.0.0.1:47123/?token=${TOKEN}`)
+    assert.deepEqual(JSON.parse(readFileSync(argvFile, 'utf8')).slice(2), ['--no-open', '--port', '47123', '--public-url', 'https://box.tail.ts.net/', '--trusted-host', 'box.tail.ts.net'])
+    await stopHost(on.child, 1000)
+    const off = await start({ port: 47123, publicUrl: 'http://box.tail.ts.net/' })
+    started.push(off.child)
+    assert.equal(off.url, `http://127.0.0.1:4567/?token=${TOKEN}`)
+    assert.deepEqual(JSON.parse(readFileSync(argvFile, 'utf8')).slice(2), ['--no-open', '--port', '0'])
+    assert.match(readFileSync(logFile, 'utf8'), /remote access off: remoteAccess\.publicUrl must be https/)
+  } finally {
+    for (const child of started) await stopHost(child, 1000)
     rmSync(dir, { recursive: true, force: true })
   }
 })

@@ -1,17 +1,39 @@
 // Start and supervise the dsh web host: a child process running the pinned
-// dsh under the bundled Node, on loopback with an OS-assigned port. The launch
-// URL (it carries a one-time token) is read from the child's stdout and never
-// logged or passed on the command line.
+// dsh under the bundled Node, on loopback with an OS-assigned port, or the
+// fixed port remote access asks for. The launch URL (it carries a one-time
+// token) is read from the child's stdout and never logged or passed on the
+// command line.
 import { spawn } from 'node:child_process'
 import { createWriteStream, existsSync, mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
 // Only a complete line counts: output can arrive mid-token.
-const LAUNCH_LINE = /^dsh web: (http:\/\/127\.0\.0\.1:\d+\/\?token=[A-Za-z0-9._~-]+)\r?\n/m
+const LAUNCH_LINE = /^dsh web: (https?:\/\/([^\s/?#]+)\/\?token=([A-Za-z0-9._~-]+))\r?\n/m
+const LOOPBACK_URL = /^http:\/\/127\.0\.0\.1:\d+\//
 
-export function parseLaunchUrl(text) {
+export function parseLaunchUrl(text, remote) {
   const m = LAUNCH_LINE.exec(text)
-  return m ? m[1] : undefined
+  if (!m) return undefined
+  const [, url, host, token] = m
+  if (LOOPBACK_URL.test(url)) return url
+  // With remote access dsh announces the public address; the window stays on loopback.
+  if (remote && url.startsWith('https://') && host === remote.host) return `http://127.0.0.1:${remote.port}/?token=${token}`
+  return undefined
+}
+
+// Opt-in access from other devices, from settings.json `remoteAccess`:
+// { port, publicUrl }. dsh keeps listening on loopback, on a fixed port that a
+// reverse proxy such as `tailscale serve` fronts with HTTPS, and advertises
+// that address, so its Remote Connection page offers QR sign-in for it.
+export function remoteAccess(setting) {
+  if (setting === undefined || setting === null) return undefined
+  const { port, publicUrl } = setting
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('remoteAccess.port must be a whole number from 1024 to 65535')
+  let url
+  try { url = new URL(publicUrl) } catch { throw new Error('remoteAccess.publicUrl must be a URL') }
+  if (url.protocol !== 'https:') throw new Error('remoteAccess.publicUrl must be https://, such as the address `tailscale serve` gives')
+  if (url.pathname !== '/' || url.search || url.hash || url.username || url.password) throw new Error('remoteAccess.publicUrl must be an origin with no path, such as https://<machine>.<tailnet>.ts.net/')
+  return { port, host: url.host, args: ['--port', String(port), '--public-url', url.href, '--trusted-host', url.host] }
 }
 
 export function redact(text) {
@@ -43,16 +65,21 @@ export function userPath(path, home, exists = existsSync) {
 }
 
 /**
- * Spawn `node dsh --profile <profile> --no-open --port 0` (a web-app profile).
+ * Spawn `node dsh --profile <profile> --no-open --port 0` (a web-app profile),
+ * or with the remote access flags when `remoteAccessSetting` is valid; an
+ * invalid one is logged and leaves the host on this computer only.
  * Resolves with { url, child } once the launch line appears; rejects if the
  * child exits first or the deadline passes.
  */
-export function startHost({ node, dshBin, profile, env, cwd, logFile, timeoutMs = 120_000, onChild }) {
+export function startHost({ node, dshBin, profile, env, cwd, logFile, timeoutMs = 120_000, onChild, remoteAccessSetting }) {
   mkdirSync(dirname(logFile), { recursive: true, mode: 0o700 })
   const log = createWriteStream(logFile, { flags: 'a', mode: 0o600 })
+  let remote
+  let remoteProblem
+  try { remote = remoteAccess(remoteAccessSetting) } catch (error) { remoteProblem = error.message }
   // Its own process group, so stopping it also stops what it started (MCP
   // servers, Engram, sandboxed commands).
-  const child = spawn(node, [dshBin, '--profile', profile, '--no-open', '--port', '0'], {
+  const child = spawn(node, [dshBin, '--profile', profile, '--no-open', ...remote?.args ?? ['--port', '0']], {
     env, cwd, stdio: ['ignore', 'pipe', 'pipe'], detached: true,
   })
   // The caller owns the child from now on, so quitting mid-start can stop it.
@@ -72,6 +99,8 @@ export function startHost({ node, dshBin, profile, env, cwd, logFile, timeoutMs 
   const out = lineWriter()
   const err = lineWriter()
   log.write(`\n--- ${new Date().toISOString()} starting dsh (${profile})\n`)
+  if (remoteProblem) log.write(`remote access off: ${remoteProblem}\n`)
+  else if (remote) log.write(`remote access on: port ${remote.port}, public ${remote.host}\n`)
   return new Promise((resolve, reject) => {
     let buffered = ''
     let settled = false
@@ -83,7 +112,7 @@ export function startHost({ node, dshBin, profile, env, cwd, logFile, timeoutMs 
       out.write(text)
       if (settled) return
       buffered += text
-      const url = parseLaunchUrl(buffered)
+      const url = parseLaunchUrl(buffered, remote)
       if (url) finish(resolve, { url, child, log })
     })
     child.stderr.on('data', (d) => err.write(d.toString()))
