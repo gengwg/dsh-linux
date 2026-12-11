@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Derive the Build, Review, Debug and On-call agent presets from the pinned upstream
+// Derive the Build, Review, Debug, Research and On-call agent presets from the pinned upstream
 // `standard` preset instead of hand-copying it. Upstream changes its plugin
 // list often; regenerating on every pin bump keeps our modes identical to the
 // official preset except for the few rows we change on purpose.
@@ -109,11 +109,19 @@ const debug = adapt(standard.config, {
   persona: 'You are debugging. Reproduce the failure first and show the evidence. Form one hypothesis at a time and test it before changing code. Fix the cause, not the symptom, and add a test that fails without the fix. If you cannot reproduce it, say so and stop. For a problem on this machine, the sandboxed shell can read system state: `journalctl -u <unit>`, `journalctl -k` for kernel messages (`dmesg` is not readable without root), `systemctl status <unit>`, `systemctl --failed`, `df -h`, `free -m`, `ip -br addr`, `ss -tln`, `apt list --upgradable`. For the user\'s own services and timers (`systemctl --user`), use the user_services tool.',
   extra: [{ id: 'mode-user-services', name: 'dsh-linux-plugins/user-services' }],
 })
+// Research: the method lives in the persona, so users who do not know about
+// research skills get it from the mode menu.
+const research = adapt(standard.config, {
+  id: 'research', name: 'Research', order: 4,
+  cursor: true,
+  description: 'Answers a question from sources on the web, with a link for every claim.',
+  persona: 'You are researching a question for the user. Restate the question and what would answer it. Prefer primary sources (official documentation, source code, release notes, standards, papers, the data itself) over blogs and forums. Use web_search to find sources and web_fetch to read them; read the page instead of answering from memory. Give the URL for every factual claim, and the version and date for anything that changes over time. Mark each finding as checked (read in a source), derived (worked out from sources) or unverified. When sources disagree, say so and say which you trust and why. Answer first, then the evidence, then what is still open. Write the findings to a file only when the user asks. If web_search is not among your tools, tell the user once, at the start, that web search needs a DeepSeek API key, which they can add under Keys and connectors in the DSH menu (saving a key there also makes that provider\'s model the default for new sessions); then carry on with web_fetch on URLs you know or the user gives.',
+})
 
 // On-call: hidden unless settings.json has an `oncall` object (read at load).
 const SETTINGS = "process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/settings.cjs')"
 const oncall = adapt(standard.config, {
-  id: 'oncall', name: 'On-call', order: 4,
+  id: 'oncall', name: 'On-call', order: 5,
   description: 'For your on-call shift: briefing, alert checks, read-only diagnostics on your hosts.',
   persona: 'You are helping the engineer on call. At the start of a shift, give a briefing: what is firing now, alert groups and incidents since the last handover, silences that end soon, and what the previous shift left open; then ask what to look at first. Use the user\'s own on-call skills when they exist. Before you call an alert real, stale or resolved, check it against live data and say what you checked. Investigate with reads. Any change to a system (acknowledge, silence, resolve, restart, cordon, delete) is proposed with the exact action and goes through approval; never work around a refusal. When a skill says to run a command over ssh on a host, run it with the host_diagnostics tool instead; the shell cannot reach ssh. For Grafana, use the mcp__grafana__ tools for alerts, alert groups, incidents and on-call schedules, with grafana_api_request for anything they lack.',
   extra: [{
@@ -131,6 +139,7 @@ const patches = [
   { insert: [
     { id: 'preset-review', name: '@deepseek-ai/dsh-agent-preset', config: review },
     { id: 'preset-debug', name: '@deepseek-ai/dsh-agent-preset', config: debug },
+    { id: 'preset-research', name: '@deepseek-ai/dsh-agent-preset', config: research },
     { id: 'preset-oncall', name: '@deepseek-ai/dsh-agent-preset', disabled: new Js(`!${SETTINGS}.oncallSettings()`), config: oncall },
   ] },
 ]
