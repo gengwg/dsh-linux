@@ -218,7 +218,8 @@ check('plugin unit tests', () => {
 })
 
 check('session navigation tests against the candidate', () => {
-  const r = nodeTest(['session-nav/test/nav.test.mjs', 'session-nav/test/upstream.test.mjs'], { DSH_NODE_MODULES: join(work, 'runtime/node_modules') })
+  // The counts below are parsed from TAP; Node's default reporter is spec even when piped.
+  const r = nodeTest(['--test-reporter=tap', 'session-nav/test/nav.test.mjs', 'session-nav/test/upstream.test.mjs'], { DSH_NODE_MODULES: join(work, 'runtime/node_modules') })
   const output = `${r.stdout}\n${r.stderr}`
   const skipped = /^# skipped [1-9]/m.test(output)
   const passed = Number((output.match(/^# pass (\d+)/m) ?? [])[1] ?? 0)
