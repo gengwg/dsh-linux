@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, sym
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { launchApp, attach, electronBin } from '../support/cdp.mjs'
+import { launchApp, attach, electronBin, MODIFIERS, ARROW_KEY_CODES } from '../support/cdp.mjs'
 import { startMockLlm } from '../support/mock-llm.mjs'
 import { makeHome, mockProviderPatch, vendorEngram, approveImports, fakeClaudePlugins, fakeSsh, runtimeDir } from '../support/dsh-env.mjs'
 import { fakeZenity, clickExpr, openWorkspace, UI } from '../support/app-ui.mjs'
@@ -77,7 +77,7 @@ test('app: chat in a workspace, sandboxed command runs, connector write waits fo
     await new Promise((r) => setTimeout(r, 1000))
     assert.ok(!existsSync(fixtureLog), 'Enter in the message box must not approve')
     assert.ok((await page.evaluate('document.body.innerText')).includes('Allow once'), 'the card should still be waiting')
-    await page.press('A', { code: 'KeyA', keyCode: 65, modifiers: 2 | 8 })
+    await page.press('A', { code: 'KeyA', keyCode: 65, modifiers: MODIFIERS.CTRL | MODIFIERS.SHIFT })
     await page.waitFor(`!!document.activeElement?.hasAttribute('data-approval-scroll')`, { what: 'focus on the approval card', timeoutMs: 5_000 })
     await page.press('Enter')
     await page.waitFor('document.body.innerText.includes("ALL-DONE-CANARY")', { what: 'the final answer' })
@@ -535,7 +535,7 @@ test('app: Ctrl+N starts a new session, also from the message box', { skip: !can
     assert.ok(await page.evaluate(clickExpr('Send message')))
     await page.waitFor('document.body.innerText.includes("FIRST-REPLY-CANARY")', { what: 'the first reply' })
     await page.evaluate(`document.querySelector('[contenteditable=true]').focus()`)
-    await page.press('n', { code: 'KeyN', keyCode: 78, modifiers: 2 })
+    await page.press('n', { code: 'KeyN', keyCode: 78, modifiers: MODIFIERS.CTRL })
     // The sidebar row keeps the first session's title; the conversation itself must be empty.
     await page.waitFor(`![...document.querySelectorAll('body *')].some((n) => n.children.length === 0 && n.textContent.includes('FIRST-REPLY-CANARY') && !n.closest('[role=treeitem]'))`, { what: 'a fresh conversation', timeoutMs: 10_000 })
     await page.typeInto('[contenteditable=true]', 'second message')
@@ -578,22 +578,22 @@ for (const [lang, ui] of Object.entries(KEY_UI)) test(`app (${lang}): desktop ke
     const toggleOpen = await page.evaluate(toggleLabel)
     await page.typeInto('[contenteditable=true]', 'draft text')
     await page.evaluate(`${composer}.focus(); document.execCommand('selectAll')`)
-    await page.press('b', { code: 'KeyB', keyCode: 66, modifiers: 2 })
+    await page.press('b', { code: 'KeyB', keyCode: 66, modifiers: MODIFIERS.CTRL })
     await page.waitFor(`${toggleLabel} !== ${JSON.stringify(toggleOpen)}`, { what: 'Ctrl+B to collapse the sidebar' })
     // The key belongs to the sidebar, not to bold text in the message box.
     assert.equal(await page.evaluate(`!!${composer}.querySelector('b,strong') || ${composer}.innerText.trim()`), 'draft text')
-    await page.press('b', { code: 'KeyB', keyCode: 66, modifiers: 2 })
+    await page.press('b', { code: 'KeyB', keyCode: 66, modifiers: MODIFIERS.CTRL })
     await page.waitFor(`${toggleLabel} === ${JSON.stringify(toggleOpen)}`, { what: 'Ctrl+B to open the sidebar again' })
 
     await page.evaluate(`${composer}.focus()`)
-    await page.press('k', { code: 'KeyK', keyCode: 75, modifiers: 2 })
+    await page.press('k', { code: 'KeyK', keyCode: 75, modifiers: MODIFIERS.CTRL })
     await page.waitFor(`document.activeElement?.getAttribute('placeholder') === ${JSON.stringify(ui.search)}`, { what: 'Ctrl+K to focus session search' })
     await page.press('Escape', { code: 'Escape', keyCode: 27 })
 
     const pickers = () => readFileSync(calls, 'utf8').trim().split('\n').length
     assert.equal(pickers(), 1)
     await page.evaluate(`${composer}.focus()`)
-    await page.press('o', { code: 'KeyO', keyCode: 79, modifiers: 2 })
+    await page.press('o', { code: 'KeyO', keyCode: 79, modifiers: MODIFIERS.CTRL })
     const deadline = Date.now() + 10_000
     while (pickers() < 2 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 200))
     assert.equal(pickers(), 2, 'Ctrl+O should open the workspace picker')
@@ -601,20 +601,160 @@ for (const [lang, ui] of Object.entries(KEY_UI)) test(`app (${lang}): desktop ke
     // Ctrl+N's own test sends messages in English; here it only has to press the button.
     await page.evaluate(`(() => { window.__newSessionPressed = false; for (const b of document.querySelectorAll('button[aria-label=${JSON.stringify(ui.newSession)}]')) b.addEventListener('click', () => { window.__newSessionPressed = true }, true) })()`)
     await page.evaluate(`${composer}.focus()`)
-    await page.press('n', { code: 'KeyN', keyCode: 78, modifiers: 2 })
+    await page.press('n', { code: 'KeyN', keyCode: 78, modifiers: MODIFIERS.CTRL })
     await page.waitFor('window.__newSessionPressed === true', { what: 'Ctrl+N to press New session', timeoutMs: 5_000 })
 
     await page.waitFor('!!document.querySelector("[contenteditable=true]")', { what: 'the composer' })
     await page.evaluate(`${composer}.focus()`)
-    await page.press(',', { code: 'Comma', keyCode: 188, modifiers: 2 })
+    await page.press(',', { code: 'Comma', keyCode: 188, modifiers: MODIFIERS.CTRL })
     await page.waitFor(`[...document.querySelectorAll('[role=dialog]')].some((d) => d.getClientRects().length && d.innerText.startsWith(${JSON.stringify(ui.settings)}))`, { what: 'Ctrl+, to open Settings' })
     // Inside a dialog the keys are left alone, so Ctrl+B does not fold the sidebar behind it.
     await page.waitFor(`document.activeElement?.closest('[role=dialog]') !== null`, { what: 'focus inside Settings' })
-    await page.press('b', { code: 'KeyB', keyCode: 66, modifiers: 2 })
+    await page.press('b', { code: 'KeyB', keyCode: 66, modifiers: MODIFIERS.CTRL })
     await new Promise((r) => setTimeout(r, 800))
     assert.equal(await page.evaluate(toggleLabel), toggleOpen)
   } finally {
     await app.kill()
+    h.cleanup()
+  }
+})
+
+// English labels are sufficient for this key-behavior test; KEY_UI covers localized desktop keys.
+test('app: Alt arrows navigate sessions and workspaces in sidebar order', { skip: !canRun }, async () => {
+  const llm = await startMockLlm({ rules: [
+    { when: 'first nav message', reply: { text: 'NAV-FIRST-REPLY' } },
+    { when: 'second nav message', reply: { text: 'NAV-SECOND-REPLY' } },
+    { when: 'third nav message', reply: { text: 'NAV-THIRD-REPLY' } },
+  ] })
+  const h = makeHome({ bundles: BUNDLES, patch: mockProviderPatch(llm.url), files: {
+    'proj/README.md': 'first workspace\n',
+    'other/README.md': 'second workspace\n',
+  } })
+  mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
+  writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
+  const path = fakeZenity(h)
+  const chooser = join(h.home, 'chooser-path')
+  writeFileSync(chooser, `${join(h.home, 'proj')}\n`)
+  writeFileSync(join(h.home, 'bin/zenity'), `#!/bin/sh\ncat "${chooser}"\n`)
+  // Isolate credentials from the real keyring and run under Xvfb, not the live display.
+  const env = { ...h.env(), PATH: path, DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+  delete env.DISPLAY
+  const app = await launchApp({ env, command: appCommand })
+  const composer = `document.querySelector('[contenteditable=true]')`
+  const { ALT, SHIFT } = MODIFIERS
+  const NAV_MARKERS = ['NAV-FIRST-REPLY', 'NAV-SECOND-REPLY', 'NAV-THIRD-REPLY']
+  let page
+  const visible = (marker) => `[...document.querySelectorAll('[data-conversation-content] [data-chat-flow]')].some((root) => root.getClientRects().length > 0 && root.innerText.includes(${JSON.stringify(marker)}))`
+  const current = async (present, absent) => {
+    await page.waitFor(`${visible(present)} && !${visible(absent)}`, { what: `${present} to be the current conversation`, timeoutMs: 5_000 })
+  }
+  const send = async (text, marker) => {
+    await page.typeInto('[contenteditable=true]', text)
+    assert.ok(await page.evaluate(clickExpr('Send message')))
+    await page.waitFor(visible(marker), { what: marker })
+  }
+  // Type and clear a sentinel so the key handler runs before checking the conversation is unchanged.
+  const stays = async (present, absent) => {
+    await current(present, absent)
+    await page.typeInto('[contenteditable=true]', 'j')
+    await page.waitFor(`${composer}.innerText.trim() === 'j'`, { what: 'the sentinel edit to be processed', timeoutMs: 5_000 })
+    await page.evaluate(`${composer}.focus()`)
+    await page.press('a', { code: 'KeyA', keyCode: 65, modifiers: MODIFIERS.CTRL })
+    await page.press('Backspace', { code: 'Backspace', keyCode: 8 })
+    await current(present, absent)
+  }
+  const visits = () => page.evaluate('JSON.stringify(window.__visited)')
+  const pressArrow = (key, modifiers) => {
+    const keyCode = ARROW_KEY_CODES[key]
+    if (keyCode === undefined) throw new Error(`no key code for ${key}`)
+    return page.press(key, { code: key, keyCode, modifiers })
+  }
+  const pressChord = (key) => pressArrow(key, ALT | SHIFT)
+  try {
+    page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
+    await openWorkspace(page)
+    await send('first nav message', 'NAV-FIRST-REPLY')
+    await page.waitFor(`!!document.querySelector('[data-conversation-content] [data-chat-flow]')`, { what: 'conversation markup', timeoutMs: 5_000 })
+    await page.press('n', { code: 'KeyN', keyCode: 78, modifiers: MODIFIERS.CTRL })
+    await page.waitFor(`!${visible('NAV-FIRST-REPLY')}`, { what: 'a second blank session' })
+    await send('second nav message', 'NAV-SECOND-REPLY')
+
+    // Text in the composer is not a message in the current conversation.
+    await page.typeInto('[contenteditable=true]', 'NAV-FIRST-REPLY')
+    assert.equal(await page.evaluate(visible('NAV-FIRST-REPLY')), false, 'composer text must not count as conversation')
+    await page.evaluate(`${composer}.focus()`)
+    await page.press('a', { code: 'KeyA', keyCode: 65, modifiers: MODIFIERS.CTRL })
+    await page.press('Backspace', { code: 'Backspace', keyCode: 8 })
+    await page.waitFor(`${composer}.innerText.trim() === ''`, { what: 'the decoy draft to be cleared', timeoutMs: 5_000 })
+    await page.evaluate(`window.__visited = ['NAV-SECOND-REPLY']; window.__visitFrame = false; window.__visitObserver = new MutationObserver(() => {
+      if (window.__visitFrame) return
+      window.__visitFrame = true
+      requestAnimationFrame(() => {
+        window.__visitFrame = false
+        ${NAV_MARKERS.map((name) => `if (${visible(name)} && window.__visited.at(-1) !== ${JSON.stringify(name)}) window.__visited.push(${JSON.stringify(name)})`).join('\n')}
+      })
+    }); window.__visitObserver.observe(document.body, { subtree: true, childList: true })`)
+
+    await page.evaluate(`${composer}.focus()`)
+    await pressArrow('ArrowDown', ALT)
+    await current('NAV-FIRST-REPLY', 'NAV-SECOND-REPLY')
+    await page.waitFor(`window.__visited.includes('NAV-FIRST-REPLY')`, { what: 'the observer to record a positive navigation', timeoutMs: 5_000 })
+    await pressArrow('ArrowUp', ALT)
+    await current('NAV-SECOND-REPLY', 'NAV-FIRST-REPLY')
+    await page.waitFor(`window.__visited.at(-1) === 'NAV-SECOND-REPLY'`, { what: 'the return navigation to be logged', timeoutMs: 5_000 })
+
+    // No wrapping at the first or last session.
+    const topVisits = await visits()
+    await pressArrow('ArrowUp', ALT)
+    await stays('NAV-SECOND-REPLY', 'NAV-FIRST-REPLY')
+    assert.equal(await visits(), topVisits, 'Alt+Up at the first session must not wrap')
+    await pressArrow('ArrowDown', ALT)
+    await current('NAV-FIRST-REPLY', 'NAV-SECOND-REPLY')
+    await page.waitFor(`window.__visited.at(-1) === 'NAV-FIRST-REPLY'`, { what: 'the older conversation to be logged', timeoutMs: 5_000 })
+    const bottomVisits = await visits()
+    await pressArrow('ArrowDown', ALT)
+    await stays('NAV-FIRST-REPLY', 'NAV-SECOND-REPLY')
+    assert.equal(await visits(), bottomVisits, 'Alt+Down at the last session must not wrap')
+
+    // Add a second workspace and derive direction from the actual sidebar order.
+    writeFileSync(chooser, `${join(h.home, 'other')}\n`)
+    await page.press('o', { code: 'KeyO', keyCode: 79, modifiers: MODIFIERS.CTRL })
+    await page.waitFor(`!${visible('NAV-FIRST-REPLY')}`, { what: 'a blank session in the second workspace' })
+    await send('proj third nav message', 'NAV-THIRD-REPLY')
+    await page.waitFor(`document.querySelectorAll('[data-row-key^="workspace:"]').length > 0`, { what: 'workspace rows', timeoutMs: 5_000 })
+    const workspaces = JSON.parse(await page.evaluate(`JSON.stringify([...document.querySelectorAll('[data-row-key^="workspace:"]')].map((row) => ({
+      key: row.dataset.rowKey,
+      title: (() => {
+        const titles = [...row.querySelectorAll('*')].filter((el) => el.children.length === 0 && ['proj', 'other'].includes(el.textContent.trim())).map((el) => el.textContent.trim())
+        return titles.length === 1 ? titles[0] : undefined
+      })(),
+    })))`))
+    for (const row of workspaces) assert.ok(row.title, `workspace row ${row.key} must have exactly one title`)
+    const other = workspaces.findIndex((row) => row.title === 'other')
+    const proj = workspaces.findIndex((row) => row.title === 'proj')
+    assert.ok(other >= 0 && proj >= 0 && other !== proj, `workspace rows: ${JSON.stringify(workspaces)}`)
+    const toProj = other < proj ? 'ArrowDown' : 'ArrowUp'
+    const toOther = toProj === 'ArrowDown' ? 'ArrowUp' : 'ArrowDown'
+    await page.evaluate(`${composer}.focus()`)
+    await pressChord(toProj)
+    await current('NAV-SECOND-REPLY', 'NAV-THIRD-REPLY')
+    await pressChord(toOther)
+    await current('NAV-THIRD-REPLY', 'NAV-SECOND-REPLY')
+
+    // A dialog owns its arrows: do not move the conversation behind it.
+    await page.waitFor(`window.__visited.at(-1) === 'NAV-THIRD-REPLY'`, { what: 'the second workspace conversation to be logged', timeoutMs: 5_000 })
+    const dialogVisits = await visits()
+    assert.ok(await page.evaluate(clickExpr('Account menu')))
+    await page.waitFor(clickExpr('Settings'), { what: 'the Settings menu item' })
+    await page.waitFor(`document.activeElement?.closest('[role=dialog]') !== null`, { what: 'focus inside Settings' })
+    await pressChord(toProj)
+    await page.press('Escape', { code: 'Escape', keyCode: 27 })
+    await stays('NAV-THIRD-REPLY', 'NAV-SECOND-REPLY')
+    assert.equal(await visits(), dialogVisits, 'dialog navigation must not change the conversation')
+  } finally {
+    if (page) await page.evaluate('window.__visitObserver?.disconnect()').catch(() => {})
+    await app.kill()
+    await llm.close()
     h.cleanup()
   }
 })
@@ -668,7 +808,7 @@ test('app: with typeToFocus off, typing outside a text field stays out of the me
     assert.equal(await page.evaluate(composerText), 'draft')
     // Paste has no input-method problem, so it reaches the message box with the switch off.
     await page.evaluate(`navigator.clipboard.writeText('pasted')`)
-    await page.press('v', { code: 'KeyV', keyCode: 86, modifiers: 2 })
+    await page.press('v', { code: 'KeyV', keyCode: 86, modifiers: MODIFIERS.CTRL })
     await page.waitFor(`${composerText} === 'draftpasted'`, { what: 'Ctrl+V from the page to paste into the message box', timeoutMs: 5_000 })
   } finally {
     await app.kill()

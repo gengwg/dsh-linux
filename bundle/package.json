@@ -15,7 +15,8 @@
   },
   "dependencies": {
     "@deepseek-ai/dsh-subagent-acp": "0.2.2-rc.5",
-    "dsh-linux-plugins": "file:../plugins"
+    "dsh-linux-plugins": "file:../plugins",
+    "dsh-session-nav": "file:../session-nav"
   },
   "dsh": {
     "bundle": {

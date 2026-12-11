@@ -1,0 +1,56 @@
+{
+  "name": "dsh-session-nav",
+  "version": "0.1.0",
+  "description": "Alt+Up/Down for the previous/next session and Alt+Shift+Up/Down for the previous/next workspace in DSH, in sidebar order.",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "LICENSE",
+    "README.md"
+  ],
+  "license": "MIT",
+  "scripts": {
+    "test": "test -d ../runtime/node_modules || (echo 'runtime/node_modules is missing; run ./scripts/dev-install.sh first' >&2; exit 1); DSH_NODE_MODULES=${DSH_NODE_MODULES:-../runtime/node_modules} node --test test/*.test.mjs"
+  },
+  "keywords": [
+    "dsh-plugin",
+    "dsh",
+    "deepseek-harness",
+    "keyboard",
+    "sessions"
+  ],
+  "author": "gengwg (https://github.com/gengwg)",
+  "homepage": "https://github.com/gengwg/dsh-session-nav#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gengwg/dsh-session-nav.git"
+  },
+  "bugs": {
+    "url": "https://github.com/gengwg/dsh-session-nav/issues"
+  },
+  "engines": {
+    "node": ">=22.18",
+    "dsh": ">=0.2.2-rc.5 <0.3.0-0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-api-session-controller",
+        "@deepseek-ai/dsh-api-workspace-controller",
+        "@deepseek-ai/dsh-client-ui-workspace"
+      ]
+    }
+  }
+}

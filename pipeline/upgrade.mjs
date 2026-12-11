@@ -171,8 +171,8 @@ check('npm registry signatures', () => {
 check('regenerate presets from upstream', () => {
   const r = sh(process.execPath, [join(work, 'bundle/scripts/gen-presets.mjs'), join(work, 'runtime'), join(work, 'bundle/generated/presets.patch.yml')])
   if (r.status !== 0) return { ok: false, detail: r.stderr.slice(-400) }
-  // The generated presets go into the runtime copy of the bundle too.
-  const s = sh('sh', ['-c', 'rm -rf node_modules/dsh-linux-bundle node_modules/dsh-linux-plugins && npm install --install-links --ignore-scripts --no-audit --no-fund --loglevel=error'], { cwd: join(work, 'runtime') })
+  // The generated presets and local packages go into their runtime copies too.
+  const s = sh('sh', ['-c', 'rm -rf node_modules/dsh-linux-bundle node_modules/dsh-linux-plugins node_modules/dsh-session-nav && npm install --install-links --ignore-scripts --no-audit --no-fund --loglevel=error'], { cwd: join(work, 'runtime') })
   return { ok: s.status === 0, detail: s.status === 0 ? undefined : s.stderr.slice(-300) }
 })
 
@@ -215,6 +215,15 @@ check('plugin unit tests', () => {
   const files = readdirSync(join(work, 'plugins/test')).filter((f) => f.endsWith('.test.js')).map((f) => join('test', f))
   const r = sh(process.execPath, ['--test', ...files], { cwd: join(work, 'plugins'), timeout: 300_000 })
   return { ok: r.status === 0, detail: r.status === 0 ? undefined : tail(r) }
+})
+
+check('session navigation tests against the candidate', () => {
+  const r = nodeTest(['session-nav/test/nav.test.mjs', 'session-nav/test/upstream.test.mjs'], { DSH_NODE_MODULES: join(work, 'runtime/node_modules') })
+  const output = `${r.stdout}\n${r.stderr}`
+  const skipped = /^# skipped [1-9]/m.test(output)
+  const passed = Number((output.match(/^# pass (\d+)/m) ?? [])[1] ?? 0)
+  const ok = r.status === 0 && !skipped && passed > 0
+  return { ok, detail: ok ? undefined : tail(r) || 'session-nav contract tests skipped or empty' }
 })
 
 check('compatibility checker rejects a known-incompatible plugin', () => {
