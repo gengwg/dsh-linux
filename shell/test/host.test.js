@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { hostEnv, parseLaunchUrl, redact, remoteAccess, selectEngram, startHost, stopHost, userPath } from '../src/host.js'
@@ -27,6 +28,8 @@ test('remote access is off unless configured, and only a fixed port behind an HT
     [{ port: 47123, publicUrl: 'http://box.tail.ts.net/' }, /https/],
     [{ port: 47123, publicUrl: 'https://box.tail.ts.net/dsh/' }, /no path/],
     [{ port: 47123, publicUrl: 'https://me:pw@box.tail.ts.net/' }, /no path/],
+    [{ port: 47123, publicUrl: 'https://box.tail.ts.net/?' }, /no path/],
+    [{ port: 47123, publicUrl: 'https://box.tail.ts.net/#' }, /no path/],
   ]) assert.throws(() => remoteAccess(setting), reason, JSON.stringify(setting))
 })
 
@@ -119,6 +122,20 @@ test('remote access passes its flags to dsh and falls back to this computer when
     assert.equal(off.url, `http://127.0.0.1:4567/?token=${TOKEN}`)
     assert.deepEqual(JSON.parse(readFileSync(argvFile, 'utf8')).slice(2), ['--no-open', '--port', '0'])
     assert.match(readFileSync(logFile, 'utf8'), /remote access off: remoteAccess\.publicUrl must be https/)
+    await stopHost(off.child, 1000)
+    // A busy fixed port must not keep the app from starting.
+    const holder = createServer()
+    await new Promise((r) => holder.listen(0, '127.0.0.1', r))
+    const busyPort = holder.address().port
+    try {
+      const busy = await start({ port: busyPort, publicUrl: 'https://box.tail.ts.net/' })
+      started.push(busy.child)
+      assert.equal(busy.url, `http://127.0.0.1:4567/?token=${TOKEN}`)
+      assert.deepEqual(JSON.parse(readFileSync(argvFile, 'utf8')).slice(2), ['--no-open', '--port', '0'])
+      assert.match(readFileSync(logFile, 'utf8'), new RegExp(`remote access off: port ${busyPort} is in use`))
+    } finally {
+      holder.close()
+    }
   } finally {
     for (const child of started) await stopHost(child, 1000)
     rmSync(dir, { recursive: true, force: true })
