@@ -50,7 +50,16 @@ export async function launchApp({ env, command, args = [], checkout = false, wra
       throw new Error(`${error.message}\napp output (tail):\n${output.slice(-3000)}`)
     }
   }
-  return { child, port, output: () => output, attach: attachPage, kill: () => {
+  // For a launch that should quit by itself, such as a second instance handing over.
+  const exited = (timeoutMs = 60_000) => new Promise((res, rej) => {
+    if (child.exitCode !== null) return res()
+    const timer = setTimeout(() => {
+      killTree(child, port)
+      rej(new Error(`the app did not exit within ${timeoutMs}ms\napp output (tail):\n${output.slice(-3000)}`))
+    }, timeoutMs)
+    child.once('exit', () => { clearTimeout(timer); res() })
+  })
+  return { child, port, output: () => output, attach: attachPage, exited, kill: () => {
     for (const page of pages) page.close()
     return killTree(child, port)
   } }
@@ -116,9 +125,17 @@ async function connect(wsUrl, url) {
     const msg = JSON.parse(ev.data)
     if (msg.id && pending.has(msg.id)) { pending.get(msg.id)(msg); pending.delete(msg.id) }
   }
+  // A renderer that stops answering, or a page that goes away, must fail the
+  // call that waited on it: an unanswered call otherwise hangs the whole run.
+  ws.onclose = () => {
+    for (const settle of pending.values()) settle({ error: { message: `connection to ${url} closed` } })
+    pending.clear()
+  }
   const send = (method, params = {}) => new Promise((res, rej) => {
+    if (ws.readyState >= WebSocket.CLOSING) return rej(new Error(`${method}: connection to ${url} closed`))
     const n = ++id
-    pending.set(n, (msg) => (msg.error ? rej(new Error(`${method}: ${msg.error.message}`)) : res(msg.result)))
+    const timer = setTimeout(() => { pending.delete(n); rej(new Error(`${method} ${JSON.stringify(params).slice(0, 160)}: no reply within 60s`)) }, 60_000)
+    pending.set(n, (msg) => { clearTimeout(timer); msg.error ? rej(new Error(`${method}: ${msg.error.message}`)) : res(msg.result) })
     ws.send(JSON.stringify({ id: n, method, params }))
   })
   const evaluate = async (expression) => {

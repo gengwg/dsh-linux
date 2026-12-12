@@ -7,7 +7,7 @@
     "setup": "node scripts/fetch-vendor.mjs && ./scripts/dev-install.sh && npm --prefix shell install",
     "test": "npm --prefix plugins test && DSH_NODE_MODULES=\"$PWD/runtime/node_modules\" npm --prefix session-nav test && node --test shell/test/*.test.js bundle/test/*.test.js && node --test --test-concurrency=1 test/e2e/*.test.mjs pipeline/test/*.test.mjs",
     "test:unit": "npm --prefix plugins test && DSH_NODE_MODULES=\"$PWD/runtime/node_modules\" npm --prefix session-nav test && node --test shell/test/*.test.js bundle/test/*.test.js",
-    "test:e2e": "node --test --test-concurrency=1 test/e2e/*.test.mjs",
+    "test:e2e": "node --test --test-concurrency=1 --test-timeout=300000 test/e2e/*.test.mjs",
     "test:ubuntu": "test/container/run-in-ubuntu.sh ubuntu:26.04 && test/container/run-in-ubuntu.sh ubuntu:24.04",
     "start": "shell/node_modules/.bin/electron shell --no-sandbox",
     "build": "cd shell && npx electron-builder --config electron-builder.config.cjs --linux deb",
