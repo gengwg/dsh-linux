@@ -15,6 +15,9 @@ export function freePort() {
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+// A child killed by a signal keeps exitCode null and sets signalCode instead.
+const hasExited = (child) => child.exitCode !== null || child.signalCode !== null
+const CDP_REPLY_TIMEOUT_MS = 60_000
 
 // CDP key modifier bits shared by tests that send physical key chords.
 export const MODIFIERS = Object.freeze({ ALT: 1, CTRL: 2, META: 4, SHIFT: 8 })
@@ -52,7 +55,7 @@ export async function launchApp({ env, command, args = [], checkout = false, wra
   }
   // For a launch that should quit by itself, such as a second instance handing over.
   const exited = (timeoutMs = 60_000) => new Promise((res, rej) => {
-    if (child.exitCode !== null) return res()
+    if (hasExited(child)) return res()
     const timer = setTimeout(() => {
       killTree(child, port)
       rej(new Error(`the app did not exit within ${timeoutMs}ms\napp output (tail):\n${output.slice(-3000)}`))
@@ -84,7 +87,7 @@ function appMainPid(port) {
 // down under the app before it can, and the host outlives the test.
 function killTree(child, port) {
   return new Promise((res) => {
-    if (child.exitCode !== null) return res()
+    if (hasExited(child)) return res()
     const group = () => { try { process.kill(-child.pid, 'SIGTERM') } catch { child.kill('SIGTERM') } }
     const timers = [setTimeout(group, 10_000), setTimeout(() => { try { child.kill('SIGKILL') } catch {} }, 18_000)]
     // The wrapper can exit before Chromium's helpers, which then write into a
@@ -134,7 +137,7 @@ async function connect(wsUrl, url) {
   const send = (method, params = {}) => new Promise((res, rej) => {
     if (ws.readyState >= WebSocket.CLOSING) return rej(new Error(`${method}: connection to ${url} closed`))
     const n = ++id
-    const timer = setTimeout(() => { pending.delete(n); rej(new Error(`${method} ${JSON.stringify(params).slice(0, 160)}: no reply within 60s`)) }, 60_000)
+    const timer = setTimeout(() => { pending.delete(n); rej(new Error(`${method} ${JSON.stringify(params).slice(0, 160)}: no reply within ${CDP_REPLY_TIMEOUT_MS / 1000}s`)) }, CDP_REPLY_TIMEOUT_MS)
     pending.set(n, (msg) => { clearTimeout(timer); msg.error ? rej(new Error(`${method}: ${msg.error.message}`)) : res(msg.result) })
     ws.send(JSON.stringify({ id: n, method, params }))
   })
