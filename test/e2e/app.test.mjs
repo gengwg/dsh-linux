@@ -16,10 +16,11 @@ const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux
 const fixture = resolve(import.meta.dirname, '../support/mcp-fixture.mjs')
 const have = (b) => spawnSync('sh', ['-c', `command -v ${b}`]).status === 0
 const canRun = have('xvfb-run') && (!!process.env.DSH_LINUX_APP || existsSync(resolve(import.meta.dirname, '../../shell/node_modules/electron/dist/electron')))
+const skip = canRun ? false : 'needs xvfb-run and the Electron binary (npm run setup)'
 // The app under test: the checkout by default, or an installed binary.
 const appCommand = process.env.DSH_LINUX_APP ? [process.env.DSH_LINUX_APP] : undefined
 
-test('app: chat in a workspace, sandboxed command runs, connector write waits for Allow', { skip: !canRun }, async () => {
+test('app: chat in a workspace, sandboxed command runs, connector write waits for Allow', { skip }, async () => {
   const llmLog = join(mkdtempSync(join(tmpdir(), 'dsh-app-llm-')), 'llm.jsonl')
   const llm = await startMockLlm({ log: llmLog, rules: [
     { when: 'please make the file', reply: { tool: 'bash', args: { description: 'write inside', command: 'echo inside > inside.txt && usertool' } } },
@@ -98,7 +99,7 @@ test('app: chat in a workspace, sandboxed command runs, connector write waits fo
   }
 })
 
-test('app: On-call appears with the oncall setting; a host command that is not a read waits for Allow', { skip: !canRun }, async () => {
+test('app: On-call appears with the oncall setting; a host command that is not a read waits for Allow', { skip }, async () => {
   const llmLog = join(mkdtempSync(join(tmpdir(), 'oncall-llm-')), 'requests.jsonl')
   const llm = await startMockLlm({ log: llmLog, rules: [
     { when: 'restart the kubelet', reply: { tool: 'host_diagnostics', args: { host: 'bastion', target: 'node-7', command: 'systemctl restart kubelet' } } },
@@ -143,7 +144,7 @@ test('app: On-call appears with the oncall setting; a host command that is not a
   }
 })
 
-test('app: the Change requests panel looks up the session branch\'s GitLab merge request through glab', { skip: !canRun }, async () => {
+test('app: the Change requests panel looks up the session branch\'s GitLab merge request through glab', { skip }, async () => {
   const llm = await startMockLlm({ rules: [{ when: 'hello', reply: { text: 'HELLO-BACK' } }] })
   const h = makeHome({ bundles: BUNDLES, patch: mockProviderPatch(llm.url), files: { 'proj/README.md': 'hello\n' } })
   const proj = join(h.home, 'proj')
@@ -200,7 +201,7 @@ test('app: the Change requests panel looks up the session branch\'s GitLab merge
   }
 })
 
-test('app: in Build mode, two subagents each work in their own worktree; agent teamwork turns on per session', { skip: !canRun }, async () => {
+test('app: in Build mode, two subagents each work in their own worktree; agent teamwork turns on per session', { skip }, async () => {
   const h = makeHome({ bundles: BUNDLES, files: { 'proj/README.md': 'hello\n' } })
   const proj = join(h.home, 'proj')
   for (const args of [['init', '-q', '-b', 'main'], ['add', '.'], ['commit', '-q', '-m', 'first']]) {
@@ -279,7 +280,7 @@ test('app: in Build mode, two subagents each work in their own worktree; agent t
   }
 })
 
-test('app: Agent accounts manages Cursor securely', { skip: !canRun }, async () => {
+test('app: Agent accounts manages Cursor securely', { skip }, async () => {
   const h = makeHome({ bundles: BUNDLES })
   const actions = join(h.home, 'account-actions.jsonl')
   const cursorLog = join(h.home, 'cursor.jsonl')
@@ -336,7 +337,7 @@ test('app: Agent accounts manages Cursor securely', { skip: !canRun }, async () 
   }
 })
 
-test('app: Agent accounts restores controls after an IPC rejection', { skip: !canRun }, async () => {
+test('app: Agent accounts restores controls after an IPC rejection', { skip }, async () => {
   const h = makeHome({ bundles: BUNDLES })
   const bin = join(h.home, 'fake-cursor-bin')
   mkdirSync(bin, { recursive: true })
@@ -357,7 +358,7 @@ test('app: Agent accounts restores controls after an IPC rejection', { skip: !ca
   }
 })
 
-test('app: Agent accounts reports a persisted setting when restart fails', { skip: !canRun }, async () => {
+test('app: Agent accounts reports a persisted setting when restart fails', { skip }, async () => {
   const h = makeHome({ bundles: BUNDLES })
   const bin = join(h.home, 'fake-cursor-bin')
   mkdirSync(bin, { recursive: true })
@@ -380,7 +381,7 @@ test('app: Agent accounts reports a persisted setting when restart fails', { ski
   }
 })
 
-test('app: Agent accounts allows opting out after Cursor signs out', { skip: !canRun }, async () => {
+test('app: Agent accounts allows opting out after Cursor signs out', { skip }, async () => {
   const h = makeHome({ bundles: BUNDLES })
   const actions = join(h.home, 'account-actions.jsonl')
   const bin = join(h.home, 'fake-cursor-bin')
@@ -409,7 +410,7 @@ test('app: Agent accounts allows opting out after Cursor signs out', { skip: !ca
   }
 })
 
-test('app: Cursor delegation uses Ask ACP and rejects permission', { skip: !canRun }, async () => {
+test('app: Cursor delegation uses Ask ACP and rejects permission', { skip }, async () => {
   const h = makeHome({ bundles: BUNDLES, files: { 'proj/README.md': 'hello\n' } })
   const log = join(h.home, 'llm.jsonl')
   const cursorLog = join(h.home, 'cursor.jsonl')
@@ -461,7 +462,7 @@ test('app: Cursor delegation uses Ask ACP and rejects permission', { skip: !canR
   }
 })
 
-test('app: Debug mode reads the user\'s own services through user_services, with a fixed read-only command', { skip: !canRun }, async () => {
+test('app: Debug mode reads the user\'s own services through user_services, with a fixed read-only command', { skip }, async () => {
   const h = makeHome({ bundles: BUNDLES, files: { 'proj/README.md': 'hello\n' } })
   const log = join(h.home, 'llm.jsonl')
   const llm = await startMockLlm({ log, rules: [
@@ -508,7 +509,7 @@ test('app: Debug mode reads the user\'s own services through user_services, with
   }
 })
 
-test('app: Research mode carries the research method and says when web search is missing', { skip: !canRun }, async () => {
+test('app: Research mode carries the research method and says when web search is missing', { skip }, async () => {
   const h = makeHome({ bundles: BUNDLES, files: { 'proj/README.md': 'hello\n' } })
   const log = join(h.home, 'llm.jsonl')
   const llm = await startMockLlm({ log, rules: [{ when: 'which release added', reply: { text: 'RESEARCH-DONE' } }] })
@@ -552,7 +553,7 @@ const keyringSeed = [
   'exec "$@"',
 ].join('; ')
 
-test('app: Ctrl+N starts a new session, also from the message box', { skip: !canRun }, async () => {
+test('app: Ctrl+N starts a new session, also from the message box', { skip }, async () => {
   const llm = await startMockLlm({ rules: [
     { when: 'first message', reply: { text: 'FIRST-REPLY-CANARY' } },
     { when: 'second message', reply: { text: 'SECOND-REPLY-CANARY' } },
@@ -595,7 +596,7 @@ const KEY_UI = {
   zh: { env: { LANG: 'zh_CN.UTF-8', LANGUAGE: 'zh_CN' }, search: '搜索会话名称', settings: '设置', newSession: '新建会话' },
 }
 
-for (const [lang, ui] of Object.entries(KEY_UI)) test(`app (${lang}): desktop keys work on Linux: Ctrl+B, Ctrl+K, Ctrl+O, Ctrl+, and Ctrl+N`, { skip: !canRun }, async () => {
+for (const [lang, ui] of Object.entries(KEY_UI)) test(`app (${lang}): desktop keys work on Linux: Ctrl+B, Ctrl+K, Ctrl+O, Ctrl+, and Ctrl+N`, { skip }, async () => {
   const h = makeHome({ bundles: BUNDLES, files: { 'proj/README.md': 'hello\n' } })
   mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
   writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
@@ -655,7 +656,7 @@ for (const [lang, ui] of Object.entries(KEY_UI)) test(`app (${lang}): desktop ke
 })
 
 // English labels are sufficient for this key-behavior test; KEY_UI covers localized desktop keys.
-test('app: Alt arrows navigate sessions and workspaces in sidebar order', { skip: !canRun }, async () => {
+test('app: Alt arrows navigate sessions and workspaces in sidebar order', { skip }, async () => {
   const llm = await startMockLlm({ rules: [
     { when: 'first nav message', reply: { text: 'NAV-FIRST-REPLY' } },
     { when: 'second nav message', reply: { text: 'NAV-SECOND-REPLY' } },
@@ -794,7 +795,7 @@ test('app: Alt arrows navigate sessions and workspaces in sidebar order', { skip
   }
 })
 
-test('app: with remote access set, Remote connection offers QR sign-in', { skip: !canRun }, async () => {
+test('app: with remote access set, Remote connection offers QR sign-in', { skip }, async () => {
   const h = makeHome({ bundles: BUNDLES })
   mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
   // A fixed port behind an HTTPS origin, as `tailscale serve` provides; the
@@ -825,7 +826,7 @@ test('app: with remote access set, Remote connection offers QR sign-in', { skip:
   }
 })
 
-test('app: typing while nothing has focus goes into the message box', { skip: !canRun }, async () => {
+test('app: typing while nothing has focus goes into the message box', { skip }, async () => {
   const h = makeHome({ bundles: BUNDLES, files: { 'proj/README.md': 'hello\n' } })
   mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
   writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
@@ -856,7 +857,7 @@ test('app: typing while nothing has focus goes into the message box', { skip: !c
   }
 })
 
-test('app: with typeToFocus off, typing outside a text field stays out of the message box but Ctrl+V pastes into it', { skip: !canRun }, async () => {
+test('app: with typeToFocus off, typing outside a text field stays out of the message box but Ctrl+V pastes into it', { skip }, async () => {
   const h = makeHome({ bundles: BUNDLES, files: { 'proj/README.md': 'hello\n' } })
   mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
   writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true, typeToFocus: false }))
@@ -884,7 +885,7 @@ test('app: with typeToFocus off, typing outside a text field stays out of the me
 
 // A package upgrade rewrites every client bundle under the running app; dsh's
 // development bundle polling then hot-swapped them all into the page and left it blank.
-test('app: a client bundle changing on disk is not pushed into the open page', { skip: !canRun }, async () => {
+test('app: a client bundle changing on disk is not pushed into the open page', { skip }, async () => {
   const h = makeHome({ bundles: BUNDLES, files: { 'proj/README.md': 'hello\n' } })
   mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
   writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
@@ -912,7 +913,7 @@ test('app: a client bundle changing on disk is not pushed into the open page', {
   }
 })
 
-test('app: first run, one pasted OpenRouter key, keyring, ready to chat', { skip: !canRun || !['secret-tool', 'dbus-run-session', 'gnome-keyring-daemon'].every(have) }, async () => {
+test('app: first run, one pasted OpenRouter key, keyring, ready to chat', { skip: skip || !['secret-tool', 'dbus-run-session', 'gnome-keyring-daemon'].every(have) }, async () => {
   const h = makeHome({ bundles: BUNDLES, files: {
     'proj/.git/HEAD': 'ref: refs/heads/main\n',
     '.claude/CLAUDE.md': '# my rules',
@@ -977,7 +978,7 @@ test('app: first run, one pasted OpenRouter key, keyring, ready to chat', { skip
   }
 })
 
-test('app: first run with keys already saved by dsh starts in one click', { skip: !canRun || !['secret-tool', 'dbus-run-session', 'gnome-keyring-daemon'].every(have) }, async () => {
+test('app: first run with keys already saved by dsh starts in one click', { skip: skip || !['secret-tool', 'dbus-run-session', 'gnome-keyring-daemon'].every(have) }, async () => {
   const h = makeHome({ bundles: BUNDLES, files: {
     'proj/.git/HEAD': 'ref: refs/heads/main\n',
     '.dsh/.credentials.yaml': 'version: 1\nrefs:\n  OPENROUTER_API_KEY: sk-or-v1-saved0123456789abcdef\n  SOME_OTHER_TOKEN: x123\n',
@@ -1006,7 +1007,7 @@ test('app: first run with keys already saved by dsh starts in one click', { skip
   }
 })
 
-test('app: --oncall opens the shift session once, also from a second launch', { skip: !canRun }, async () => {
+test('app: --oncall opens the shift session once, also from a second launch', { skip }, async () => {
   const { shiftTitle } = await import('../../shell/src/oncall-launch.js')
   const log = join(mkdtempSync(join(tmpdir(), 'dsh-app-llm-')), 'llm.jsonl')
   const llm = await startMockLlm({ log, rules: [{ when: 'start oncall', reply: { text: 'BRIEFING-CANARY' } }] })
@@ -1080,7 +1081,7 @@ test('app: --oncall opens the shift session once, also from a second launch', { 
   }
 })
 
-test('app: a turn in progress shows as running until it ends', { skip: !canRun }, async () => {
+test('app: a turn in progress shows as running until it ends', { skip }, async () => {
   const { runningSessionsScript } = await import('../../shell/src/idle-restart.js')
   const llmLog = join(mkdtempSync(join(tmpdir(), 'dsh-app-llm-')), 'llm.jsonl')
   const llm = await startMockLlm({ log: llmLog, rules: [
@@ -1110,7 +1111,7 @@ test('app: a turn in progress shows as running until it ends', { skip: !canRun }
   }
 })
 
-test('app: import a Claude session beside New session and reopen from the desktop event', { skip: !canRun }, async () => {
+test('app: import a Claude session beside New session and reopen from the desktop event', { skip }, async () => {
   const sourceId = '11111111-1111-4111-8111-111111111111'
   const llm = await startMockLlm({ rules: [] })
   const h = makeHome({ bundles: BUNDLES, patch: mockProviderPatch(llm.url), files: { 'proj/README.md': 'hello\n' } })
@@ -1215,19 +1216,19 @@ async function withChatLink({ portal, direct }, run) {
   }
 }
 
-test('app: clicking a chat URL opens it through the desktop portal for a Snap browser', { skip: !canRun }, async () => {
+test('app: clicking a chat URL opens it through the desktop portal for a Snap browser', { skip }, async () => {
   await withChatLink({ portal: 'ok', direct: 'snap' }, async ({ openLog }) => {
     assert.deepEqual(await waitForOpenCalls(openLog), [chatPortalCall])
   })
 })
 
-test('app: clicking a chat URL falls back to the direct opener when the portal fails', { skip: !canRun }, async () => {
+test('app: clicking a chat URL falls back to the direct opener when the portal fails', { skip }, async () => {
   await withChatLink({ portal: 'fail', direct: 'ok' }, async ({ openLog }) => {
     assert.deepEqual(await waitForOpenCalls(openLog, 2), [chatPortalCall, { opener: 'direct', args: [chatLinkUrl] }])
   })
 })
 
-test('app: clicking a chat URL does not open twice when the portal reply times out', { skip: !canRun }, async () => {
+test('app: clicking a chat URL does not open twice when the portal reply times out', { skip }, async () => {
   await withChatLink({ portal: 'hang', direct: 'ok' }, async ({ openLog, appLog }) => {
     const calls = await waitForOpenCalls(openLog)
     assert.equal(calls[0]?.opener, 'portal')
