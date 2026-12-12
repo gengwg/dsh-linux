@@ -4,7 +4,7 @@
   "description": "DSH for Linux: repo scripts. The shipped pieces are shell/, bundle/, plugins/ and runtime/.",
   "license": "MIT",
   "scripts": {
-    "setup": "node scripts/fetch-vendor.mjs && ./scripts/dev-install.sh && npm --prefix shell install",
+    "setup": "./scripts/setup.sh",
     "test": "npm --prefix plugins test && DSH_NODE_MODULES=\"$PWD/runtime/node_modules\" npm --prefix session-nav test && node --test shell/test/*.test.js bundle/test/*.test.js && node --test --test-concurrency=1 test/e2e/*.test.mjs pipeline/test/*.test.mjs",
     "test:unit": "npm --prefix plugins test && DSH_NODE_MODULES=\"$PWD/runtime/node_modules\" npm --prefix session-nav test && node --test shell/test/*.test.js bundle/test/*.test.js",
     "test:e2e": "node --test --test-concurrency=1 --test-timeout=300000 test/e2e/*.test.mjs",
