@@ -6,12 +6,14 @@
 # capability; that is a property of running a browser in Docker, not of the app.
 # systempaths=unconfined lets bwrap mount a fresh /proc, as it can on a desktop;
 # Docker's masked /proc otherwise makes every sandboxed command fail.
+# Chromium keeps shared memory in /dev/shm, which Docker caps at 64 MiB. The
+# app tests use about 60 MiB, and a renderer that cannot get more aborts.
 set -eu
 cd "$(dirname "$0")/../.."
 image="${1:-ubuntu:26.04}"
 deb="${DEB:-$(ls dist/dsh-linux_*_amd64.deb | tail -1)}"
 deb="${deb#$PWD/}"
-exec docker run --rm --cap-add SYS_ADMIN --security-opt seccomp=unconfined --security-opt apparmor=unconfined --security-opt systempaths=unconfined \
+exec docker run --rm --shm-size=1g --cap-add SYS_ADMIN --security-opt seccomp=unconfined --security-opt apparmor=unconfined --security-opt systempaths=unconfined \
   -v "$PWD/$deb:/pkg/$(basename "$deb"):ro" -v "$PWD/test:/src/test:ro" -v "$PWD/shell/src:/src/shell/src:ro" \
   -v "$PWD/shell/ui:/src/shell/ui:ro" \
   -v "$PWD/shell/node_modules/electron:/src/shell/node_modules/electron:ro" "$image" sh -euc '
