@@ -1051,7 +1051,7 @@ test('app: --oncall opens the shift session once, also from a second launch', { 
       const page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
       await ready(page)
       const second = await launchApp({ env, command: appCommand, args: ['--oncall'] })
-      await new Promise((r) => (second.child.exitCode !== null ? r() : second.child.once('exit', r)))
+      await second.exited()
       await shows(page)
       assert.equal(briefings(), 1, 'a second launch on the same shift day must not prompt again')
     } finally { await app.kill() }
@@ -1065,7 +1065,7 @@ test('app: --oncall opens the shift session once, also from a second launch', { 
     try {
       const setup = await app.attach((u) => u.endsWith('/ui/setup.html'))
       const second = await launchApp({ env, command: appCommand, args: ['--oncall'] })
-      await new Promise((r) => (second.child.exitCode !== null ? r() : second.child.once('exit', r)))
+      await second.exited()
       await new Promise((r) => setTimeout(r, 2_000))
       assert.deepEqual(failures().slice(before), [], 'an --oncall during setup must not fail before setup ends')
       assert.ok(await setup.evaluate('(() => { document.getElementById("skip").click(); return true })()'))
