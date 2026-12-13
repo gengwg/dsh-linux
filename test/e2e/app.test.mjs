@@ -72,15 +72,8 @@ test('app: chat in a workspace, sandboxed command runs, connector write waits fo
     assert.match(card, /boss@example\.com/)
     assert.ok(!existsSync(fixtureLog), 'nothing may reach the connector before approval')
 
-    // Enter in the message box never answers the card. Ctrl+Shift+A moves focus
-    // to the waiting card, where dsh's own Enter allows once.
-    await page.evaluate(`document.querySelector('[contenteditable=true]').focus()`)
-    await page.press('Enter')
-    await new Promise((r) => setTimeout(r, 1000))
-    assert.ok(!existsSync(fixtureLog), 'Enter in the message box must not approve')
-    assert.ok((await page.evaluate('document.body.innerText')).includes('Allow once'), 'the card should still be waiting')
-    await page.press('A', { code: 'KeyA', keyCode: 65, modifiers: MODIFIERS.CTRL | MODIFIERS.SHIFT })
-    await page.waitFor(`!!document.activeElement?.hasAttribute('data-approval-scroll')`, { what: 'focus on the approval card', timeoutMs: 5_000 })
+    // A new approval takes focus once, where dsh's own Enter allows once.
+    await page.waitFor(`!!document.activeElement?.hasAttribute('data-approval-scroll')`, { what: 'automatic focus on the approval card', timeoutMs: 5_000 })
     await page.press('Enter')
     await page.waitFor('document.body.innerText.includes("ALL-DONE-CANARY")', { what: 'the final answer' })
     const calls = readFileSync(fixtureLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l))
@@ -121,6 +114,41 @@ test('app: On-call appears with the oncall setting; a host command that is not a
     await page.waitFor(clickExpr('Build'), { what: 'the mode picker' })
     await page.waitFor(clickExpr('On-call'), { what: 'the On-call mode', timeoutMs: 15_000 })
     await page.waitFor(`[...document.querySelectorAll('button')].some((b) => b.innerText.trim().startsWith('On-call'))`, { what: 'On-call selected', timeoutMs: 15_000 })
+    // A new approval must not interrupt another editor or an open dialog.
+    const guardChecks = await page.evaluate(`(async () => {
+      const results = []
+      const settle = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      const approval = async (id) => {
+        const root = document.createElement('div')
+        root.dataset.approvalKey = id
+        const body = document.createElement('div')
+        body.dataset.approvalScroll = ''
+        body.tabIndex = 0
+        root.append(body)
+        document.body.append(root)
+        await settle()
+        root.remove()
+      }
+      const input = document.createElement('textarea')
+      input.id = 'approval-guard-input'
+      document.body.append(input)
+      input.focus()
+      await approval('approval-guard-input')
+      results.push(document.activeElement.id)
+      input.remove()
+      const dialog = document.createElement('div')
+      dialog.setAttribute('role', 'dialog')
+      const button = document.createElement('button')
+      button.id = 'approval-guard-dialog-button'
+      dialog.append(button)
+      document.body.append(dialog)
+      button.focus()
+      await approval('approval-guard-dialog')
+      results.push(document.activeElement.id)
+      dialog.remove()
+      return results
+    })()`)
+    assert.deepEqual(guardChecks, ['approval-guard-input', 'approval-guard-dialog-button'])
     await page.typeInto('[contenteditable=true]', 'restart the kubelet')
     assert.ok(await page.evaluate(clickExpr('Send message')))
     await page.waitFor('document.body.innerText.includes("Allow once")', { what: 'the approval card' })
@@ -131,6 +159,17 @@ test('app: On-call appears with the oncall setting; a host command that is not a
     const card = await page.evaluate('document.body.innerText')
     for (const part of ['bastion', 'node-7', 'systemctl restart kubelet']) assert.ok(card.includes(part), `card shows ${part}`)
     assert.ok(!existsSync(sshLog), 'nothing may reach ssh before approval')
+    // Leaving the approval must not retrigger auto-focus or make Enter global.
+    await page.waitFor(`!!document.activeElement?.hasAttribute('data-approval-scroll')`, { what: 'automatic focus on the On-call approval', timeoutMs: 5_000 })
+    await page.evaluate(`document.activeElement.blur()`)
+    await page.evaluate(`(() => { const probe = document.createElement('div'); document.body.append(probe); probe.remove() })()`)
+    await new Promise((r) => setTimeout(r, 1000))
+    assert.ok(await page.evaluate(`!document.activeElement?.closest('[data-approval-key]')`), 'the same approval must not steal focus again')
+    await page.press('Enter')
+    await new Promise((r) => setTimeout(r, 1000))
+    assert.ok(!existsSync(sshLog), 'Enter outside the approval must not approve')
+    await page.press('A', { code: 'KeyA', keyCode: 65, modifiers: MODIFIERS.CTRL | MODIFIERS.SHIFT })
+    await page.waitFor(`!!document.activeElement?.hasAttribute('data-approval-scroll')`, { what: 'Ctrl+Shift+A returning to the approval', timeoutMs: 5_000 })
     assert.ok(await page.evaluate(clickExpr('Allow once')))
     await page.waitFor('document.body.innerText.includes("ONCALL-APP-DONE")', { what: 'the final answer' })
     const calls = readFileSync(sshLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l))
