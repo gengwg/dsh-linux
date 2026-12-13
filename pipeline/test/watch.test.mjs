@@ -42,6 +42,16 @@ test('edge builds are silent, edge failures are not', () => {
   assert.deepEqual(r, [[], [], ['DSH for Linux: edge pipeline failed']])
 })
 
+test('next builds are silent, next failures are not', () => {
+  const nextBuilt = { result: 'success', report: { candidate: '2.0.0-rc.1', ok: true, finishedAt: 't2', checks: [{ name: 'build .deb', ok: true, detail: 'dist/next/dsh-linux_0.1.0_amd64+dsh2.0.0-rc.1.deb' }] } }
+  const r = run([
+    { next: upToDate('t1') },
+    { next: nextBuilt },
+    { next: failedCheck('2.0.0-rc.2') },
+  ])
+  assert.deepEqual(r, [[], [], ['DSH for Linux: next pipeline failed']])
+})
+
 test('a failure notifies once per candidate, and again for the next candidate or after a pass', () => {
   const r = run([
     { stable: upToDate('t0') },
@@ -93,6 +103,6 @@ test('the remote script succeeds when a channel has no report yet', async () => 
   try {
     const r = spawnSync('sh', ['-s'], { input: REMOTE, encoding: 'utf8', env: { ...process.env, XDG_STATE_HOME: dir } })
     assert.equal(r.status, 0, r.stderr)
-    assert.deepEqual(Object.keys(parseRemote(r.stdout)), ['stable', 'edge'])
+    assert.deepEqual(Object.keys(parseRemote(r.stdout)), ['stable', 'edge', 'next'])
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })

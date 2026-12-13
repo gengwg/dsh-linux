@@ -10,15 +10,15 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 
-const CHANNELS = ['stable', 'edge']
-// You install from stable only; edge failures still warn of what stable will get.
+const CHANNELS = ['stable', 'edge', 'next']
+// You install from stable only; edge and next failures still warn of what stable will get.
 const BUILD_NOTICES = ['stable']
 
 // Everything below comes from the build host, which runs unreviewed code: a
 // field reaches a notice only in the shape the pipeline writes, so a rewritten
 // report cannot put a command into the scp hint or markup into the notice.
 const VERSION = /^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/
-const DEB = /^dist\/(stable|edge)\/[A-Za-z0-9._+~-]+\.deb$/
+const DEB = /^dist\/(stable|edge|next)\/[A-Za-z0-9._+~-]+\.deb$/
 const RESULT = /^[a-z-]+$/
 const plain = (text) => String(text).replace(/[^\w .:+-]/g, '').slice(0, 80)
 

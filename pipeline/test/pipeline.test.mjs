@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { chmodSync, cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, symlinkSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { spawnSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 
 const repo = resolve(import.meta.dirname, '../..')
 const pinned = JSON.parse(readFileSync(join(repo, 'runtime/package.json'), 'utf8')).dependencies['@deepseek-ai/dsh']
@@ -131,6 +131,27 @@ test('dist-tag discovery uses the vendored npm, not an expired host npm on PATH'
     const report = JSON.parse(readFileSync(join(state, 'dsh-linux-pipeline/latest.json'), 'utf8'))
     assert.equal(report.ok, true)
     assert.match(report.checks[0].detail, /older than the pinned/)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('the next channel resolves npm’s next dist-tag', () => {
+  const dir = mkdtempSync(join(homedir(), '.cache', 'dsh-linux-pipeline-test-'))
+  const tree = join(dir, 'repo')
+  try {
+    copySource(tree)
+    writeFileSync(join(tree, 'runtime/package.json'), JSON.stringify({ dependencies: { '@deepseek-ai/dsh': '999.0.0' } }))
+    writeFileSync(join(tree, 'scripts/fetch-vendor.mjs'), '')
+    const state = join(dir, 'state')
+    const r = spawnSync(process.execPath, [join(tree, 'pipeline/upgrade.mjs'), '--channel', 'next'], {
+      env: { ...process.env, XDG_STATE_HOME: state }, encoding: 'utf8', timeout: 60_000,
+    })
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    const report = JSON.parse(readFileSync(join(state, 'dsh-linux-pipeline/latest.json'), 'utf8'))
+    const npmCli = resolve(repo, 'vendor/x64/node/lib/node_modules/npm/bin/npm-cli.js')
+    const tags = JSON.parse(execFileSync(process.execPath, [npmCli, 'view', '@deepseek-ai/dsh', 'dist-tags', '--json'], { encoding: 'utf8' }))
+    assert.equal(report.channel, 'next')
+    assert.equal(report.candidate, tags.next)
+    assert.equal(report.ok, true)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 

@@ -3,11 +3,11 @@
 // whether it is safe to ship. Runs everything in a scratch copy of the repo;
 // the checkout changes only with --apply, and only after every check passed.
 //
-//   node pipeline/upgrade.mjs [--channel stable|edge] [--candidate <version>]
+//   node pipeline/upgrade.mjs [--channel stable|edge|next] [--candidate <version>]
 //                             [--apply] [--build] [--skip-app] [--force]
 //
-// stable follows npm's `latest` dist-tag, edge follows `alpha`. Exit 0: the
-// candidate passed (or nothing to do); 1: a check failed (report says which).
+// stable follows npm's `latest` dist-tag, edge `alpha`, next `next`. Exit 0:
+// the candidate passed (or nothing to do); 1: a check failed (report says which).
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { dropFollowed } from './lock.mjs'
@@ -25,7 +25,7 @@ const { values: opt } = parseArgs({ options: {
   // Stop after the install, coherence and plugin compatibility checks.
   'only-compat': { type: 'boolean' },
 } })
-const TAGS = { stable: 'latest', edge: 'alpha' }
+const TAGS = { stable: 'latest', edge: 'alpha', next: 'next' }
 if (!TAGS[opt.channel]) throw new Error(`unknown channel ${opt.channel}`)
 
 // Never pass a parent test runner's context down: a nested `node --test` that
@@ -45,9 +45,14 @@ const current = readJson(join(repo, 'runtime/package.json')).dependencies['@deep
 
 // The pinned Node ships npm too: the host's npm can be too old to verify
 // current registry signatures, and npx would introduce an unpinned download.
-execFileSync(process.execPath, [join(repo, 'scripts/fetch-vendor.mjs')], { stdio: ['ignore', 'inherit', 'inherit'] })
-const npmVersion = execFileSync(process.execPath, [npmCli, '--version'], { encoding: 'utf8' }).trim()
-if (Number(npmVersion.split('.')[0]) < 11) throw new Error(`vendored npm ${npmVersion} is too old; npm 11 or newer is required`)
+let npmVersion
+function ensureNpm() {
+  if (npmVersion) return
+  execFileSync(process.execPath, [join(repo, 'scripts/fetch-vendor.mjs')], { stdio: ['ignore', 'inherit', 'inherit'] })
+  npmVersion = execFileSync(process.execPath, [npmCli, '--version'], { encoding: 'utf8' }).trim()
+  if (Number(npmVersion.split('.')[0]) < 11) throw new Error(`vendored npm ${npmVersion} is too old; npm 11 or newer is required`)
+}
+if (!opt.candidate) ensureNpm()
 const candidate = opt.candidate ?? JSON.parse(execFileSync(process.execPath, [npmCli, 'view', '@deepseek-ai/dsh', 'dist-tags', '--json'], { encoding: 'utf8' }))[TAGS[opt.channel]]
 // It names files and reaches notices on another machine: a plain version only.
 if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/.test(candidate ?? '')) throw new Error(`unexpected dsh version ${JSON.stringify(candidate)}`)
@@ -74,7 +79,7 @@ function cmp(a, b) {
   return 0
 }
 
-const report = { channel: opt.channel, current, candidate, npm: npmVersion, commit, mode, startedAt: new Date().toISOString(), checks: [], ok: false }
+const report = { channel: opt.channel, current, candidate, commit, mode, startedAt: new Date().toISOString(), checks: [], ok: false }
 const outDir = join(process.env.XDG_STATE_HOME ?? join(homedir(), '.local/state'), 'dsh-linux-pipeline')
 mkdirSync(outDir, { recursive: true })
 
@@ -128,6 +133,9 @@ if (!opt.force && existsSync(previous)) {
     process.exit(0)
   }
 }
+
+ensureNpm()
+report.npm = npmVersion
 
 // 1. Scratch copy of the repo with the candidate pinned.
 const work = mkdtempSync(join(homedir(), '.cache', `dsh-linux-pipeline-${candidate}-`))
