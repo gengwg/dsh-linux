@@ -166,12 +166,19 @@ test('--apply synchronizes the installed runtime and generated presets in the ch
     writeFileSync(join(tree, 'bundle/generated/presets.patch.yml'), '# GENERATED from @deepseek-ai/dsh-web-app@0.0.1\n')
     const curated = join(dir, 'curated.json')
     writeFileSync(curated, JSON.stringify({ plugins: [] }))
+    const bin = join(dir, 'bin')
+    mkdirSync(bin)
+    const hostNpmCalled = join(dir, 'host-npm-called')
+    writeFileSync(join(bin, 'npm'), `#!/bin/sh\ntouch '${hostNpmCalled}'\necho 'EEXPIREDSIGNATUREKEY' >&2\nexit 1\n`, { mode: 0o755 })
     const r = spawnSync(process.execPath, [join(tree, 'pipeline/upgrade.mjs'), '--candidate', pinned, '--force', '--skip-app', '--apply'], {
-      env: { ...process.env, XDG_STATE_HOME: join(dir, 'state'), DSH_LINUX_CURATED: curated }, encoding: 'utf8', timeout: 900_000,
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, XDG_STATE_HOME: join(dir, 'state'), DSH_LINUX_CURATED: curated }, encoding: 'utf8', timeout: 900_000,
     })
     assert.equal(r.status, 0, (r.stdout + r.stderr).slice(-2000))
+    assert.equal(existsSync(hostNpmCalled), false, 'an apply operation fell back to the host npm')
     assert.equal(JSON.parse(readFileSync(join(stale, 'package.json'), 'utf8')).version, pinned)
-    assert.match(readFileSync(join(tree, 'bundle/generated/presets.patch.yml'), 'utf8'), new RegExp(`dsh-web-app@${pinned.replaceAll('.', '\\.')}`))
+    const header = new RegExp(`dsh-web-app@${pinned.replaceAll('.', '\\.')}`)
+    assert.match(readFileSync(join(tree, 'bundle/generated/presets.patch.yml'), 'utf8'), header)
+    assert.match(readFileSync(join(tree, 'runtime/node_modules/dsh-linux-bundle/generated/presets.patch.yml'), 'utf8'), header)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 

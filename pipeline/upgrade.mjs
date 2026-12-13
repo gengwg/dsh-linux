@@ -311,9 +311,10 @@ if (opt.apply) {
   // Only now does the checkout change: the pin, its lockfile, the presets and
   // any bundle dependencies pinned to the same upstream release.
   for (const rel of ['runtime/package.json', 'runtime/package-lock.json', 'bundle/package.json', 'plugins/package.json', 'bundle/generated/presets.patch.yml']) cpSync(join(work, rel), join(repo, rel))
+  report.checkoutModified = true
   check('synchronize checkout runtime', () => {
     const r = sh('sh', [join(repo, 'scripts/dev-install.sh')], { cwd: repo, env: { ...process.env, PATH: `${join(vendorNode, 'bin')}:${process.env.PATH}` } })
-    if (r.status !== 0) return { ok: false, detail: tail(r) || r.stderr.slice(-300) }
+    if (r.status !== 0) return { ok: false, detail: `checkout pins changed; runtime synchronization failed: ${tail(r) || r.stderr.slice(-300)}` }
     const installed = readJson(join(repo, 'runtime/node_modules/@deepseek-ai/dsh/package.json')).version
     return { ok: installed === candidate, detail: installed === candidate ? `installed dsh ${installed}` : `manifest is ${candidate}, installed runtime is ${installed}` }
   })

@@ -174,7 +174,7 @@ test('development install patches only after its runtime install finishes', (t) 
   const bin = join(temporary, 'bin')
   mkdirSync(bin)
   const log = join(temporary, 'commands.log')
-  for (const command of ['node', 'npm', 'rm']) {
+  for (const command of ['node', 'npm', 'rm', 'cp']) {
     const path = join(bin, command)
     writeFileSync(path, `#!/bin/sh\nprintf '${command}' >> ${log}\nprintf ' %s' "$@" >> ${log}\nprintf '\\n' >> ${log}\n`)
     chmodSync(path, 0o755)
@@ -187,6 +187,7 @@ test('development install patches only after its runtime install finishes', (t) 
     'rm -rf node_modules/dsh-linux-bundle node_modules/dsh-linux-plugins node_modules/dsh-session-nav',
     'npm install --install-links --ignore-scripts --no-audit --no-fund --loglevel=error',
     'node bundle/scripts/gen-presets.mjs runtime bundle/generated/presets.patch.yml',
+    'cp bundle/generated/presets.patch.yml runtime/node_modules/dsh-linux-bundle/generated/presets.patch.yml',
     'node scripts/patch-account-launcher.mjs runtime',
   ])
 })
