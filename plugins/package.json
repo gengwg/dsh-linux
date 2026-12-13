@@ -18,6 +18,7 @@
     "./claude-plugin-skills": "./src/claude-plugin-skills.js",
     "./opencode-skills": "./src/opencode-skills.js",
     "./oncall-hosts": "./src/oncall-hosts.js",
+    "./teamwork": "./src/teamwork.js",
     "./cursor-ask-acp": "./src/cursor-ask-acp.cjs",
     "./agent-session-import": "./src/agent-session-import/index.js",
     "./client": "./src/client.js",
