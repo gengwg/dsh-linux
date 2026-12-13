@@ -65,7 +65,7 @@ After changing `bundle/` or `plugins/`, run `scripts/dev-install.sh` to copy the
 
 ## Upgrades
 
-`node pipeline/upgrade.mjs --channel stable|edge [--build] [--apply]` takes the newest dsh on npm (`latest` for stable, `alpha` for edge) and, in a scratch copy of the repo: installs it, verifies npm registry signatures, regenerates the presets, checks that dsh's compatibility preflight still rejects an incompatible plugin, tries each curated plugin, runs the headless and desktop end-to-end suites, and builds a `.deb` into `dist/<channel>/`. It lists the upstream upgrade guides between the two versions for a human to read. Nothing in the checkout changes unless every check passed and `--apply` was given. Reports go to `~/.local/state/dsh-linux-pipeline/`.
+`node pipeline/upgrade.mjs --channel stable|edge|next [--build] [--apply]` takes the newest dsh on npm (`latest` for stable, `alpha` for edge, `next` for release candidates) and, in a scratch copy of the repo: installs it with the vendored Node and npm, verifies npm registry signatures, regenerates the presets, checks that dsh's compatibility preflight still rejects an incompatible plugin, tries each curated plugin, runs the headless and desktop end-to-end suites, and builds a `.deb` into `dist/<channel>/`. It lists the upstream upgrade guides between the two versions for a human to read. Nothing in the checkout changes unless every candidate check passed and `--apply` was given. Applying also synchronizes `runtime/node_modules` and the generated presets with the new lockfile; if that final installation fails, the report says the pins changed but synchronization failed. Reports go to `~/.local/state/dsh-linux-pipeline/`.
 
 A candidate that already passed is not tested again unless you pass `--force`; failures are retried on the next run.
 
@@ -85,10 +85,10 @@ vendor/x64/node/bin/node shell/node_modules/electron/install.js  # Electron's bi
 mkdir -p ~/.config/systemd/user
 cp pipeline/systemd/dsh-linux-upgrade@.* ~/.config/systemd/user/
 systemctl --user daemon-reload
-systemctl --user enable --now dsh-linux-upgrade@stable.timer dsh-linux-upgrade@edge.timer
+systemctl --user enable --now dsh-linux-upgrade@stable.timer dsh-linux-upgrade@edge.timer dsh-linux-upgrade@next.timer
 ```
 
-The timers check every 6 hours, and each run first fast-forwards the checkout to the pushed branch; the two channels take turns. Built packages land in `~/projects/dsh-linux/dist/<channel>/` and reports in `~/.local/state/dsh-linux-pipeline/` of that user; `journalctl --user -u 'dsh-linux-upgrade@*'` shows each run.
+The timers check every 6 hours, and each run first fast-forwards the checkout to the pushed branch; the three channels take turns. Built packages land in `~/projects/dsh-linux/dist/<channel>/` and reports in `~/.local/state/dsh-linux-pipeline/` of that user; `journalctl --user -u 'dsh-linux-upgrade@*'` shows each run.
 
 To hear about results, run the watcher on your own desktop machine, with the instance name set to the host's ssh name. It checks hourly over ssh without agent forwarding and shows a desktop notice when a channel fails or stable has a new tested package, with the `scp` command to fetch it:
 

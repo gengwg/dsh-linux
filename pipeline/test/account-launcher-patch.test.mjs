@@ -174,7 +174,7 @@ test('development install patches only after its runtime install finishes', (t) 
   const bin = join(temporary, 'bin')
   mkdirSync(bin)
   const log = join(temporary, 'commands.log')
-  for (const command of ['node', 'npm', 'rm']) {
+  for (const command of ['node', 'npm', 'rm', 'cp']) {
     const path = join(bin, command)
     writeFileSync(path, `#!/bin/sh\nprintf '${command}' >> ${log}\nprintf ' %s' "$@" >> ${log}\nprintf '\\n' >> ${log}\n`)
     chmodSync(path, 0o755)
@@ -184,9 +184,10 @@ test('development install patches only after its runtime install finishes', (t) 
   })
   assert.equal(result.status, 0, result.stderr)
   assert.deepEqual(readFileSync(log, 'utf8').trim().split('\n'), [
-    'node bundle/scripts/gen-presets.mjs runtime bundle/generated/presets.patch.yml',
     'rm -rf node_modules/dsh-linux-bundle node_modules/dsh-linux-plugins node_modules/dsh-session-nav',
     'npm install --install-links --ignore-scripts --no-audit --no-fund --loglevel=error',
+    'node bundle/scripts/gen-presets.mjs runtime bundle/generated/presets.patch.yml',
+    'cp bundle/generated/presets.patch.yml runtime/node_modules/dsh-linux-bundle/generated/presets.patch.yml',
     'node scripts/patch-account-launcher.mjs runtime',
   ])
 })
@@ -197,6 +198,9 @@ test('upgrade verifies registry signatures before applying the account patch', (
   const patch = upgrade.indexOf("join(work, 'scripts/patch-account-launcher.mjs')")
   assert.ok(signatures >= 0, 'registry signature check is missing')
   assert.ok(patch > signatures, 'account patch must run after registry signature verification')
-  const install = upgrade.indexOf("const s = sh('sh', ['-c', 'rm -rf node_modules/dsh-linux-bundle")
+  const install = upgrade.indexOf("const s = npm(['install'")
   assert.ok(install >= 0 && patch > install, 'account patch must run after the refreshed runtime install')
+  const applyInstall = upgrade.indexOf("scripts/dev-install.sh")
+  assert.ok(applyInstall > signatures, '--apply must synchronize the checkout through the development installer')
+  assert.match(upgrade, /installed dsh \$\{installed\}/, '--apply must verify the installed runtime version')
 })
