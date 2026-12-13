@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 
 const presets = readFileSync(new URL('../generated/presets.patch.yml', import.meta.url), 'utf8')
-const YAML = createRequire(new URL('../runtime/package.json', import.meta.url))('yaml')
+const YAML = createRequire(new URL('../../runtime/package.json', import.meta.url))('yaml')
 const jsTag = { tag: 'tag:yaml.org,2002:js', identify: () => true, resolve: (src) => src }
 const rows = YAML.parse(presets, { customTags: [jsTag] }).flatMap((patch) => [patch, ...(patch.insert ?? [])])
 const byId = (id) => rows.find((row) => row.id === `preset-${id}`)

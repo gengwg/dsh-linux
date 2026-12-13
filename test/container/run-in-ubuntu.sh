@@ -19,7 +19,7 @@ exec docker run --rm --shm-size=1g --cap-add SYS_ADMIN --security-opt seccomp=un
   -v "$PWD/shell/node_modules/electron:/src/shell/node_modules/electron:ro" "$image" sh -euc '
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -qq >/dev/null
-    apt-get install -y -qq "/pkg/$(ls /pkg)" xvfb xauth dbus-x11 gnome-keyring >/dev/null
+    apt-get install -y -qq "/pkg/$(ls /pkg)" xvfb xauth dbus-x11 gnome-keyring xdotool >/dev/null
     echo "installed: $(dpkg-query -W -f "\${Package} \${Version}" dsh-linux)"
     useradd -m tester
     R="/opt/dsh-linux/resources"

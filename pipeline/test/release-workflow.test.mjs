@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { createRequire } from 'node:module'
+import { execFileSync } from 'node:child_process'
 
 const repo = resolve(import.meta.dirname, '../..')
 const require = createRequire(join(repo, 'runtime/package.json'))
@@ -71,6 +72,24 @@ test('publish uses the release environment and downloaded artifacts only', () =>
   assert.match(run, /gh release edit/)
   assert.match(run, /--prerelease/)
   assert.doesNotMatch(run, /npm run build/)
+})
+
+test('release workflow checks Debian RC versions and marks RC releases as prereleases', () => {
+  const assignment = steps('build').split('\n').find((line) => line.includes('DEB_PREFIX='))
+  const prerelease = steps('publish').split('\n').find((line) => line.includes('RELEASE_FLAGS+=(--prerelease)'))
+  for (const [version, prefix, flags] of [
+    ['0.3.0-beta.14', '0.3.0~beta.14', '--prerelease'],
+    ['0.3.0-rc.1', '0.3.0~rc.1', '--prerelease'],
+    ['0.3.0', '0.3.0', ''],
+  ]) {
+    assert.equal(execFileSync('bash', ['-c', `VERSION='${version}'; ${assignment}; printf '%s' "$DEB_PREFIX"`], { encoding: 'utf8' }), prefix)
+    assert.equal(execFileSync('bash', ['-c', `VERSION='${version}'; RELEASE_FLAGS=(); ${prerelease}; printf '%s' "\${RELEASE_FLAGS[@]}"`], { encoding: 'utf8' }), flags)
+  }
+})
+
+test('Ubuntu package tests install the native window driver used by restart tests', () => {
+  const container = readFileSync(join(repo, 'test/container/run-in-ubuntu.sh'), 'utf8')
+  assert.match(container, /apt-get install[^\n]*\bxdotool\b/)
 })
 
 test('desktop dependency setup installs libsecret-tools', () => {

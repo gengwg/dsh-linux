@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version to prepare (default: next beta or patch)'
+        description: 'Version to prepare (default: next prerelease or patch)'
         required: false
         type: string
   pull_request:
@@ -169,7 +169,7 @@ jobs:
           npm run test:ubuntu
           DEB="dsh-linux_${VERSION}_amd64.deb"
           DEB_VERSION="$(dpkg-deb -f "dist/$DEB" Version)"
-          DEB_PREFIX="${VERSION/-beta./~beta.}"
+          DEB_PREFIX="${VERSION/-/\~}"
           case "$DEB_VERSION" in "$DEB_PREFIX"+*) ;; *) printf 'Package version mismatch: %s\n' "$DEB_VERSION" >&2; exit 1;; esac
       - name: Generate release notes and checksum
         env:
@@ -214,7 +214,7 @@ jobs:
           DEB="dsh-linux_${VERSION}_amd64.deb"
           TAG="v$VERSION"
           RELEASE_FLAGS=()
-          if [[ "$VERSION" == *-beta.* ]]; then RELEASE_FLAGS+=(--prerelease); fi
+          if [[ "$VERSION" == *-* ]]; then RELEASE_FLAGS+=(--prerelease); fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release edit "$TAG" --title "DSH for Linux $VERSION" --notes-file RELEASE.md "${RELEASE_FLAGS[@]}"
             gh release upload "$TAG" "$DEB" SHA256SUMS --clobber
