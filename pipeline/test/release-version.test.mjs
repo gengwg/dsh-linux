@@ -24,10 +24,22 @@ function fixture() {
   return { root, cleanup: () => rmSync(root, { recursive: true, force: true }) }
 }
 
-test('nextVersion increments beta and stable patch versions', () => {
+test('nextVersion increments beta, RC and stable patch versions', () => {
   assert.equal(nextVersion('0.3.0-beta.8'), '0.3.0-beta.9')
+  assert.equal(nextVersion('0.3.0-rc.1'), '0.3.0-rc.2')
   assert.equal(nextVersion('0.3.0'), '0.3.1')
   for (const version of ['v0.3.0', '1.2', '0.3.0-alpha.1', '']) assert.throws(() => nextVersion(version), /invalid version/)
+})
+
+test('setVersion accepts an RC across every manifest', () => {
+  const f = fixture()
+  try {
+    setVersion(f.root, '0.4.0-rc.1')
+    assertVersion(f.root, '0.4.0-rc.1')
+    const lock = JSON.parse(readFileSync(join(f.root, 'shell/package-lock.json'), 'utf8'))
+    assert.equal(lock.version, '0.4.0-rc.1')
+    assert.equal(lock.packages[''].version, '0.4.0-rc.1')
+  } finally { f.cleanup() }
 })
 
 test('setVersion synchronizes all manifests and assertVersion rejects a mismatch', () => {
@@ -54,6 +66,9 @@ test('renderNotes includes installation, previous tag, and changes', () => {
   assert.match(notes, /## Changes since v0\.4\.0-beta\.1/)
   assert.match(notes, /- Fix links \(#22\)\n- Add Cursor \(#19\)/)
   assert.match(notes, /dsh-linux_0\.4\.0-beta\.2_amd64\.deb/)
+  const rc = renderNotes({ version: '0.4.0-rc.1', previousTag: 'v0.4.0-beta.2', subjects: ['Upgrade dsh'] })
+  assert.match(rc, /Prerelease of DSH for Linux/)
+  assert.match(rc, /gh release download v0\.4\.0-rc\.1/)
 })
 
 test('CLI computes the next version and accepts the current manifests', () => {

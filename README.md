@@ -104,7 +104,7 @@ Also keep your ssh config from forwarding your agent to the build user; it runs 
 
 Maintainers can use **Actions → release → Run workflow** to prepare a release. The version input is optional: by default the next beta number (or patch for a stable version) is used. The workflow synchronizes the four version files, runs the full test suite, and opens a `release/v<version>` pull request with the result.
 
-Merging that PR starts a clean build from the merged commit. CI runs the full suite and the Ubuntu 24.04/26.04 package tests, generates the release notes and checksum, and uploads the exact tested artifacts to the `release-package` artifact. The `publish` job then creates or updates the GitHub release. It runs in the `release` environment, so repository settings can require an approval before publication. Beta versions are marked as prereleases.
+Merging that PR starts a clean build from the merged commit. CI runs the full suite and the Ubuntu 24.04/26.04 package tests, generates the release notes and checksum, and uploads the exact tested artifacts to the `release-package` artifact. The `publish` job then creates or updates the GitHub release. It runs in the `release` environment, so repository settings can require an approval before publication. Beta and RC versions are marked as prereleases.
 
 A manually pushed `v<version>` tag follows the same build and publish path, provided all four version files match the tag. Preparation refuses a version whose tag already exists, and an existing tag must point at the tested commit before its release can be updated. Rerunning a release updates its notes and replaces assets only after the new checks pass; it does not create a duplicate tag or release.
 

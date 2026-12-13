@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 const root = resolve(import.meta.dirname, '..')
-const versionPattern = /^(\d+)\.(\d+)\.(\d+)(?:-beta\.(\d+))?$/
+const versionPattern = /^(\d+)\.(\d+)\.(\d+)(?:-(beta|rc)\.(\d+))?$/
 
 function parseVersion(version) {
   const match = versionPattern.exec(version)
@@ -25,7 +25,7 @@ function writeJson(root, path, value) {
 
 export function nextVersion(version) {
   const match = parseVersion(version)
-  if (match[4] !== undefined) return `${match[1]}.${match[2]}.${match[3]}-beta.${Number(match[4]) + 1}`
+  if (match[4] !== undefined) return `${match[1]}.${match[2]}.${match[3]}-${match[4]}.${Number(match[5]) + 1}`
   return `${match[1]}.${match[2]}.${Number(match[3]) + 1}`
 }
 
@@ -60,7 +60,7 @@ export function setVersion(root, version) {
 
 export function renderNotes({ version, previousTag, subjects }) {
   parseVersion(version)
-  const kind = version.includes('-beta.') ? 'Prerelease' : 'Release'
+  const kind = /-(?:beta|rc)\./.test(version) ? 'Prerelease' : 'Release'
   const changes = subjects.length ? subjects.map((subject) => `- ${subject}`).join('\n') : '- Maintenance release.'
   return `${kind} of DSH for Linux, for Ubuntu 24.04 and 26.04.
 
