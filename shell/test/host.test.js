@@ -1,10 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { hostEnv, parseLaunchUrl, redact, remoteAccess, selectEngram, startHost, stopHost, userPath } from '../src/host.js'
+import { hostEnv, parseLaunchUrl, processIdentity, redact, remoteAccess, selectEngram, startHost, stopHost, userPath } from '../src/host.js'
 
 const TOKEN = 'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcdefg'
 
@@ -186,4 +186,123 @@ test('a host that dies, before or after it is ready, takes what it started with 
     await stopHost(child)
     await gone(late)
   } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+const ownerPath = (stateDir) => join(stateDir, 'host/lock/owner.json')
+const readOwner = (stateDir) => JSON.parse(readFileSync(ownerPath(stateDir), 'utf8'))
+
+function lifecycleFixture(t, { stubborn = false } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'host-lifecycle-'))
+  const fake = join(dir, 'fake-dsh.mjs')
+  const marker = join(dir, 'starts.jsonl')
+  const grandchildPid = join(dir, 'grandchild.pid')
+  writeFileSync(fake, `
+    import { appendFileSync, writeFileSync } from 'node:fs'
+    import { spawn } from 'node:child_process'
+    appendFileSync(${JSON.stringify(marker)}, JSON.stringify({ pid: process.pid, owner: process.env.DSH_LINUX_HOST_OWNER }) + '\\n')
+    ${stubborn ? `
+      const child = spawn(process.execPath, ['-e', 'process.on("SIGTERM", () => {}); setInterval(() => {}, 1000)'], { stdio: 'ignore' })
+      writeFileSync(${JSON.stringify(grandchildPid)}, String(child.pid))
+    ` : ''}
+    setTimeout(() => process.stdout.write('dsh web: http://127.0.0.1:4567/?token=${TOKEN}\\n'), 100)
+    setInterval(() => {}, 1000)
+  `)
+  const stateDir = join(dir, 'state')
+  const starts = []
+  const options = (identity = 'same', extra = {}) => ({
+    node: process.execPath, dshBin: fake, profile: 'x', env: process.env, cwd: dir,
+    logFile: join(stateDir, 'dsh.log'), stateDir, identity, timeoutMs: 3000,
+    beforeStart: async () => { starts.push(identity) }, ...extra,
+  })
+  t.after(async () => {
+    try { const record = readOwner(stateDir); await stopHost({ ...record, stateDir }, 100) } catch {}
+    rmSync(dir, { recursive: true, force: true })
+  })
+  return { dir, fake, marker, grandchildPid, stateDir, starts, options }
+}
+
+test('ensure attaches the same host, reports stale identity, and prepares only a new host', async (t) => {
+  const f = lifecycleFixture(t)
+  const first = await startHost(f.options())
+  const second = await startHost(f.options())
+  assert.equal(second.supervisor.pid, first.supervisor.pid)
+  assert.equal(second.url, first.url)
+  assert.equal(second.attached, true)
+  assert.equal(second.stale, false)
+  const stale = await startHost(f.options('changed'))
+  assert.equal(stale.supervisor.pid, first.supervisor.pid)
+  assert.equal(stale.stale, true)
+  assert.deepEqual(f.starts, ['same'])
+  await stopHost(first, 100)
+})
+
+test('racing ensures elect one supervisor and run beforeStart only for its winner', async (t) => {
+  const f = lifecycleFixture(t)
+  const [first, second] = await Promise.all([startHost(f.options()), startHost(f.options())])
+  assert.equal(first.supervisor.pid, second.supervisor.pid)
+  assert.equal(first.url, second.url)
+  assert.deepEqual(f.starts, ['same'])
+  assert.equal(readFileSync(f.marker, 'utf8').trim().split('\n').length, 1)
+  await stopHost(first, 100)
+})
+
+test('a live DSH whose supervisor died is returned for recovery, never duplicated', async (t) => {
+  const f = lifecycleFixture(t)
+  const first = await startHost(f.options())
+  process.kill(first.supervisor.pid, 'SIGKILL')
+  await sleep(100)
+  const orphan = await startHost(f.options())
+  assert.equal(orphan.orphaned, true)
+  assert.equal(orphan.dsh.pid, first.dsh.pid)
+  assert.equal(orphan.dsh.startTime, first.dsh.startTime)
+  assert.equal(readFileSync(f.marker, 'utf8').trim().split('\n').length, 1)
+  await stopHost(orphan, 100)
+})
+
+test('surviving owned grandchildren block reuse and receive bounded SIGKILL cleanup', async (t) => {
+  const f = lifecycleFixture(t, { stubborn: true })
+  const first = await startHost(f.options())
+  const grandchild = Number(readFileSync(f.grandchildPid, 'utf8'))
+  process.kill(first.supervisor.pid, 'SIGKILL')
+  process.kill(first.dsh.pid, 'SIGKILL')
+  await sleep(100)
+  const orphan = await startHost(f.options())
+  assert.equal(orphan.orphaned, true)
+  assert.equal(readFileSync(f.marker, 'utf8').trim().split('\n').length, 1)
+  await stopHost(orphan, 100)
+  assert.throws(() => process.kill(grandchild, 0), /ESRCH/)
+})
+
+test('a reused PID with the wrong start time is not attached or signalled', async (t) => {
+  const f = lifecycleFixture(t)
+  mkdirSync(join(f.stateDir, 'host/lock'), { recursive: true, mode: 0o700 })
+  writeFileSync(ownerPath(f.stateDir), JSON.stringify({
+    version: 1, status: 'starting', nonce: 'old-owner', supervisor: { ...processIdentity(process.pid), startTime: '1' },
+    dsh: null, url: null, identity: 'same',
+  }))
+  const started = await startHost(f.options())
+  assert.notEqual(started.nonce, 'old-owner')
+  assert.equal(started.supervisor.pid === process.pid && started.supervisor.startTime === '1', false)
+  assert.deepEqual(f.starts, ['same'])
+  await stopHost(started, 100)
+})
+
+test('malformed state under a lock fails closed without preparing another host', async (t) => {
+  const f = lifecycleFixture(t)
+  mkdirSync(join(f.stateDir, 'host/lock'), { recursive: true, mode: 0o700 })
+  writeFileSync(ownerPath(f.stateDir), '{not json')
+  await assert.rejects(startHost(f.options()), /host state|owner/)
+  assert.deepEqual(f.starts, [])
+  assert.equal(existsSync(f.marker), false)
+})
+
+test('supervisor argv carries no environment secrets but DSH receives them through the environment', async (t) => {
+  const f = lifecycleFixture(t)
+  const secret = 'argv-must-not-contain-this-secret'
+  const started = await startHost(f.options('same', { env: { ...process.env, DSH_LINUX_TEST_SECRET: secret } }))
+  const cmdline = readFileSync(`/proc/${started.supervisor.pid}/cmdline`, 'utf8')
+  assert.ok(!cmdline.includes(secret) && !cmdline.includes('DSH_LINUX_TEST_SECRET'), cmdline)
+  assert.ok(readFileSync(`/proc/${started.dsh.pid}/environ`, 'utf8').split('\0').includes(`DSH_LINUX_TEST_SECRET=${secret}`))
+  await stopHost(started, 100)
 })

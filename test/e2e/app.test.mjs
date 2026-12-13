@@ -3,11 +3,11 @@
 import { createServer } from 'node:net'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { launchApp, attach, electronBin, MODIFIERS, ARROW_KEY_CODES } from '../support/cdp.mjs'
+import { launchApp, attach, electronBin, appMainPid, MODIFIERS, ARROW_KEY_CODES } from '../support/cdp.mjs'
 import { startMockLlm } from '../support/mock-llm.mjs'
 import { makeHome, mockProviderPatch, vendorEngram, approveImports, fakeClaudePlugins, fakeSsh, runtimeDir } from '../support/dsh-env.mjs'
 import { fakeZenity, clickExpr, dismissNotice, openWorkspace, UI } from '../support/app-ui.mjs'
@@ -1144,6 +1144,207 @@ test('app: a turn in progress shows as running until it ends', { skip }, async (
     await page.waitFor(`${runningSessionsScript}.then((j) => JSON.parse(j).length === 0)`, { what: 'no session running after the turn', timeoutMs: 10_000 })
   } finally {
     await app.kill()
+    await llm.close()
+    h.cleanup()
+    rmSync(join(llmLog, '..'), { recursive: true, force: true })
+  }
+})
+
+test('app: preserves a running turn across Quit cancellation and Restart', { skip }, async () => {
+  const { runningSessionsScript } = await import('../../shell/src/idle-restart.js')
+  const { stopHost } = await import('../../shell/src/host.js')
+  const { createHostClient } = await import('../../shell/src/host-client.js')
+  const llmLog = join(mkdtempSync(join(tmpdir(), 'dsh-app-restart-llm-')), 'llm.jsonl')
+  const llm = await startMockLlm({ log: llmLog, rules: [
+    { when: 'hold the turn', reply: { tool: 'bash', args: { description: 'hold', command: 'while [ ! -f release ]; do sleep 0.2; done; echo HELD-DONE' } } },
+    { when: 'HELD-DONE', reply: { text: 'HELD-CANARY' } },
+  ] })
+  const h = makeHome({ bundles: BUNDLES, patch: mockProviderPatch(llm.url), files: { 'proj/README.md': 'hello\n' } })
+  mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
+  writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
+  const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+  delete env.DISPLAY
+  const app = await launchApp({ env, command: appCommand, checkout: Boolean(appCommand), inspect: !appCommand, persistentDisplay: true })
+  const statePath = join(h.home, '.local/state/dsh-linux/host/lock/owner.json')
+  let hostHandle
+  try {
+    const page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
+    await openWorkspace(page)
+    await page.typeInto('[contenteditable=true]', 'hold the turn')
+    assert.ok(await page.evaluate(clickExpr('Send message')))
+    await page.waitFor(`${runningSessionsScript}.then((j) => JSON.parse(j).length === 1)`, { what: 'the held session', timeoutMs: 10_000 })
+    hostHandle = JSON.parse(readFileSync(statePath, 'utf8'))
+    const hostPid = hostHandle.supervisor.pid
+    let taskPid
+    let processes = []
+    for (let i = 0; i < 100 && !taskPid; i++) {
+      processes = readdirSync('/proc').filter((entry) => /^\d+$/.test(entry)).flatMap((entry) => {
+        const pid = Number(entry)
+        try {
+          const command = readFileSync(`/proc/${pid}/cmdline`, 'utf8')
+          return [{ pid, command }]
+        } catch { return [] }
+      })
+      taskPid = processes.find((entry) => entry.command.includes('while [ ! -f release ]'))?.pid
+      if (!taskPid) await new Promise((r) => setTimeout(r, 100))
+    }
+    assert.ok(taskPid > 0, `the real host-side tool process started: ${JSON.stringify(processes)}`)
+    const shellPid = appMainPid(app.port)
+    const origin = new URL(hostHandle.url).origin
+    const sessionId = await page.evaluate(`(async () => {
+      const rpcId = crypto.randomUUID()
+      const response = await fetch('api/session/list', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ type: 'client-request', rpcId, method: 'session/list', payload: { args: { _request: {} } } }) })
+      const body = await response.json()
+      return body.result.value.items.find((s) => s.running).sessionId
+    })()`)
+    let inspector
+    if (!appCommand) {
+      inspector = await app.attachInspector()
+      await inspector.evaluate(`(async () => {
+        const { Menu, dialog } = require('electron')
+        globalThis.__quitDialogCalls = 0
+        globalThis.__originalQuitDialog = dialog.showMessageBox
+        dialog.showMessageBox = async () => { globalThis.__quitDialogCalls++; return { response: 2 } }
+        Menu.getApplicationMenu().getMenuItemById('quit').click()
+        return true
+      })()`)
+      await inspector.waitFor('globalThis.__quitDialogCalls === 1', { what: 'the real Quit dialog' })
+      for (const [name, pid] of Object.entries({ shellPid, hostPid, taskPid })) assert.doesNotThrow(() => process.kill(pid, 0), `${name} ${pid} survives cancelled Quit`)
+      assert.ok(await page.evaluate('document.body.innerText.includes("hold the turn")'))
+      await inspector.evaluate('(async () => { const { dialog } = require("electron"); dialog.showMessageBox = globalThis.__originalQuitDialog; return true })()')
+    }
+    const requestsBefore = readFileSync(llmLog, 'utf8').trim().split('\n').length
+    const logPath = join(h.home, '.local/state/dsh-linux/dsh.log')
+    const restartLogOffset = readFileSync(logPath, 'utf8').length
+    let restartEvaluation
+    if (appCommand) {
+      const displayEnv = { ...process.env, DISPLAY: app.display }
+      execFileSync('xdotool', ['search', '--name', 'DSH for Linux', 'windowfocus', '--sync'], { env: displayEnv })
+      execFileSync('xdotool', ['key', 'ctrl+alt+r'], { env: displayEnv })
+    }
+    else restartEvaluation = await inspector.evaluate(`(async () => { const { Menu } = require('electron'); const item = Menu.getApplicationMenu().getMenuItemById('restart-shell'); if (!item) return 'missing menu item'; item.click(); return 'clicked' })()`).catch((error) => error.message)
+    inspector?.close()
+    let newShellPid
+    for (let i = 0; i < 200 && !newShellPid; i++) {
+      const pid = appMainPid(app.port)
+      if (pid && pid !== shellPid) newShellPid = pid
+      else await new Promise((r) => setTimeout(r, 100))
+    }
+    assert.ok(newShellPid, `Restart produced a new Electron main process (evaluation: ${restartEvaluation})\n${app.output().slice(-3000)}`)
+    let replacementInspector
+    let reattached
+    let packagedClient
+    if (!appCommand) {
+      replacementInspector = await app.attachInspector()
+      const evaluate = (expression) => replacementInspector.evaluate(`(() => { const w = require('electron').BrowserWindow.getAllWindows()[0]; return w ? w.webContents.executeJavaScript(${JSON.stringify(expression)}) : undefined })()`)
+      const waitFor = async (expression, { timeoutMs = 20_000, what = expression } = {}) => {
+        for (const deadline = Date.now() + timeoutMs; Date.now() < deadline; await new Promise((r) => setTimeout(r, 100))) {
+          if (await evaluate(expression)) return
+        }
+        throw new Error(`timed out waiting for ${what}`)
+      }
+      reattached = { evaluate, waitFor }
+    } else {
+      packagedClient = createHostClient(hostHandle.url)
+      for (let i = 0; i < 200; i++) {
+        if (readFileSync(logPath, 'utf8').slice(restartLogOffset).includes('shell ready')) break
+        if (i === 199) throw new Error('packaged replacement did not finish loading its page')
+        await new Promise((r) => setTimeout(r, 100))
+      }
+      assert.equal((await packagedClient.listRunning()).length, 1)
+    }
+    if (reattached) {
+      await reattached.waitFor('!!document.querySelector("[contenteditable=true]")', { what: 'the reattached session' })
+      assert.equal((await reattached.evaluate('location.origin')), origin)
+    }
+    const currentShellPid = appMainPid(app.port)
+    assert.ok(currentShellPid && currentShellPid !== shellPid, 'the live Electron main is not the original shell')
+    assert.equal(JSON.parse(readFileSync(statePath, 'utf8')).supervisor.pid, hostPid)
+    assert.equal(JSON.parse(readFileSync(statePath, 'utf8')).supervisor.startTime, hostHandle.supervisor.startTime)
+    assert.doesNotThrow(() => process.kill(taskPid, 0), 'the tool process survived Restart')
+    assert.equal(readFileSync(llmLog, 'utf8').trim().split('\n').length, requestsBefore, 'no continuation model request occurred')
+    if (reattached) {
+      const continuedId = await reattached.evaluate(`(async () => {
+        const rpcId = crypto.randomUUID()
+        const response = await fetch('api/session/list', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ type: 'client-request', rpcId, method: 'session/list', payload: { args: { _request: {} } } }) })
+        const body = await response.json()
+        return body.result.value.items.find((s) => s.running).sessionId
+      })()`)
+      assert.equal(continuedId, sessionId)
+    }
+    writeFileSync(join(h.home, 'proj/release'), 'go')
+    if (reattached) {
+      await reattached.waitFor('document.body.innerText.includes("HELD-CANARY")', { what: 'the original turn completed', timeoutMs: 30_000 })
+      await reattached.waitFor(`${runningSessionsScript}.then((j) => JSON.parse(j).length === 0)`, { what: 'the original session is idle', timeoutMs: 10_000 })
+    } else {
+      for (let i = 0; i < 300 && !readFileSync(llmLog, 'utf8').includes('HELD-DONE'); i++) await new Promise((r) => setTimeout(r, 100))
+      assert.match(readFileSync(llmLog, 'utf8'), /HELD-DONE/, 'the original tool result reached the model')
+      for (let i = 0; i < 100 && (await packagedClient.listRunning()).length; i++) await new Promise((r) => setTimeout(r, 100))
+      assert.deepEqual(await packagedClient.listRunning(), [])
+    }
+    replacementInspector?.close()
+    await app.kill()
+    await stopHost(hostHandle, 1000)
+    assert.throws(() => process.kill(hostPid, 0), /ESRCH/, 'cleanup leaves no host behind')
+    assert.throws(() => process.kill(taskPid, 0), /ESRCH/, 'cleanup leaves no sandboxed tool behind')
+  } finally {
+    await app.kill()
+    if (hostHandle) await stopHost(hostHandle, 1000)
+    await llm.close()
+    h.cleanup()
+    rmSync(join(llmLog, '..'), { recursive: true, force: true })
+  }
+})
+
+test('app: keeps a running turn in the background across Quit and a fresh launch', { skip: appCommand ? 'source-only native dialog' : skip }, async () => {
+  const { runningSessionsScript } = await import('../../shell/src/idle-restart.js')
+  const { stopHost } = await import('../../shell/src/host.js')
+  const llmLog = join(mkdtempSync(join(tmpdir(), 'dsh-app-background-llm-')), 'llm.jsonl')
+  const llm = await startMockLlm({ log: llmLog, rules: [
+    { when: 'hold the turn', reply: { tool: 'bash', args: { description: 'hold', command: 'while [ ! -f release ]; do sleep 0.2; done; echo HELD-DONE' } } },
+    { when: 'HELD-DONE', reply: { text: 'HELD-CANARY' } },
+  ] })
+  const h = makeHome({ bundles: BUNDLES, patch: mockProviderPatch(llm.url), files: { 'proj/README.md': 'hello\n' } })
+  mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
+  writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
+  const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+  delete env.DISPLAY
+  const statePath = join(h.home, '.local/state/dsh-linux/host/lock/owner.json')
+  const first = await launchApp({ env, command: appCommand, inspect: true, persistentDisplay: true })
+  let second
+  let hostHandle
+  try {
+    const page = await first.attach((u) => u.startsWith('http://127.0.0.1'))
+    await openWorkspace(page)
+    await page.typeInto('[contenteditable=true]', 'hold the turn')
+    assert.ok(await page.evaluate(clickExpr('Send message')))
+    await page.waitFor(`${runningSessionsScript}.then((j) => JSON.parse(j).length === 1)`, { what: 'the background session', timeoutMs: 10_000 })
+    hostHandle = JSON.parse(readFileSync(statePath, 'utf8'))
+    const origin = new URL(hostHandle.url).origin
+    const inspector = await first.attachInspector()
+    await inspector.evaluate(`(async () => {
+      const { Menu, dialog } = require('electron')
+      dialog.showMessageBox = async () => ({ response: 0 })
+      Menu.getApplicationMenu().getMenuItemById('quit').click()
+      return true
+    })()`)
+    inspector.close()
+    await first.exited()
+    assert.doesNotThrow(() => process.kill(hostHandle.supervisor.pid, 0), 'Quit leaves the host running')
+    const requestsBefore = readFileSync(llmLog, 'utf8').trim().split('\n').length
+    second = await launchApp({ env, command: appCommand, persistentDisplay: true })
+    const reattached = await second.attach((u) => u.startsWith(origin))
+    await reattached.waitFor('!!document.querySelector("[contenteditable=true]")', { what: 'the background session after relaunch' })
+    assert.equal(JSON.parse(readFileSync(statePath, 'utf8')).supervisor.pid, hostHandle.supervisor.pid)
+    assert.equal(JSON.parse(readFileSync(statePath, 'utf8')).supervisor.startTime, hostHandle.supervisor.startTime)
+    assert.equal(readFileSync(llmLog, 'utf8').trim().split('\n').length, requestsBefore, 'background reconnection starts no model turn')
+    await reattached.waitFor(`${runningSessionsScript}.then((j) => JSON.parse(j).length === 1)`, { what: 'the same running session' })
+    writeFileSync(join(h.home, 'proj/release'), 'go')
+    await reattached.waitFor('document.body.innerText.includes("HELD-CANARY")', { what: 'the background turn completed', timeoutMs: 30_000 })
+  } finally {
+    await first.kill()
+    if (second) await second.kill()
+    if (hostHandle) await stopHost(hostHandle, 1000)
     await llm.close()
     h.cleanup()
     rmSync(join(llmLog, '..'), { recursive: true, force: true })

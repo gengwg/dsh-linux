@@ -91,3 +91,60 @@ export function createRestartCoordinator({ listRunning, ask, onPending, isQuitti
     get waiting() { return !!slot?.now },
   }
 }
+
+/**
+ * Strict no-page recovery. A failed activity check is unknown, never idle:
+ * only an explicit 'now' may replace from that state; 'retry' asks again.
+ */
+export function createRecoveryCoordinator({ checkRunning, ask, replace, onPending = () => {}, onCancelled = () => {}, isQuitting = () => false, log = () => {}, intervalMs = 5000 }) {
+  let slot
+  async function request() {
+    if (slot) return 'waiting'
+    slot = {}
+    try {
+      let titles
+      let state
+      try {
+        titles = await checkRunning()
+        if (!titles.length) { await replace(); return 'replaced' }
+        state = 'busy'
+      } catch { state = 'unknown' }
+      const choice = await ask({ state, titles: titles ?? [] })
+      if (choice === 'now') { await replace(); return 'replaced' }
+      if (choice === 'cancel') return 'cancelled'
+      if (choice === 'retry' || state === 'unknown') return 'retry'
+
+      let forced = false
+      let wake
+      let timer
+      slot = { now: () => { forced = true; clearTimeout(timer); wake?.() } }
+      onPending(true)
+      const done = (async () => {
+        while (!isQuitting()) {
+          await new Promise((resolve) => { wake = resolve; timer = setTimeout(resolve, intervalMs) })
+          if (forced) { await replace(); return }
+          try {
+            const running = await checkRunning()
+            if (forced || !running.length) { await replace(); return }
+          } catch {
+            const next = await ask({ state: 'unknown', titles: [] })
+            if (forced || next === 'now') { await replace(); return }
+            if (next === 'cancel') { onCancelled(); return }
+          }
+        }
+      })()
+      done
+        .catch((error) => log(`recovery failed: ${error.message}`))
+        .finally(() => { onPending(false); slot = undefined })
+      return 'waiting'
+    } finally {
+      if (!slot?.now) slot = undefined
+    }
+  }
+  return {
+    request,
+    now: () => slot?.now?.(),
+    get pending() { return !!slot },
+    get waiting() { return !!slot?.now },
+  }
+}

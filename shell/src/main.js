@@ -2,15 +2,18 @@
 // The main process prepares the profile, runs first-run setup once, starts
 // the pinned dsh on loopback and shows it in a locked-down window.
 import { app, BrowserWindow, Menu, Tray, dialog, ipcMain, nativeImage, session, shell } from 'electron'
-import { appendFileSync, existsSync, statSync } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync, statSync } from 'node:fs'
 import { execFile } from 'node:child_process'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { hostEnv, selectEngram, startHost, stopHost, userPath } from './host.js'
+import { hostEnv, processIdentity, selectEngram, startHost, stopHost, userPath } from './host.js'
 import { ensureProfile, dshHome, PROFILE } from './profile.js'
 import { applySetup, keyringAvailable, loadSettingsModule, setupState } from './setup.js'
 import { watchInstall } from './install-watch.js'
-import { createRestartCoordinator, runningSessionsScript, withTimeout } from './idle-restart.js'
+import { createRecoveryCoordinator, createRestartCoordinator, withTimeout } from './idle-restart.js'
+import { createHostClient } from './host-client.js'
+import { createQuitCoordinator } from './quit.js'
+import { createHostMonitor, createReplacementMarker, createShellLifecycle, hostPage, requestRecovery, restartForRecovery } from './lifecycle.js'
 import { aboutPanelOptions } from './about.js'
 import { installPageKeysScript } from './page-keys.js'
 import { opensInBrowser } from './external-link.js'
@@ -26,7 +29,7 @@ const arch = process.arch === 'arm64' ? 'arm64' : 'x64'
 function resourcePaths() {
   const base = process.env.DSH_LINUX_RESOURCES ?? (app.isPackaged ? process.resourcesPath : undefined)
   if (base) {
-    return { runtime: join(base, 'runtime'), node: join(base, 'node/bin/node'), engram: join(base, 'engram/engram'), grafana: join(base, 'mcp-grafana/mcp-grafana'), bin: join(base, 'bin'), icon: join(base, 'icon.png') }
+    return { runtime: join(base, 'runtime'), node: join(base, 'node/bin/node'), engram: join(base, 'engram/engram'), grafana: join(base, 'mcp-grafana/mcp-grafana'), bin: join(base, 'bin'), icon: join(base, 'icon.png'), supervisor: join(base, 'host-process.js') }
   }
   const repo = resolve(here, '../..')
   return {
@@ -36,6 +39,7 @@ function resourcePaths() {
     grafana: join(repo, 'vendor', arch, 'mcp-grafana/mcp-grafana'),
     bin: join(repo, 'vendor', arch, 'bin'),
     icon: join(repo, 'packaging/icons/512x512.png'),
+    supervisor: join(repo, 'shell/src/host-process.js'),
   }
 }
 
@@ -48,10 +52,15 @@ const env = process.env
 const home = env.HOME || homedir()
 const stateDir = join(env.XDG_STATE_HOME || join(home, '.local/state'), 'dsh-linux')
 const logFile = join(stateDir, 'dsh.log')
+const shellLog = (line) => { try { appendFileSync(logFile, `--- ${new Date().toISOString()} shell ${process.pid} ${line}\n`) } catch {} }
+const replacementMarker = createReplacementMarker(stateDir)
 let host
+let hostClient
+let hostMonitor
 let mainWindow
 let tray
 let quitting = false
+let recoveryNeeded = false
 
 // A package upgrade replaces resources/app.asar under the running app (see
 // install-watch.js). Electron's fs treats .asar paths as archives, so stat it raw.
@@ -75,7 +84,7 @@ async function showMain() {
     })
     askingRestart = false
     if (response === 0) {
-      const outcome = await restarts.request(() => { app.relaunch(); quitting = true; app.quit() }, {
+      const outcome = await restarts.request(() => shellLifecycle.restart(false), {
         message: 'Restart DSH for Linux to use the new version', detail: 'DSH is still working:', cancelLabel: 'Later',
       })
       if (outcome === 'restarted') return
@@ -85,13 +94,17 @@ async function showMain() {
   mainWindow?.focus()
 }
 
-// Titles of sessions with a turn running; empty when the page cannot say.
+// Main-process activity checks work without a healthy or compatible page.
+async function queryRunningSessions() {
+  if (!host) return []
+  if (!hostClient) throw new Error('the host has no launch URL')
+  return withTimeout(hostClient.listRunning(), 10_000)
+}
+// The legacy compatible-page restart remains fail-open; strict recovery and
+// explicit Quit call queryRunningSessions directly and preserve unknown.
 async function runningSessions() {
-  const contents = mainWindow?.webContents
-  if (!contents || contents.isDestroyed()) return []
   try {
-    // A stuck page or host would otherwise hold the restart with nothing on screen.
-    return JSON.parse(await withTimeout(contents.executeJavaScript(runningSessionsScript), 10_000))
+    return await queryRunningSessions()
   } catch (error) {
     try { appendFileSync(logFile, `--- ${new Date().toISOString()} could not check for running sessions: ${error.message}\n`) } catch {}
     return []
@@ -110,6 +123,14 @@ function showRestartPending(on) {
   }
   redrawMenus()
 }
+function updateRestartPending() {
+  showRestartPending(restarts.waiting || recoveries.waiting || recoveryNeeded)
+}
+function restartNow() {
+  if (recoveries.pending) recoveries.now()
+  else if (recoveryNeeded) void replaceForRecovery().catch(showStartError)
+  else restarts.now()
+}
 // Linux menus do not redraw on their own after an item changes.
 function redrawMenus() {
   const appMenu = Menu.getApplicationMenu()
@@ -125,10 +146,61 @@ async function askRestart(titles, { message, detail, cancelLabel }) {
   })
   return ['wait', 'now', 'cancel'][response]
 }
+
+function sessionTitles(titles) {
+  return titles.slice(0, 5).map((title) => `• ${title}`).join('\n') + (titles.length > 5 ? `\n…and ${titles.length - 5} more` : '')
+}
+
+async function askQuit({ titles, checked }) {
+  const detail = checked
+    ? `DSH is still working:\n\n${sessionTitles(titles)}\n\nKeeping DSH running lets these tasks continue. Stopping DSH interrupts them.`
+    : 'DSH could not check for running tasks. Stopping DSH will interrupt any work that is still active.'
+  const { response } = await dialog.showMessageBox({
+    type: 'warning', message: 'Quit DSH for Linux?', detail,
+    buttons: ['Quit and keep tasks running', 'Stop tasks and quit', 'Cancel'], defaultId: 0, cancelId: 2,
+  })
+  return ['preserve', 'stop', 'cancel'][response]
+}
+
+async function askRecovery({ state, titles }) {
+  const busy = state === 'busy'
+  const { response } = await dialog.showMessageBox({
+    type: 'question', message: 'The previous DSH host needs to be replaced',
+    detail: busy
+      ? `DSH is still working:\n\n${sessionTitles(titles)}\n\nThe old web page will not be opened. Restart when its work is idle, or stop it now.`
+      : 'DSH could not check for running tasks. Retrying is safe; stopping the previous host and restarting is destructive.',
+    buttons: [busy ? 'Restart when idle' : 'Retry', 'Stop previous host and restart', 'Quit and keep tasks running'],
+    defaultId: 0, cancelId: 2,
+  })
+  return [busy ? 'wait' : 'retry', 'now', 'cancel'][response]
+}
+
 const restarts = createRestartCoordinator({
   listRunning: runningSessions,
   ask: askRestart,
-  onPending: showRestartPending,
+  onPending: updateRestartPending,
+  isQuitting: () => quitting,
+  log: (line) => { try { appendFileSync(logFile, `--- ${new Date().toISOString()} ${line}\n`) } catch {} },
+})
+
+const shellLifecycle = createShellLifecycle({
+  relaunch: () => {
+    try { appendFileSync(logFile, `--- ${new Date().toISOString()} shell ${process.pid} releasing instance lock for relaunch\n`) } catch {}
+    app.releaseSingleInstanceLock()
+    app.relaunch()
+  },
+  quit: () => app.quit(),
+  exit: () => app.exit(0),
+  stop: async () => { await stopCurrentHost(); host = undefined; app.quit() },
+  onQuitting: () => { quitting = true },
+})
+const quitRequests = createQuitCoordinator({ checkRunning: queryRunningSessions, ask: askQuit, quit: (mode) => shellLifecycle.exit(mode) })
+const recoveries = createRecoveryCoordinator({
+  checkRunning: queryRunningSessions,
+  ask: askRecovery,
+  replace: replaceForRecovery,
+  onPending: updateRestartPending,
+  onCancelled: () => { void quitRequests.request() },
   isQuitting: () => quitting,
   log: (line) => { try { appendFileSync(logFile, `--- ${new Date().toISOString()} ${line}\n`) } catch {} },
 })
@@ -230,15 +302,16 @@ function showStartError(error) {
     buttons: ['Retry', 'Open log', 'Quit'], defaultId: 0,
   }).then(({ response }) => {
     if (response === 0) startMain()
-    else if (response === 1) { shell.openPath(logFile); app.quit() }
-    else app.quit()
+    else if (response === 1) { shell.openPath(logFile); void quitRequests.request() }
+    else void quitRequests.request()
   })
 }
 
 async function launchHost(useKeyring) {
   if (!existsSync(paths.node)) throw new Error(`bundled Node is missing at ${paths.node}`)
+  const settings = settingsModule.readSettings(env)
   const extra = { DSH_LINUX_CREDENTIALS: useKeyring ? 'keyring' : 'file' }
-  Object.assign(extra, cursorHostEnv(env, settingsModule.readSettings(env).cursorDelegation === true))
+  Object.assign(extra, cursorHostEnv(env, settings.cursorDelegation === true))
   const engram = selectEngram(env.DSH_LINUX_ENGRAM, join(home, '.local/bin/engram'), paths.engram)
   if (engram) extra.DSH_LINUX_ENGRAM = engram
   if (existsSync(paths.grafana)) extra.DSH_LINUX_MCP_GRAFANA = paths.grafana
@@ -247,41 +320,64 @@ async function launchHost(useKeyring) {
   // your own node and pnpm, if any, still win for your projects' commands.
   extra.PATH = [userPath(env.PATH, home), paths.bin, dirname(paths.node)].filter(Boolean).join(':')
   if (quitting) throw new Error('quitting')
+  let dshVersion = 'unknown'
+  try { dshVersion = JSON.parse(readFileSync(join(paths.runtime, 'node_modules/@deepseek-ai/dsh/package.json'), 'utf8')).version } catch {}
+  const identity = JSON.stringify({
+    app: app.getVersion(), runtime: paths.runtime, dsh: dshVersion,
+    credentials: extra.DSH_LINUX_CREDENTIALS, cursor: settings.cursorDelegation === true,
+    remoteAccess: settings.remoteAccess, engram, grafana: extra.DSH_LINUX_MCP_GRAFANA,
+  })
   let pending
+  hostMonitor?.dispose()
   const started = await startHost({
     node: paths.node,
+    supervisor: paths.supervisor,
     dshBin: join(paths.runtime, 'node_modules/@deepseek-ai/dsh/lib/bin.js'),
     profile: PROFILE,
     env: hostEnv(env, extra),
     cwd: home,
     logFile,
-    remoteAccessSetting: settingsModule.readSettings(env).remoteAccess,
-    onChild: (child, log) => { pending = host = { child, log } },
+    stateDir,
+    identity,
+    beforeStart: () => ensureProfile(env),
+    remoteAccessSetting: settings.remoteAccess,
+    onChild: (child) => { pending = host = { child, stateDir } },
   }).catch((error) => {
     if (host === pending) host = undefined
     throw error
   })
-  host = started
-  started.child.on('exit', (code) => {
-    if (quitting || started.stopping || host?.child !== started.child) return
-    // Its group may still hold MCP servers and commands; stop them before asking.
-    stopHost(started.child).then(() => started.log?.end())
-    host = undefined
-    dialog.showMessageBox({
-      type: 'error', title: 'DSH stopped', message: `The dsh process stopped unexpectedly (code ${code}).`,
-      detail: `Its log is at ${logFile}`, buttons: ['Restart', 'Open log', 'Quit'], defaultId: 0,
-    }).then(({ response }) => {
-      if (response === 0) startMain()
-      else if (response === 1) { shell.openPath(logFile); app.quit() }
-      else app.quit()
+  host = replacementMarker.apply(started)
+  hostClient = started.url ? createHostClient(started.url) : undefined
+  if (!started.orphaned) {
+    hostMonitor = createHostMonitor({
+      handle: started,
+      isAlive: ({ supervisor }) => processIdentity(supervisor.pid).startTime === supervisor.startTime,
+      onExit: (code) => handleHostExit(started, code),
     })
-  })
+  }
   return started
 }
 
+function handleHostExit(started, code) {
+  if (quitting || started.stopping || host !== started) return
+  host = undefined
+  hostClient = undefined
+  // Its group may still hold DSH, MCP servers and commands; stop them before asking.
+  void stopHost(started)
+  dialog.showMessageBox({
+    type: 'error', title: 'DSH stopped', message: `The dsh process stopped unexpectedly (code ${code ?? 'unknown'}).`,
+    detail: `Its log is at ${logFile}`, buttons: ['Restart', 'Open log', 'Quit'], defaultId: 0,
+  }).then(({ response }) => {
+    if (response === 0) startMain()
+    else if (response === 1) { shell.openPath(logFile); void quitRequests.request() }
+    else void quitRequests.request()
+  })
+}
+
 async function openMain(useKeyring) {
-  const { url } = await launchHost(useKeyring)
-  appOrigin = new URL(url).origin
+  const started = await launchHost(useKeyring)
+  const page = hostPage(started, join(here, '../ui/host-waiting.html'))
+  appOrigin = page.kind === 'host' ? new URL(page.url).origin : undefined
   if (!mainWindow || mainWindow.isDestroyed()) {
     const ses = session.fromPartition('persist:dsh-linux')
     lockDownSession(ses)
@@ -301,36 +397,59 @@ async function openMain(useKeyring) {
       if (!quitting && tray) { event.preventDefault(); mainWindow.hide() }
     })
   }
-  await mainWindow.loadURL(url)
+  if (page.kind === 'waiting') {
+    recoveryNeeded = true
+    updateRestartPending()
+    await mainWindow.loadFile(page.path)
+    void requestRecovery(recoveries).then((outcome) => {
+      if (outcome === 'cancelled') return quitRequests.request()
+    }).catch(showStartError)
+    return
+  }
+  recoveryNeeded = false
+  updateRestartPending()
+  await mainWindow.loadURL(page.url)
+  mainStarted()
 }
 
-// (Re)start the host and show it; failures get a dialog instead of vanishing.
+async function replaceForRecovery() {
+  recoveryNeeded = true
+  updateRestartPending()
+  return restartForRecovery({
+    startMain: () => startMain(true),
+    onFailure: () => { recoveryNeeded = true; updateRestartPending() },
+  })
+}
+
+// Ensure/attach the host and show its page or the local recovery view.
 let currentKeyring = false
-// Every path here replaces the current host, so stop it first: a Retry after a
-// page-load error, or a Restart after a crash, must not leave one behind.
-// One at a time: a crash dialog's Restart and Keys and connectors can overlap.
+// One at a time: a crash dialog's Retry and Keys and connectors can overlap.
 let restarting = Promise.resolve()
-function startMain() {
+function startMain(replace = false) {
   restarting = restarting.catch(() => {}).then(async () => {
-    await stopCurrentHost()
-    if (quitting) return
-    await openMain(currentKeyring).catch(showStartError)
+    if (quitting) return false
+    if (replace) await stopCurrentHost()
+    const opened = await openMain(currentKeyring).catch((error) => { showStartError(error); return false })
+    return opened !== false
   })
   return restarting
 }
 
 async function stopCurrentHost() {
+  hostMonitor?.dispose()
+  hostMonitor = undefined
+  hostClient = undefined
   if (!host) return
   const current = host
   current.stopping = true
-  await stopHost(current.child)
-  current.log?.end()
+  await stopHost(current.child ?? current)
   if (host === current) host = undefined
 }
 
 // Settings are read when dsh boots, so applying new ones restarts the host.
 async function restartAfterSettings(message) {
-  await restarts.request(async () => { await stopCurrentHost(); await startMain() }, {
+  replacementMarker.mark()
+  await restarts.request(() => startMain(true), {
     message, detail: 'They take effect when DSH restarts, and DSH is still working:',
   })
 }
@@ -425,44 +544,40 @@ function createTray() {
   tray.setToolTip('DSH for Linux')
   tray.setContextMenu(trayMenu = Menu.buildFromTemplate([
     { label: 'Show DSH', click: () => showMain() },
-    { id: 'restart-now', label: 'Restart now (stops running tasks)', visible: restarts.waiting, click: () => restarts.now() },
+    { id: 'restart-now', label: 'Restart now (stops running tasks)', visible: restarts.waiting || recoveries.waiting || recoveryNeeded, click: restartNow },
+    { id: 'restart-shell', label: 'Restart', click: () => shellLifecycle.restart(true) },
     { label: 'Keys and connectors…', click: () => reconfigure() },
     { label: 'Agent accounts…', click: () => showAgentAccounts() },
     importSessionsMenuItem(() => { void openSessionImport({ mainWindow, showMain }) }),
     typeToFocusItem(),
     { label: 'Open log', click: () => shell.openPath(logFile) },
     { type: 'separator' },
-    { label: 'Quit', click: () => { quitting = true; app.quit() } },
+    { id: 'quit', label: 'Quit', click: () => { void quitRequests.request() } },
   ]))
   tray.on('click', () => showMain())
 }
 
-if (!app.requestSingleInstanceLock()) {
+const hasSingleInstanceLock = app.requestSingleInstanceLock()
+if (!hasSingleInstanceLock) {
   app.quit()
 } else {
   app.on('second-instance', (_event, argv) => { showMain(); if (wantsOncall(argv)) startOncall() })
-  app.on('before-quit', () => { quitting = true })
-  app.on('will-quit', (event) => {
-    if (host?.child && host.child.exitCode === null) {
-      event.preventDefault()
-      stopCurrentHost().finally(() => { host = undefined; app.quit() })
-    }
-  })
+  app.on('before-quit', () => shellLifecycle.beforeQuit())
+  app.on('will-quit', (event) => { void shellLifecycle.willQuit(event) })
   // A terminal or session logout ends us with a signal: take the host down too.
-  for (const sig of ['SIGTERM', 'SIGHUP', 'SIGINT']) process.on(sig, () => { quitting = true; app.quit() })
+  for (const sig of ['SIGTERM', 'SIGHUP', 'SIGINT']) process.on(sig, () => shellLifecycle.exit('stop'))
   // Only once the main window has existed: closing the first-run window must not
   // quit before the host starts (a cancelled setup quits on its own).
-  app.on('window-all-closed', () => { if (!tray && mainWindow) app.quit() })
+  app.on('window-all-closed', () => { if (!tray && mainWindow) void quitRequests.request() })
 
   app.whenReady().then(async () => {
     const settings = settingsModule = await loadSettingsModule(paths.runtime)
     typeToFocus = settings.readSettings(env).typeToFocus !== false
     app.setAboutPanelOptions(aboutPanelOptions({ appVersion: app.getVersion(), runtime: paths.runtime, icon: existsSync(paths.icon) ? paths.icon : undefined }))
     Menu.setApplicationMenu(Menu.buildFromTemplate([
-      { label: 'DSH', submenu: [{ role: 'about', label: 'About DSH for Linux' }, { type: 'separator' }, { label: 'Keys and connectors…', click: () => reconfigure() }, { label: 'Agent accounts…', click: () => showAgentAccounts() }, importSessionsMenuItem(() => { void openSessionImport({ mainWindow, showMain }) }), typeToFocusItem(), { id: 'restart-now', label: 'Restart now (stops running tasks)', visible: false, click: () => restarts.now() }, { role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { label: 'Quit', accelerator: 'Ctrl+Q', click: () => { quitting = true; app.quit() } }] },
+      { label: 'DSH', submenu: [{ role: 'about', label: 'About DSH for Linux' }, { type: 'separator' }, { label: 'Keys and connectors…', click: () => reconfigure() }, { label: 'Agent accounts…', click: () => showAgentAccounts() }, importSessionsMenuItem(() => { void openSessionImport({ mainWindow, showMain }) }), typeToFocusItem(), { id: 'restart-now', label: 'Restart now (stops running tasks)', visible: false, click: restartNow }, { id: 'restart-shell', label: 'Restart', accelerator: 'Control+Alt+R', click: () => shellLifecycle.restart(true) }, { role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { id: 'quit', label: 'Quit', accelerator: 'Ctrl+Q', click: () => { void quitRequests.request() } }] },
       { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' },
     ]))
-    ensureProfile(env)
     const useKeyring = env.DSH_LINUX_CREDENTIALS_OVERRIDE ? env.DSH_LINUX_CREDENTIALS_OVERRIDE === 'keyring' : keyringAvailable()
     currentKeyring = useKeyring
     if (!settings.readSettings(env).setupDone) {
@@ -470,9 +585,10 @@ if (!app.requestSingleInstanceLock()) {
     }
     createTray()
     await startMain()
-    mainStarted()
+    shellLog('shell ready')
     if (wantsOncall(process.argv)) startOncall()
   }).catch((error) => {
+    shellLog(`startup failed: ${error.stack || error.message}`)
     dialog.showErrorBox('DSH for Linux could not start', `${error.message}\n\nLog: ${logFile}`)
     app.quit()
   })
