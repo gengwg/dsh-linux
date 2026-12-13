@@ -47,6 +47,7 @@ module.exports = {
     onlyLoadAppFromAsar: true,
   },
   extraResources: [
+    { from: join(root, 'shell/src/host-process.js'), to: 'host-process.js' },
     { from: join(root, 'runtime'), to: 'runtime', filter: ['package.json', 'package-lock.json'] },
     { from: join(vendor, 'node/bin/node'), to: 'node/bin/node' },
     { from: join(vendor, 'node/LICENSE'), to: 'node/LICENSE' },
