@@ -8,3 +8,5 @@ cd runtime
 # npm treats an unchanged version as up to date; drop the copies to refresh them.
 rm -rf node_modules/dsh-linux-bundle node_modules/dsh-linux-plugins node_modules/dsh-session-nav
 npm install --install-links --ignore-scripts --no-audit --no-fund --loglevel=error
+cd ..
+node scripts/patch-account-launcher.mjs runtime

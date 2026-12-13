@@ -173,7 +173,9 @@ check('regenerate presets from upstream', () => {
   if (r.status !== 0) return { ok: false, detail: r.stderr.slice(-400) }
   // The generated presets and local packages go into their runtime copies too.
   const s = sh('sh', ['-c', 'rm -rf node_modules/dsh-linux-bundle node_modules/dsh-linux-plugins node_modules/dsh-session-nav && npm install --install-links --ignore-scripts --no-audit --no-fund --loglevel=error'], { cwd: join(work, 'runtime') })
-  return { ok: s.status === 0, detail: s.status === 0 ? undefined : s.stderr.slice(-300) }
+  if (s.status !== 0) return { ok: false, detail: s.stderr.slice(-300) }
+  const p = sh(process.execPath, [join(work, 'scripts/patch-account-launcher.mjs'), join(work, 'runtime')], { cwd: work })
+  return { ok: p.status === 0, detail: p.status === 0 ? undefined : p.stderr.slice(-300) }
 })
 
 // Our plugins import upstream packages by name from the runtime's top level.
