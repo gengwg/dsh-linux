@@ -87,6 +87,11 @@ test('release workflow checks Debian RC versions and marks RC releases as prerel
   }
 })
 
+test('Ubuntu package tests install the native window driver used by restart tests', () => {
+  const container = readFileSync(join(repo, 'test/container/run-in-ubuntu.sh'), 'utf8')
+  assert.match(container, /apt-get install[^\n]*\bxdotool\b/)
+})
+
 test('desktop dependency setup installs libsecret-tools', () => {
   for (const job of ['prepare', 'build']) {
     const run = steps(job)
