@@ -21,6 +21,11 @@
     - id: dsh-linux-connector-approvals
       name: dsh-linux-plugins/connector-approvals
 
+    # Teamwork opts in new root sessions through its header or composer selection.
+    # Only sessions this plugin enabled are disabled again on a preset switch.
+    - id: dsh-linux-teamwork
+      name: dsh-linux-plugins/teamwork
+
     # File tools refuse credential locations (~/.ssh, keyrings, CLI tokens; the
     # list is in dsh-linux-plugins/secret-paths.cjs). The sandbox row below
     # hides the same paths from commands.

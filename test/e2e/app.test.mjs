@@ -376,6 +376,70 @@ test('app: Agent accounts manages Cursor securely', { skip }, async () => {
   }
 })
 
+test('app: Teamwork preset enables shared tasks only for that preset', { skip }, async () => {
+  const log = join(mkdtempSync(join(tmpdir(), 'dsh-teamwork-preset-')), 'llm.jsonl')
+  const llm = await startMockLlm({ log, rules: [
+    { when: 'preset build switch check', reply: { text: 'PRESET-BUILD-SWITCH-CHECKED' } },
+    { when: 'preset team check', reply: { text: 'PRESET-TEAM-CHECKED' } },
+    { when: 'preset build check', reply: { text: 'PRESET-BUILD-CHECKED' } },
+  ] })
+  const h = makeHome({ bundles: BUNDLES, patch: mockProviderPatch(llm.url), files: { 'proj/README.md': 'hello\n' } })
+  mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
+  writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
+  const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+  delete env.DISPLAY
+  const app = await launchApp({ env, command: appCommand, checkout: Boolean(appCommand) })
+  const requests = () => existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line)) : []
+  const requestFor = (prompt) => requests().find((request) => JSON.stringify(request.messages).includes(prompt) && !JSON.stringify(request.messages).includes('Generate the session title'))
+  const names = (request) => request.tools.map((tool) => tool.function.name)
+  const chooseMode = async (current, next) => {
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    const actual = await page.evaluate(`[...document.querySelectorAll('button')].map((b) => b.innerText.trim()).find((text) => ['Build', 'Teamwork'].includes(text))`)
+    if (actual === next) return
+    current = actual || current
+    await page.evaluate(`(() => { const b = [...document.querySelectorAll('button')].find((b) => b.innerText.trim() === ${JSON.stringify(current)}); if (!b) return false; b.click(); return true })()`)
+    await page.waitFor(clickExpr(next), { what: `${next} in the preset menu` }).catch(async (error) => {
+      throw new Error(`${error.message}\nvisible: ${(await page.evaluate('document.body.innerText')).slice(-1600)}`)
+    })
+    assert.ok(await page.evaluate(clickExpr(next)))
+    await page.press('Escape')
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    await page.waitFor(`[...document.querySelectorAll('button')].some((b) => b.innerText.trim() === ${JSON.stringify(next)})`, { what: `${next} selected` })
+  }
+  let page
+  try {
+    page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
+    await openWorkspace(page)
+    await chooseMode('Build', 'Teamwork')
+    await chooseMode('Teamwork', 'Build')
+    await page.typeInto('[contenteditable=true]', 'preset build switch check')
+    assert.ok(await page.evaluate(clickExpr('Send message')))
+    await page.waitFor('document.body.innerText.includes("PRESET-BUILD-SWITCH-CHECKED")', { what: 'the Teamwork-to-Build response' })
+    assert.ok(!names(requestFor('preset build switch check')).includes('team_task_create'), 'switching back to Build left task tools enabled')
+
+    await page.press('n', { code: 'KeyN', keyCode: 78, modifiers: MODIFIERS.CTRL })
+    await page.waitFor('!!document.querySelector("[contenteditable=true]")', { what: 'a fresh Teamwork session' })
+    await chooseMode('Build', 'Teamwork')
+    await page.typeInto('[contenteditable=true]', 'preset team check')
+    assert.ok(await page.evaluate(clickExpr('Send message')))
+    await page.waitFor('document.body.innerText.includes("PRESET-TEAM-CHECKED")', { what: 'the Teamwork response' })
+    assert.ok(names(requestFor('preset team check')).includes('team_task_create'), `Teamwork did not include task tools on its first step\n${readFileSync(join(h.home, '.local/state/dsh-linux/dsh.log'), 'utf8').slice(-4000)}`)
+
+    await page.press('n', { code: 'KeyN', keyCode: 78, modifiers: MODIFIERS.CTRL })
+    await page.waitFor('!!document.querySelector("[contenteditable=true]")', { what: 'a fresh Build session' })
+    await chooseMode('Teamwork', 'Build')
+    await page.typeInto('[contenteditable=true]', 'preset build check')
+    assert.ok(await page.evaluate(clickExpr('Send message')))
+    await page.waitFor('document.body.innerText.includes("PRESET-BUILD-CHECKED")', { what: 'the Build response' })
+    assert.ok(!names(requestFor('preset build check')).includes('team_task_create'), 'Build enabled task tools without an explicit Teamwork selection')
+  } finally {
+    await app.kill()
+    await llm.close()
+    h.cleanup()
+    rmSync(join(log, '..'), { recursive: true, force: true })
+  }
+})
+
 test('app: Agent accounts restores controls after an IPC rejection', { skip }, async () => {
   const h = makeHome({ bundles: BUNDLES })
   const bin = join(h.home, 'fake-cursor-bin')
