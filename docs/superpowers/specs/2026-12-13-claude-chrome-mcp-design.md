@@ -105,8 +105,8 @@ is added in this version.
 2. `shell/src/main.js` sets `DSH_LINUX_CLAUDE_CHROME` to the absolute executable
    path only when the setting is enabled and discovery succeeds. Otherwise the
    value is empty.
-3. `bundle/cordis.patch.yml` mounts `@deepseek-ai/dsh-mcp-client` only when that
-   value is nonempty, with:
+3. The connector-approvals plugin starts `@deepseek-ai/dsh-mcp-client` only when
+   that value is nonempty, with:
    - `serverName: claude-chrome`
    - `transport: stdio`
    - the discovered absolute `command`
@@ -119,6 +119,8 @@ is added in this version.
 4. The host identity includes `extra.DSH_LINUX_CLAUDE_CHROME`, so changing the
    setting or executable path marks a preserved host stale instead of silently
    reusing the old configuration.
+   Browser registration shares the approval plugin's lifecycle: disabling
+   `dsh-linux-connector-approvals` leaves no MCP process or browser tools.
 5. No Claude credential is copied into the patch or child environment. The MCP
    process uses the user's own Claude installation and account, outside DSH
    Linux's command sandbox, as other MCP servers already do.
@@ -275,10 +277,9 @@ code 0 and no failures. Its final suite reported 89 passes and 2 expected skips
 4. Test that the MCP row is absent without opt-in and uses the absolute command,
    dedicated flag, eager loading, and timeouts when enabled.
 5. Use an MCP fixture with faithful required schemas. Assert the Chrome-specific
-   denial reason for direct and batched JavaScript, and run a control with the
-   approval plugin disabled proving those identical valid calls reach the
-   fixture. This distinguishes the new guard from generic headless approval or
-   schema failures.
+   denial reason for direct and batched JavaScript, and verify that disabling
+   the approval provider leaves the MCP row inactive with no fixture calls.
+   This proves both denial before execution and fail-closed registration.
 6. Launch the real shell with a fake CLI to prove the setting reaches the MCP
    process, inherited environment cannot enable it, and changing the setting
    replaces the preserved host identity.
@@ -334,7 +335,7 @@ code 0 and no failures. Its final suite reported 89 passes and 2 expected skips
   deliberately inspected or closed.
 
 Automated evidence on 2026-12-13: the focused real-DSH fixture denial and
-no-policy control both passed, and `npm run test:unit` passed (115 plugin, 28
+disabled-provider fail-closed control both passed, and `npm run test:unit` passed (115 plugin, 28
 session-navigation, and 130 shell/bundle tests). These prove the configured
 transport and pre-execution JavaScript policy, not live site permission or
 browsing. A later broad `npm test` was stopped at the lead's request to keep

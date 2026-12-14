@@ -28,7 +28,7 @@
 1. A batch hiding JavaScript or a write among reads must not execute any part of the batch. Pinned in Tasks 3 and 4.
 2. `clear`, `createIfEmpty`, and screenshot disk writes must not slip through read-only rules. Pinned in Task 3.
 3. Disabled enablement, missing CLI, non-executable or relative CLI paths, inherited environment values, and preserved hosts with stale settings must fail closed. Pinned in Tasks 1, 2, and 5.
-4. Unknown future tools and malformed batches must ask rather than bypass policy. Guard-specific denial reasons and a no-policy control distinguish denial from schema failure. Pinned in Tasks 3 and 4.
+4. Unknown future tools and malformed batches must ask rather than bypass policy. Guard-specific denial reasons and a disabled-provider fail-closed control prove the boundary. Pinned in Tasks 3 and 4.
 5. A fresh origin that triggers Claude site permission must not hang or be reported as working without evidence. Pinned in Task 6.
 
 ---
@@ -82,10 +82,10 @@ Expected: no whitespace errors; only the discovery and handoff changes are prese
 
 ---
 
-### Task 2: Gated MCP composition
+### Task 2: Lifecycle-owned MCP startup
 
 **Files:**
-- Modify: `bundle/cordis.patch.yml`
+- Modify: `plugins/src/connector-approvals.js`
 - Create: `bundle/test/claude-chrome.test.js`
 
 **Interfaces:**
@@ -94,31 +94,29 @@ Expected: no whitespace errors; only the discovery and handoff changes are prese
 
 - [ ] **Step 1: Write the failing composition test**
 
-Parse `bundle/cordis.patch.yml` with the same custom `!!js` tag handling as `bundle/test/cursor.test.js`. Require one row with:
+Assert that no top-level `mcp-claude-in-chrome` row exists, and that `connector-approvals.js` contains the lifecycle-owned startup with:
 
 ```js
-assert.equal(row.id, 'mcp-claude-in-chrome')
-assert.equal(row.name, '@deepseek-ai/dsh-mcp-client')
-assert.equal(row.disabled.src, '!process.env.DSH_LINUX_CLAUDE_CHROME')
-assert.equal(row.config.serverName, 'claude-chrome')
-assert.equal(row.config.transport, 'stdio')
-assert.equal(row.config.command.src, 'process.env.DSH_LINUX_CLAUDE_CHROME')
-assert.deepEqual(row.config.args, ['--claude-in-chrome-mcp'])
-assert.equal(row.config.startupTimeoutMs, 15000)
-assert.equal(row.config.toolCallTimeoutMs, 120000)
-assert.equal(row.config.failOnStartupError, true)
-assert.equal(row.config.toolLoading, 'eager')
-assert.deepEqual(row.config.reconnect, { enabled: false })
+assert.equal(inserted.find((row) => row.id === 'mcp-claude-in-chrome'), undefined)
+assert.match(source, /const command = process\.env\.DSH_LINUX_CLAUDE_CHROME/)
+assert.match(source, /ctx\.plugin\(McpClient/)
+assert.match(source, /serverName: 'claude-chrome'/)
+assert.match(source, /args: \['--claude-in-chrome-mcp'\]/)
+assert.match(source, /startupTimeoutMs: 15000/)
+assert.match(source, /toolCallTimeoutMs: 120000/)
+assert.match(source, /failOnStartupError: true/)
+assert.match(source, /toolLoading: 'eager'/)
+assert.match(source, /reconnect: \{ enabled: false \}/)
 ```
 
-- [ ] **Step 2: Run the test and verify the row is absent**
+- [ ] **Step 2: Run the test and verify lifecycle startup is absent**
 
 Run: `node --test bundle/test/claude-chrome.test.js`
-Expected: FAIL with `missing mcp-claude-in-chrome Host row`.
+Expected: FAIL because the lifecycle-owned startup is missing.
 
-- [ ] **Step 3: Insert the MCP row**
+- [ ] **Step 3: Start the MCP child inside connector approvals**
 
-Add the exact configuration from Step 1 to `bundle/cordis.patch.yml` under an `insert` block. Set `reconnect.enabled: false` and do not add environment credentials.
+Implement `ctx.plugin(McpClient, ...)` in `connector-approvals.apply`, gated on `process.env.DSH_LINUX_CLAUDE_CHROME`, with the exact configuration from Step 1 and `reconnect.enabled: false`. Do not add environment credentials or a top-level MCP row.
 
 - [ ] **Step 4: Run composition and existing bundle tests**
 
@@ -127,8 +125,8 @@ Expected: all tests PASS.
 
 - [ ] **Step 5: Review the task diff without committing**
 
-Run: `git diff --check && git diff -- bundle/cordis.patch.yml bundle/test/claude-chrome.test.js`
-Expected: no whitespace errors and only the gated MCP addition. Leave uncommitted.
+Run: `git diff --check && git diff -- plugins/src/connector-approvals.js bundle/test/claude-chrome.test.js`
+Expected: no whitespace errors and only the lifecycle-owned MCP addition. Leave uncommitted.
 
 ---
 
@@ -190,7 +188,7 @@ Expected: no whitespace errors and no unrelated policy changes. Leave uncommitte
 - Modify: `test/e2e/headless.test.mjs`
 
 **Interfaces:**
-- Consumes: Task 2's MCP row and Task 3's policy.
+- Consumes: Task 2's lifecycle-owned MCP startup and Task 3's policy.
 - Produces: a fixture log proving which calls reached the MCP server.
 
 - [ ] **Step 1: Add a failing end-to-end test**
@@ -208,7 +206,7 @@ const batch = { actions: [
 
 Script `read_page`, direct `javascript_tool`, then `browser_batch`. Require the model to receive `PAGE-CANARY` and the exact denial reason `Claude in Chrome JavaScript is disabled by dsh-linux policy` for both attempts. Set `CLAUDE_CHROME_FIXTURE_LOG` inside the throwaway home.
 
-Add a control with `dsh-linux-connector-approvals` disabled. The identical valid direct and batched calls must reach the fixture, proving the denial assertion cannot pass through generic headless approval or schema failure.
+Add a control with `dsh-linux-connector-approvals` disabled. The MCP row must stay inactive and no calls may reach the fixture, proving registration fails closed when the approval provider is unavailable.
 
 - [ ] **Step 2: Run the test before adding the fixture**
 
@@ -228,7 +226,7 @@ Run:
 node --test --test-concurrency=1 --test-name-pattern='Claude in Chrome' test/e2e/headless.test.mjs
 ```
 
-Expected: PASS; the model receives all 20 tools, `PAGE-CANARY` and both exact denial reasons reach it, the guarded log contains `read_page` only, and the control log contains both otherwise-identical JavaScript and batch calls.
+Expected: PASS; the model receives all 20 tools, `PAGE-CANARY` and both exact denial reasons reach it, the guarded log contains `read_page` only, and the disabled-provider control has no tool calls or process-start marker.
 
 - [ ] **Step 5: Review the task diff without committing**
 
@@ -243,7 +241,7 @@ Expected: no whitespace errors. Leave uncommitted.
 - Modify: `test/e2e/app.test.mjs`
 
 **Interfaces:**
-- Consumes: Task 1's shell discovery and identity, Task 2's MCP row, and Task 4's executable fixture.
+- Consumes: Task 1's shell discovery and identity, Task 2's lifecycle-owned MCP startup, and Task 4's executable fixture.
 - Produces: launch-level proof that the setting reaches the MCP process and changing it replaces the preserved host identity.
 
 - [ ] **Step 1: Add the launch-level regression test**

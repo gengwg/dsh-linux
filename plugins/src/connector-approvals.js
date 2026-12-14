@@ -4,6 +4,7 @@
 // it does is treated as a write: mail, chat and documents are attacker-writable
 // text, so an injected instruction must not turn into an unreviewed action.
 import z from '@deepseek-ai/schemastery'
+import * as McpClient from '@deepseek-ai/dsh-mcp-client'
 
 export const name = 'dsh-linux-connector-approvals'
 export const inject = ['tools']
@@ -165,7 +166,7 @@ export function preview(args, max) {
   return text.length > max ? `${text.slice(0, max)}… (${text.length - max} more characters)` : text
 }
 
-export function apply(ctx, config) {
+export async function apply(ctx, config) {
   const effective = { ...config, chromeEnabled: config.chromeEnabled || Boolean(process.env.DSH_LINUX_CLAUDE_CHROME) }
   // Denials are enforced by a guard, which dsh checks after pre-execute policy
   // and approval resolve but before dispatch, so a denied call never reaches the
@@ -185,4 +186,21 @@ export function apply(ctx, config) {
       reason: `Connector "${verdict.parsed.server}" wants to run ${verdict.parsed.tool}, which can change data outside this machine.${summary} It will send:\n${preview(exec.arguments, config.maxPreviewChars)}`,
     }
   })
+  // Browser registration shares the approval plugin's lifecycle. If this plugin
+  // is disabled, no Claude MCP process can start and no browser tools exist.
+  const command = process.env.DSH_LINUX_CLAUDE_CHROME
+  if (command) {
+    const child = ctx.plugin(McpClient, {
+      serverName: 'claude-chrome',
+      transport: 'stdio',
+      command,
+      args: ['--claude-in-chrome-mcp'],
+      startupTimeoutMs: 15000,
+      toolCallTimeoutMs: 120000,
+      failOnStartupError: true,
+      toolLoading: 'eager',
+      reconnect: { enabled: false },
+    })
+    await child.await()
+  }
 }

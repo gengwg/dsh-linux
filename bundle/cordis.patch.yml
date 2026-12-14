@@ -136,27 +136,6 @@
         permission: reject
         env: {}
 
-# Optional Claude in Chrome MCP server. The shell supplies the CLI's absolute
-# path only after the user opts in; Chrome and the Claude extension still own
-# the login. Reconnect stays off, so failed tools stay unavailable until the
-# Host and its one MCP process are replaced. Quit and stop background work,
-# then relaunch; a new Session or shell Restart
-# keeps the existing Host and does not recover the MCP process.
-- insert:
-    - id: mcp-claude-in-chrome
-      name: '@deepseek-ai/dsh-mcp-client'
-      disabled: !!js "!process.env.DSH_LINUX_CLAUDE_CHROME"
-      config:
-        serverName: claude-chrome
-        transport: stdio
-        command: !!js "process.env.DSH_LINUX_CLAUDE_CHROME"
-        args: ['--claude-in-chrome-mcp']
-        startupTimeoutMs: 15000
-        toolCallTimeoutMs: 120000
-        failOnStartupError: true
-        toolLoading: eager
-        reconnect: { enabled: false }
-
 # Models: the first-run key decides the starting model, and only providers the
 # user added a key for appear in the model picker. Both are defaults; the
 # Models page writes the user's layer, which wins.
