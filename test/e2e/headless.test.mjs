@@ -198,7 +198,7 @@ test('worktrees: the model starts a task in its own checkout, and later commands
     rules: [
       // First match wins, and the command's output names the branch: WT-DONE goes first.
       { when: 'WT-DONE', reply: { text: 'FINISHED' } },
-      { when: 'fix the thing', reply: { tool: 'create_worktree', args: { name: 'fix-thing' } } },
+      { when: 'fix the thing', reply: { tool: 'enter_worktree', args: { name: 'fix-thing' } } },
       { when: 'fix-thing', reply: { tool: 'bash', args: { description: 'work in the checkout', command: 'echo fixed > fixed.txt && git branch --show-current && echo WT-DONE' } } },
       { when: (text) => /approv|sandbox|denied|permission|unknown tool|not found/i.test(text), reply: { text: 'FINISHED' } },
     ],
@@ -211,7 +211,7 @@ test('worktrees: the model starts a task in its own checkout, and later commands
     assert.equal(results[0].code, 0, results[0].stderr)
     const checkout = join(h.home, 'proj/.agents/worktrees/fix-thing')
     const toolResults = requests.flatMap((r) => r.messages.filter((m) => m.role === 'tool').map((m) => String(m.content).slice(0, 600)))
-    assert.ok(existsSync(join(checkout, 'fixed.txt')), `the command after create_worktree did not run in the new checkout; tool results: ${JSON.stringify([...new Set(toolResults)])}`)
+    assert.ok(existsSync(join(checkout, 'fixed.txt')), `the command after enter_worktree did not run in the new checkout; tool results: ${JSON.stringify([...new Set(toolResults)])}`)
     assert.ok(!existsSync(join(h.home, 'proj/fixed.txt')), 'the command ran in the original checkout')
     assert.match(execFileSync('git', ['worktree', 'list'], { cwd: join(h.home, 'proj'), encoding: 'utf8' }), /\.agents\/worktrees\/fix-thing +\w+ \[fix-thing\]/)
   } finally { h.cleanup() }
@@ -417,6 +417,12 @@ test('session import: queued Claude history resumes with the current DSH model a
     assert.ok(settings.sessionImportStatus, `queue did not finish: ${warm.stderr}\nsettings: ${JSON.stringify(settings)}`)
     assert.equal(settings.sessionImportStatus.imported.length, 1, warm.stderr)
     const sessionId = importedSessionId(selection.source, selection.id)
+    // The session list reads titles only from the projection cache; it never refolds a log.
+    const storages = join(h.dshHome, 'storages')
+    const cached = readdirSync(storages, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile() && join(entry.parentPath, entry.name).includes('session_projcache'))
+      .map((entry) => readFileSync(join(entry.parentPath, entry.name), 'utf8')).join('\n')
+    assert.ok(cached.includes(sessionId), 'the import left no projection cache row, so the session list would show it without a title')
     const resumed = await runDsh(h, ['--session-id', sessionId, 'continue now'], { cwd: join(h.home, 'proj'), env: { PATH: '/usr/bin:/bin' } })
     assert.equal(resumed.code, 0, resumed.stderr)
     assert.match(resumed.stdout, /IMPORT-RESUME-DONE/)

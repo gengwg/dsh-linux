@@ -3,9 +3,13 @@
 // moves with dsh: a stale one left at the top level would shadow dsh's own copy.
 // pi-ai carries the static model catalogs of the built-in providers (OpenRouter
 // and others), so a pinned copy hides every model added since.
+// Local file: packages (the bundle, our plugins) go too: their entries record
+// the dependencies from the last install, and npm would trust those over the
+// package.json the pipeline just pinned to the candidate.
 const FOLLOWED = /(^|\/)node_modules\/(@deepseek-ai\/[^/]+|@earendil-works\/pi-ai)$/
 
 export function dropFollowed(lock) {
-  const packages = Object.fromEntries(Object.entries(lock.packages ?? {}).filter(([key]) => !FOLLOWED.test(key)))
+  const packages = Object.fromEntries(Object.entries(lock.packages ?? {})
+    .filter(([key, entry]) => !FOLLOWED.test(key) && !entry.resolved?.startsWith('file:')))
   return { ...lock, packages }
 }

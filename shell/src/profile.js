@@ -1,7 +1,7 @@
 // The dsh profile this app boots: upstream's base and web app bundles plus ours.
 // It lives beside any profiles the user already has in $DSH_HOME, and only its
 // bundle list is ours to keep current; the user's patch layer is never touched.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
@@ -42,9 +42,17 @@ export function ensureProfile(env = process.env) {
     writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`)
     if (action === 'unchanged') action = 'repaired'
   }
-  if (!existsSync(join(dir, 'cordis.yml'))) writeFileSync(join(dir, 'cordis.yml'), '[]\n')
-  if (!existsSync(join(dir, 'cordis.patch.yml'))) {
-    writeFileSync(join(dir, 'cordis.patch.yml'), '# Your patch layer for the DSH for Linux profile, applied after every bundle.\n[]\n')
-  }
+  seed(join(dir, 'cordis.yml'), '[]\n')
+  seed(join(dir, 'cordis.patch.yml'), '# Your patch layer for the DSH for Linux profile, applied after every bundle.\n[]\n')
   return { dir, action }
+}
+
+// A symlink whose target is missing means the user keeps this file elsewhere (a
+// dotfiles checkout): say so rather than writing a default through the link.
+function seed(path, content) {
+  if (existsSync(path)) return
+  if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) {
+    throw new Error(`${path} is a symlink to ${readlinkSync(path)}, which does not exist`)
+  }
+  writeFileSync(path, content)
 }

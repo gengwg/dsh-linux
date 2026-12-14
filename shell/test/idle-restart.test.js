@@ -190,3 +190,68 @@ test('coordinator log: a quit during the wait drops the restart', async () => {
   await settle(restarts)
   assert.deepEqual(logs(events), ['restart waits for 1 running session(s)', 'restart dropped: quitting'])
 })
+
+test('strict recovery: unknown offers retry and never replaces automatically', async () => {
+  const { createRecoveryCoordinator } = await import('../src/idle-restart.js')
+  const states = []
+  let replaced = 0
+  const recovery = createRecoveryCoordinator({
+    checkRunning: async () => { throw new Error('unavailable') },
+    ask: async ({ state }) => { states.push(state); return 'retry' },
+    replace: async () => { replaced++ },
+  })
+  assert.equal(await recovery.request(), 'retry')
+  assert.deepEqual(states, ['unknown'])
+  assert.equal(replaced, 0)
+})
+
+test('strict recovery: unknown is replaced only by an explicit destructive choice', async () => {
+  const { createRecoveryCoordinator } = await import('../src/idle-restart.js')
+  let replaced = 0
+  const recovery = createRecoveryCoordinator({
+    checkRunning: async () => { throw new Error('unavailable') },
+    ask: async ({ state }) => { assert.equal(state, 'unknown'); return 'now' },
+    replace: async () => { replaced++ },
+  })
+  assert.equal(await recovery.request(), 'replaced')
+  assert.equal(replaced, 1)
+})
+
+test('strict recovery: a failed drain check asks before polling can continue', async () => {
+  const { createRecoveryCoordinator } = await import('../src/idle-restart.js')
+  let checks = 0
+  const states = []
+  let replaced = 0
+  const recovery = createRecoveryCoordinator({
+    checkRunning: async () => {
+      checks++
+      if (checks === 2) throw new Error('unavailable')
+      return checks === 1 ? ['Busy'] : []
+    },
+    ask: async ({ state }) => { states.push(state); return state === 'unknown' ? 'retry' : 'wait' },
+    replace: async () => { replaced++ },
+    intervalMs: 1,
+  })
+  assert.equal(await recovery.request(), 'waiting')
+  while (recovery.pending) await new Promise((r) => setTimeout(r, 5))
+  assert.deepEqual(states, ['busy', 'unknown'])
+  assert.equal(replaced, 1)
+})
+
+test('strict recovery: background Quit during a pending unknown reaches its cancellation hook', async () => {
+  const { createRecoveryCoordinator } = await import('../src/idle-restart.js')
+  let checks = 0
+  let cancelled = 0
+  let replaced = 0
+  const recovery = createRecoveryCoordinator({
+    checkRunning: async () => { checks++; if (checks === 2) throw new Error('unavailable'); return ['Busy'] },
+    ask: async ({ state }) => state === 'unknown' ? 'cancel' : 'wait',
+    replace: async () => { replaced++ },
+    onCancelled: () => { cancelled++ },
+    intervalMs: 1,
+  })
+  assert.equal(await recovery.request(), 'waiting')
+  while (recovery.pending) await new Promise((r) => setTimeout(r, 5))
+  assert.equal(cancelled, 1)
+  assert.equal(replaced, 0)
+})

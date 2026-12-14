@@ -1,25 +1,27 @@
 // End-to-end through the real desktop app: Electron under Xvfb, the official
 // dsh web UI, our bundle, a scripted model, driven over CDP like a user would.
+import { createServer } from 'node:net'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { launchApp, attach, electronBin } from '../support/cdp.mjs'
+import { launchApp, attach, electronBin, appMainPid, MODIFIERS, ARROW_KEY_CODES } from '../support/cdp.mjs'
 import { startMockLlm } from '../support/mock-llm.mjs'
 import { makeHome, mockProviderPatch, vendorEngram, approveImports, fakeClaudePlugins, fakeSsh, runtimeDir } from '../support/dsh-env.mjs'
-import { fakeZenity, clickExpr, openWorkspace, UI } from '../support/app-ui.mjs'
+import { fakeZenity, clickExpr, dismissNotice, openWorkspace, UI } from '../support/app-ui.mjs'
 import { PORTAL_TIMEOUT_MESSAGE, PORTAL_TIMEOUT_MS } from '../../shell/src/external-link.js'
 
 const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux-bundle']
 const fixture = resolve(import.meta.dirname, '../support/mcp-fixture.mjs')
 const have = (b) => spawnSync('sh', ['-c', `command -v ${b}`]).status === 0
 const canRun = have('xvfb-run') && (!!process.env.DSH_LINUX_APP || existsSync(resolve(import.meta.dirname, '../../shell/node_modules/electron/dist/electron')))
+const skip = canRun ? false : 'needs xvfb-run and the Electron binary (npm run setup)'
 // The app under test: the checkout by default, or an installed binary.
 const appCommand = process.env.DSH_LINUX_APP ? [process.env.DSH_LINUX_APP] : undefined
 
-test('app: chat in a workspace, sandboxed command runs, connector write waits for Allow', { skip: !canRun }, async () => {
+test('app: chat in a workspace, sandboxed command runs, connector write waits for Allow', { skip }, async () => {
   const llmLog = join(mkdtempSync(join(tmpdir(), 'dsh-app-llm-')), 'llm.jsonl')
   const llm = await startMockLlm({ log: llmLog, rules: [
     { when: 'please make the file', reply: { tool: 'bash', args: { description: 'write inside', command: 'echo inside > inside.txt && usertool' } } },
@@ -53,7 +55,7 @@ test('app: chat in a workspace, sandboxed command runs, connector write waits fo
     // The mode picker is the composer button labelled with the current mode.
     await page.waitFor(clickExpr('Build'), { what: 'the mode picker' })
     try {
-      await page.waitFor('document.body.innerText.includes("Review") && document.body.innerText.includes("Debug")', { what: 'Build/Review/Debug modes', timeoutMs: 15_000 })
+      await page.waitFor('["Review", "Debug", "Research"].every((m) => document.body.innerText.includes(m))', { what: 'Build/Review/Debug/Research modes', timeoutMs: 15_000 })
     } catch (error) {
       throw new Error(`${error.message}\nvisible: ${(await page.evaluate('document.body.innerText')).slice(0, 800)}`)
     }
@@ -71,15 +73,8 @@ test('app: chat in a workspace, sandboxed command runs, connector write waits fo
     assert.match(card, /boss@example\.com/)
     assert.ok(!existsSync(fixtureLog), 'nothing may reach the connector before approval')
 
-    // Enter in the message box never answers the card. Ctrl+Shift+A moves focus
-    // to the waiting card, where dsh's own Enter allows once.
-    await page.evaluate(`document.querySelector('[contenteditable=true]').focus()`)
-    await page.press('Enter')
-    await new Promise((r) => setTimeout(r, 1000))
-    assert.ok(!existsSync(fixtureLog), 'Enter in the message box must not approve')
-    assert.ok((await page.evaluate('document.body.innerText')).includes('Allow once'), 'the card should still be waiting')
-    await page.press('A', { code: 'KeyA', keyCode: 65, modifiers: 2 | 8 })
-    await page.waitFor(`!!document.activeElement?.hasAttribute('data-approval-scroll')`, { what: 'focus on the approval card', timeoutMs: 5_000 })
+    // A new approval takes focus once, where dsh's own Enter allows once.
+    await page.waitFor(`!!document.activeElement?.hasAttribute('data-approval-scroll')`, { what: 'automatic focus on the approval card', timeoutMs: 5_000 })
     await page.press('Enter')
     await page.waitFor('document.body.innerText.includes("ALL-DONE-CANARY")', { what: 'the final answer' })
     const calls = readFileSync(fixtureLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l))
@@ -98,7 +93,7 @@ test('app: chat in a workspace, sandboxed command runs, connector write waits fo
   }
 })
 
-test('app: On-call appears with the oncall setting; a host command that is not a read waits for Allow', { skip: !canRun }, async () => {
+test('app: On-call appears with the oncall setting; a host command that is not a read waits for Allow', { skip }, async () => {
   const llmLog = join(mkdtempSync(join(tmpdir(), 'oncall-llm-')), 'requests.jsonl')
   const llm = await startMockLlm({ log: llmLog, rules: [
     { when: 'restart the kubelet', reply: { tool: 'host_diagnostics', args: { host: 'bastion', target: 'node-7', command: 'systemctl restart kubelet' } } },
@@ -120,6 +115,41 @@ test('app: On-call appears with the oncall setting; a host command that is not a
     await page.waitFor(clickExpr('Build'), { what: 'the mode picker' })
     await page.waitFor(clickExpr('On-call'), { what: 'the On-call mode', timeoutMs: 15_000 })
     await page.waitFor(`[...document.querySelectorAll('button')].some((b) => b.innerText.trim().startsWith('On-call'))`, { what: 'On-call selected', timeoutMs: 15_000 })
+    // A new approval must not interrupt another editor or an open dialog.
+    const guardChecks = await page.evaluate(`(async () => {
+      const results = []
+      const settle = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      const approval = async (id) => {
+        const root = document.createElement('div')
+        root.dataset.approvalKey = id
+        const body = document.createElement('div')
+        body.dataset.approvalScroll = ''
+        body.tabIndex = 0
+        root.append(body)
+        document.body.append(root)
+        await settle()
+        root.remove()
+      }
+      const input = document.createElement('textarea')
+      input.id = 'approval-guard-input'
+      document.body.append(input)
+      input.focus()
+      await approval('approval-guard-input')
+      results.push(document.activeElement.id)
+      input.remove()
+      const dialog = document.createElement('div')
+      dialog.setAttribute('role', 'dialog')
+      const button = document.createElement('button')
+      button.id = 'approval-guard-dialog-button'
+      dialog.append(button)
+      document.body.append(dialog)
+      button.focus()
+      await approval('approval-guard-dialog')
+      results.push(document.activeElement.id)
+      dialog.remove()
+      return results
+    })()`)
+    assert.deepEqual(guardChecks, ['approval-guard-input', 'approval-guard-dialog-button'])
     await page.typeInto('[contenteditable=true]', 'restart the kubelet')
     assert.ok(await page.evaluate(clickExpr('Send message')))
     await page.waitFor('document.body.innerText.includes("Allow once")', { what: 'the approval card' })
@@ -130,6 +160,17 @@ test('app: On-call appears with the oncall setting; a host command that is not a
     const card = await page.evaluate('document.body.innerText')
     for (const part of ['bastion', 'node-7', 'systemctl restart kubelet']) assert.ok(card.includes(part), `card shows ${part}`)
     assert.ok(!existsSync(sshLog), 'nothing may reach ssh before approval')
+    // Leaving the approval must not retrigger auto-focus or make Enter global.
+    await page.waitFor(`!!document.activeElement?.hasAttribute('data-approval-scroll')`, { what: 'automatic focus on the On-call approval', timeoutMs: 5_000 })
+    await page.evaluate(`document.activeElement.blur()`)
+    await page.evaluate(`(() => { const probe = document.createElement('div'); document.body.append(probe); probe.remove() })()`)
+    await new Promise((r) => setTimeout(r, 1000))
+    assert.ok(await page.evaluate(`!document.activeElement?.closest('[data-approval-key]')`), 'the same approval must not steal focus again')
+    await page.press('Enter')
+    await new Promise((r) => setTimeout(r, 1000))
+    assert.ok(!existsSync(sshLog), 'Enter outside the approval must not approve')
+    await page.press('A', { code: 'KeyA', keyCode: 65, modifiers: MODIFIERS.CTRL | MODIFIERS.SHIFT })
+    await page.waitFor(`!!document.activeElement?.hasAttribute('data-approval-scroll')`, { what: 'Ctrl+Shift+A returning to the approval', timeoutMs: 5_000 })
     assert.ok(await page.evaluate(clickExpr('Allow once')))
     await page.waitFor('document.body.innerText.includes("ONCALL-APP-DONE")', { what: 'the final answer' })
     const calls = readFileSync(sshLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l))
@@ -143,7 +184,7 @@ test('app: On-call appears with the oncall setting; a host command that is not a
   }
 })
 
-test('app: the Change requests panel lists the GitLab merge request of the session branch', { skip: !canRun }, async () => {
+test('app: the Change requests panel looks up the session branch\'s GitLab merge request through glab', { skip }, async () => {
   const llm = await startMockLlm({ rules: [{ when: 'hello', reply: { text: 'HELLO-BACK' } }] })
   const h = makeHome({ bundles: BUNDLES, patch: mockProviderPatch(llm.url), files: { 'proj/README.md': 'hello\n' } })
   const proj = join(h.home, 'proj')
@@ -153,15 +194,17 @@ test('app: the Change requests panel lists the GitLab merge request of the sessi
     ['update-ref', 'refs/remotes/origin/fix-login', 'HEAD'], ['branch', '-q', '--set-upstream-to=origin/fix-login']]) {
     execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { cwd: proj, stdio: 'ignore' })
   }
-  // A fake glab answering the GitLab API from fixtures, and logging every call.
+  // A fake glab answering upstream's provider from fixtures, and logging every
+  // call. Its GraphQL status reads are upstream's to test; this test proves the
+  // provider is mounted and looks up the session branch through the user's glab.
   const p = 'projects/group%2Fsub%2Fapp'
   const mr = { iid: 7, title: 'GITLAB-MR-CANARY fix login retry', state: 'opened', draft: false, web_url: 'https://gitlab.com/group/sub/app/-/merge_requests/7',
     author: { username: 'alice' }, source_branch: 'fix-login', target_branch: 'main', sha: 'a'.repeat(40), source_project_id: 1, target_project_id: 1,
     reviewers: [], updated_at: '2026-12-01T00:00:00Z', closed_at: null, merged_at: null }
   writeFileSync(join(h.home, 'glab.json'), JSON.stringify({
+    user: { username: 'alice' },
     [p]: { default_branch: 'main' },
-    [`${p}/merge_requests?state=opened&source_branch=fix-login&per_page=100`]: [mr],
-    [`${p}/merge_requests/7`]: mr,
+    [`${p}/merge_requests?state=opened&source_branch=fix-login&order_by=created_at&sort=desc&per_page=20`]: [mr],
   }))
   const glabLog = join(h.home, 'glab.log')
   mkdirSync(join(h.home, 'bin'), { recursive: true })
@@ -187,14 +230,10 @@ test('app: the Change requests panel lists the GitLab merge request of the sessi
     assert.ok(await page.evaluate(clickExpr('Send message')))
     await page.waitFor('document.body.innerText.includes("HELLO-BACK")', { what: 'the reply' })
     await page.waitFor(clickExpr('Change requests'), { what: 'the Change requests tab' })
-    try {
-      await page.waitFor('document.body.innerText.includes("GITLAB-MR-CANARY")', { what: 'the GitLab merge request in the panel', timeoutMs: 30_000 })
-    } catch (error) {
-      const calls = existsSync(glabLog) ? readFileSync(glabLog, 'utf8') : 'glab never called'
-      throw new Error(`${error.message}\nglab calls: ${calls.slice(0, 1200)}\nvisible: ${(await page.evaluate('document.body.innerText')).slice(0, 800)}`)
-    }
-    const calls = readFileSync(glabLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l))
-    assert.ok(calls.every((args) => args[0] === 'auth' || (args[0] === 'api' && args.length === 4)), 'only reads through glab')
+    const calls = () => existsSync(glabLog) ? readFileSync(glabLog, 'utf8') : ''
+    const lookedUp = () => calls().includes('source_branch=fix-login')
+    for (let i = 0; i < 300 && !lookedUp(); i++) await new Promise((r) => setTimeout(r, 100))
+    assert.ok(lookedUp(), `the panel never asked glab for the session branch's merge request\nglab calls: ${calls().slice(0, 1200) || 'none'}`)
   } finally {
     await app.kill()
     await llm.close()
@@ -202,7 +241,7 @@ test('app: the Change requests panel lists the GitLab merge request of the sessi
   }
 })
 
-test('app: in Build mode, two subagents each work in their own worktree; agent teamwork turns on per session', { skip: !canRun }, async () => {
+test('app: in Build mode, two subagents each work in their own worktree; agent teamwork turns on per session', { skip }, async () => {
   const h = makeHome({ bundles: BUNDLES, files: { 'proj/README.md': 'hello\n' } })
   const proj = join(h.home, 'proj')
   for (const args of [['init', '-q', '-b', 'main'], ['add', '.'], ['commit', '-q', '-m', 'first']]) {
@@ -212,7 +251,7 @@ test('app: in Build mode, two subagents each work in their own worktree; agent t
   const part = (x) => [
     { when: `PART-${x}-WROTE`, reply: { text: `PART-${x}-FINISHED` } },
     { when: `worktrees/part-${x}`, reply: { tool: 'bash', args: { description: `write part ${x}`, command: `echo ${x} > part.txt && echo PART-${x}-WROTE` } } },
-    { when: `PART-${x}-TASK`, reply: { tool: 'create_worktree', args: { name: `part-${x}` } } },
+    { when: `PART-${x}-TASK`, reply: { tool: 'enter_worktree', args: { name: `part-${x}` } } },
   ]
   const seen = (p, s) => JSON.stringify(p.messages).includes(s)
   let waits = 0
@@ -243,7 +282,7 @@ test('app: in Build mode, two subagents each work in their own worktree; agent t
     for (let i = 0; i < 300 && !(existsSync(log) && requests().some(isFirst)); i++) await new Promise((r) => setTimeout(r, 100))
     const first = requests().find(isFirst)
     assert.ok(first, 'the model never got the first turn')
-    for (const tool of ['subagent', 'subagent_fork', 'workflow', 'wait_agent', 'send_message', 'list_agents', 'create_worktree']) {
+    for (const tool of ['subagent', 'subagent_fork', 'workflow', 'wait_agent', 'send_message', 'list_agents', 'enter_worktree']) {
       assert.ok(toolNames(first).includes(tool), `Build mode did not offer ${tool}`)
     }
     // Agent teamwork costs more tokens; upstream leaves it off until the user turns it on.
@@ -258,9 +297,10 @@ test('app: in Build mode, two subagents each work in their own worktree; agent t
     assert.match(worktrees, /\[part-a\]/)
     assert.match(worktrees, /\[part-b\]/)
 
-    // The user turns teamwork on from the model menu; the next turn gets the shared task board.
+    // The user turns teamwork on in the model menu's Agent teamwork pane; the next turn gets the shared task board.
     await page.waitFor('![...document.querySelectorAll("button")].some((b) => b.getAttribute("aria-label") === "Stop generating")', { what: 'the turn to end' })
     assert.ok(await page.evaluate(clickExpr('Select model')))
+    await page.waitFor(clickExpr('Agent teamwork'), { what: 'the Agent teamwork row in the model menu' })
     const toggle = `(() => { const s = [...document.querySelectorAll('[role=switch],input[type=checkbox]')].find((e) => ((e.getAttribute('aria-label') || '') + ' ' + (e.closest('label')?.innerText || '')).includes('Enable agent teamwork')); if (!s || s.disabled) return false; s.click(); return true })()`
     try {
       await page.waitFor(toggle, { what: 'the agent teamwork switch', timeoutMs: 15_000 })
@@ -280,7 +320,7 @@ test('app: in Build mode, two subagents each work in their own worktree; agent t
   }
 })
 
-test('app: Agent accounts manages Cursor securely', { skip: !canRun }, async () => {
+test('app: Agent accounts manages Cursor securely', { skip }, async () => {
   const h = makeHome({ bundles: BUNDLES })
   const actions = join(h.home, 'account-actions.jsonl')
   const cursorLog = join(h.home, 'cursor.jsonl')
@@ -336,7 +376,7 @@ test('app: Agent accounts manages Cursor securely', { skip: !canRun }, async () 
   }
 })
 
-test('app: Agent accounts usage opens through the desktop portal for a Snap browser', { skip: !canRun }, async () => {
+test('app: Agent accounts usage opens through the desktop portal for a Snap browser', { skip }, async () => {
   const h = makeHome({ bundles: BUNDLES })
   const actions = join(h.home, 'account-actions.jsonl')
   const cursorLog = join(h.home, 'cursor.jsonl')
@@ -372,7 +412,71 @@ test('app: Agent accounts usage opens through the desktop portal for a Snap brow
   }
 })
 
-test('app: Agent accounts restores controls after an IPC rejection', { skip: !canRun }, async () => {
+test('app: Teamwork preset enables shared tasks only for that preset', { skip }, async () => {
+  const log = join(mkdtempSync(join(tmpdir(), 'dsh-teamwork-preset-')), 'llm.jsonl')
+  const llm = await startMockLlm({ log, rules: [
+    { when: 'preset build switch check', reply: { text: 'PRESET-BUILD-SWITCH-CHECKED' } },
+    { when: 'preset team check', reply: { text: 'PRESET-TEAM-CHECKED' } },
+    { when: 'preset build check', reply: { text: 'PRESET-BUILD-CHECKED' } },
+  ] })
+  const h = makeHome({ bundles: BUNDLES, patch: mockProviderPatch(llm.url), files: { 'proj/README.md': 'hello\n' } })
+  mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
+  writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
+  const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+  delete env.DISPLAY
+  const app = await launchApp({ env, command: appCommand, checkout: Boolean(appCommand) })
+  const requests = () => existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line)) : []
+  const requestFor = (prompt) => requests().find((request) => JSON.stringify(request.messages).includes(prompt) && !JSON.stringify(request.messages).includes('Generate the session title'))
+  const names = (request) => request.tools.map((tool) => tool.function.name)
+  const chooseMode = async (current, next) => {
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    const actual = await page.evaluate(`[...document.querySelectorAll('button')].map((b) => b.innerText.trim()).find((text) => ['Build', 'Teamwork'].includes(text))`)
+    if (actual === next) return
+    current = actual || current
+    await page.evaluate(`(() => { const b = [...document.querySelectorAll('button')].find((b) => b.innerText.trim() === ${JSON.stringify(current)}); if (!b) return false; b.click(); return true })()`)
+    await page.waitFor(clickExpr(next), { what: `${next} in the preset menu` }).catch(async (error) => {
+      throw new Error(`${error.message}\nvisible: ${(await page.evaluate('document.body.innerText')).slice(-1600)}`)
+    })
+    assert.ok(await page.evaluate(clickExpr(next)))
+    await page.press('Escape')
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    await page.waitFor(`[...document.querySelectorAll('button')].some((b) => b.innerText.trim() === ${JSON.stringify(next)})`, { what: `${next} selected` })
+  }
+  let page
+  try {
+    page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
+    await openWorkspace(page)
+    await chooseMode('Build', 'Teamwork')
+    await chooseMode('Teamwork', 'Build')
+    await page.typeInto('[contenteditable=true]', 'preset build switch check')
+    assert.ok(await page.evaluate(clickExpr('Send message')))
+    await page.waitFor('document.body.innerText.includes("PRESET-BUILD-SWITCH-CHECKED")', { what: 'the Teamwork-to-Build response' })
+    assert.ok(!names(requestFor('preset build switch check')).includes('team_task_create'), 'switching back to Build left task tools enabled')
+
+    await page.press('n', { code: 'KeyN', keyCode: 78, modifiers: MODIFIERS.CTRL })
+    await page.waitFor('!!document.querySelector("[contenteditable=true]")', { what: 'a fresh Teamwork session' })
+    await chooseMode('Build', 'Teamwork')
+    await page.typeInto('[contenteditable=true]', 'preset team check')
+    assert.ok(await page.evaluate(clickExpr('Send message')))
+    await page.waitFor('document.body.innerText.includes("PRESET-TEAM-CHECKED")', { what: 'the Teamwork response' })
+    assert.ok(names(requestFor('preset team check')).includes('team_task_create'), `Teamwork did not include task tools on its first step\n${readFileSync(join(h.home, '.local/state/dsh-linux/dsh.log'), 'utf8').slice(-4000)}`)
+
+    await page.press('n', { code: 'KeyN', keyCode: 78, modifiers: MODIFIERS.CTRL })
+    await page.waitFor('!!document.querySelector("[contenteditable=true]")', { what: 'a fresh Build session' })
+    await chooseMode('Teamwork', 'Build')
+    await page.typeInto('[contenteditable=true]', 'preset build check')
+    assert.ok(await page.evaluate(clickExpr('Send message')))
+    await page.waitFor('document.body.innerText.includes("PRESET-BUILD-CHECKED")', { what: 'the Build response' })
+    assert.ok(!names(requestFor('preset build check')).includes('team_task_create'), 'Build enabled task tools without an explicit Teamwork selection')
+  } finally {
+    await app.kill()
+    await llm.close()
+    h.cleanup()
+    rmSync(join(log, '..'), { recursive: true, force: true })
+  }
+})
+
+test('app: Agent accounts restores controls after an IPC rejection', { skip }, async () => {
   const h = makeHome({ bundles: BUNDLES })
   const bin = join(h.home, 'fake-cursor-bin')
   mkdirSync(bin, { recursive: true })
@@ -393,7 +497,7 @@ test('app: Agent accounts restores controls after an IPC rejection', { skip: !ca
   }
 })
 
-test('app: Agent accounts reports a persisted setting when restart fails', { skip: !canRun }, async () => {
+test('app: Agent accounts reports a persisted setting when restart fails', { skip }, async () => {
   const h = makeHome({ bundles: BUNDLES })
   const bin = join(h.home, 'fake-cursor-bin')
   mkdirSync(bin, { recursive: true })
@@ -416,7 +520,7 @@ test('app: Agent accounts reports a persisted setting when restart fails', { ski
   }
 })
 
-test('app: Agent accounts allows opting out after Cursor signs out', { skip: !canRun }, async () => {
+test('app: Agent accounts allows opting out after Cursor signs out', { skip }, async () => {
   const h = makeHome({ bundles: BUNDLES })
   const actions = join(h.home, 'account-actions.jsonl')
   const bin = join(h.home, 'fake-cursor-bin')
@@ -445,7 +549,7 @@ test('app: Agent accounts allows opting out after Cursor signs out', { skip: !ca
   }
 })
 
-test('app: Cursor delegation uses Ask ACP and rejects permission', { skip: !canRun }, async () => {
+test('app: Cursor delegation uses Ask ACP and rejects permission', { skip }, async () => {
   const h = makeHome({ bundles: BUNDLES, files: { 'proj/README.md': 'hello\n' } })
   const log = join(h.home, 'llm.jsonl')
   const cursorLog = join(h.home, 'cursor.jsonl')
@@ -497,7 +601,7 @@ test('app: Cursor delegation uses Ask ACP and rejects permission', { skip: !canR
   }
 })
 
-test('app: Debug mode reads the user\'s own services through user_services, with a fixed read-only command', { skip: !canRun }, async () => {
+test('app: Debug mode reads the user\'s own services through user_services, with a fixed read-only command', { skip }, async () => {
   const h = makeHome({ bundles: BUNDLES, files: { 'proj/README.md': 'hello\n' } })
   const log = join(h.home, 'llm.jsonl')
   const llm = await startMockLlm({ log, rules: [
@@ -544,6 +648,41 @@ test('app: Debug mode reads the user\'s own services through user_services, with
   }
 })
 
+test('app: Research mode carries the research method and says when web search is missing', { skip }, async () => {
+  const h = makeHome({ bundles: BUNDLES, files: { 'proj/README.md': 'hello\n' } })
+  const log = join(h.home, 'llm.jsonl')
+  const llm = await startMockLlm({ log, rules: [{ when: 'which release added', reply: { text: 'RESEARCH-DONE' } }] })
+  writeFileSync(join(h.dir, 'cordis.patch.yml'), `${mockProviderPatch(llm.url)}\n`)
+  mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
+  writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
+  const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+  delete env.DISPLAY
+  const app = await launchApp({ env, command: appCommand })
+  try {
+    const page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
+    await openWorkspace(page)
+    await page.waitFor(clickExpr('Build'), { what: 'the mode picker' })
+    await page.waitFor(`(() => { const o = [...document.querySelectorAll('[role=menuitem],[role=option],[role=menuitemradio]')].find((e) => e.innerText.trim().startsWith('Research')); if (!o) return false; o.click(); return true })()`, { what: 'the Research mode' })
+    await page.waitFor(`[...document.querySelectorAll('button')].some((b) => b.innerText.trim() === 'Research')`, { what: 'Research as the current mode' })
+    await page.typeInto('[contenteditable=true]', 'which release added this flag')
+    assert.ok(await page.evaluate(clickExpr('Send message')))
+    await page.waitFor('document.body.innerText.includes("RESEARCH-DONE")', { what: 'the answer' })
+    const first = readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).find((r) => JSON.stringify(r.messages).includes('which release added'))
+    const tools = first.tools.map((t) => t.function.name)
+    assert.ok(tools.includes('web_fetch'), 'Research mode did not offer web_fetch')
+    // The mock provider is not DeepSeek and there is no DeepSeek key, so dsh
+    // withholds web_search: the case the persona's fallback is for.
+    assert.ok(!tools.includes('web_search'), 'web_search should be withheld without a DeepSeek credential')
+    const messages = JSON.stringify(first.messages)
+    assert.match(messages, /primary sources/, 'the Research instructions should carry the method')
+    assert.match(messages, /DeepSeek API key/, 'the Research instructions should say how to get web search')
+  } finally {
+    await app.kill()
+    await llm.close()
+    h.cleanup()
+  }
+})
+
 const keyringSeed = [
   'mkdir -p "$XDG_DATA_HOME/keyrings"',
   'printf "[keyring]\\ndisplay-name=Login\\nctime=0\\nmtime=0\\nlock-on-idle=false\\nlock-after=false\\n" > "$XDG_DATA_HOME/keyrings/login.keyring"',
@@ -553,7 +692,7 @@ const keyringSeed = [
   'exec "$@"',
 ].join('; ')
 
-test('app: Ctrl+N starts a new session, also from the message box', { skip: !canRun }, async () => {
+test('app: Ctrl+N starts a new session, also from the message box', { skip }, async () => {
   const llm = await startMockLlm({ rules: [
     { when: 'first message', reply: { text: 'FIRST-REPLY-CANARY' } },
     { when: 'second message', reply: { text: 'SECOND-REPLY-CANARY' } },
@@ -571,7 +710,7 @@ test('app: Ctrl+N starts a new session, also from the message box', { skip: !can
     assert.ok(await page.evaluate(clickExpr('Send message')))
     await page.waitFor('document.body.innerText.includes("FIRST-REPLY-CANARY")', { what: 'the first reply' })
     await page.evaluate(`document.querySelector('[contenteditable=true]').focus()`)
-    await page.press('n', { code: 'KeyN', keyCode: 78, modifiers: 2 })
+    await page.press('n', { code: 'KeyN', keyCode: 78, modifiers: MODIFIERS.CTRL })
     // The sidebar row keeps the first session's title; the conversation itself must be empty.
     await page.waitFor(`![...document.querySelectorAll('body *')].some((n) => n.children.length === 0 && n.textContent.includes('FIRST-REPLY-CANARY') && !n.closest('[role=treeitem]'))`, { what: 'a fresh conversation', timeoutMs: 10_000 })
     await page.typeInto('[contenteditable=true]', 'second message')
@@ -596,7 +735,7 @@ const KEY_UI = {
   zh: { env: { LANG: 'zh_CN.UTF-8', LANGUAGE: 'zh_CN' }, search: '搜索会话名称', settings: '设置', newSession: '新建会话' },
 }
 
-for (const [lang, ui] of Object.entries(KEY_UI)) test(`app (${lang}): desktop keys work on Linux: Ctrl+B, Ctrl+K, Ctrl+O, Ctrl+, and Ctrl+N`, { skip: !canRun }, async () => {
+for (const [lang, ui] of Object.entries(KEY_UI)) test(`app (${lang}): desktop keys work on Linux: Ctrl+B, Ctrl+K, Ctrl+O, Ctrl+, and Ctrl+N`, { skip }, async () => {
   const h = makeHome({ bundles: BUNDLES, files: { 'proj/README.md': 'hello\n' } })
   mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
   writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
@@ -614,22 +753,22 @@ for (const [lang, ui] of Object.entries(KEY_UI)) test(`app (${lang}): desktop ke
     const toggleOpen = await page.evaluate(toggleLabel)
     await page.typeInto('[contenteditable=true]', 'draft text')
     await page.evaluate(`${composer}.focus(); document.execCommand('selectAll')`)
-    await page.press('b', { code: 'KeyB', keyCode: 66, modifiers: 2 })
+    await page.press('b', { code: 'KeyB', keyCode: 66, modifiers: MODIFIERS.CTRL })
     await page.waitFor(`${toggleLabel} !== ${JSON.stringify(toggleOpen)}`, { what: 'Ctrl+B to collapse the sidebar' })
     // The key belongs to the sidebar, not to bold text in the message box.
     assert.equal(await page.evaluate(`!!${composer}.querySelector('b,strong') || ${composer}.innerText.trim()`), 'draft text')
-    await page.press('b', { code: 'KeyB', keyCode: 66, modifiers: 2 })
+    await page.press('b', { code: 'KeyB', keyCode: 66, modifiers: MODIFIERS.CTRL })
     await page.waitFor(`${toggleLabel} === ${JSON.stringify(toggleOpen)}`, { what: 'Ctrl+B to open the sidebar again' })
 
     await page.evaluate(`${composer}.focus()`)
-    await page.press('k', { code: 'KeyK', keyCode: 75, modifiers: 2 })
+    await page.press('k', { code: 'KeyK', keyCode: 75, modifiers: MODIFIERS.CTRL })
     await page.waitFor(`document.activeElement?.getAttribute('placeholder') === ${JSON.stringify(ui.search)}`, { what: 'Ctrl+K to focus session search' })
     await page.press('Escape', { code: 'Escape', keyCode: 27 })
 
     const pickers = () => readFileSync(calls, 'utf8').trim().split('\n').length
     assert.equal(pickers(), 1)
     await page.evaluate(`${composer}.focus()`)
-    await page.press('o', { code: 'KeyO', keyCode: 79, modifiers: 2 })
+    await page.press('o', { code: 'KeyO', keyCode: 79, modifiers: MODIFIERS.CTRL })
     const deadline = Date.now() + 10_000
     while (pickers() < 2 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 200))
     assert.equal(pickers(), 2, 'Ctrl+O should open the workspace picker')
@@ -637,16 +776,16 @@ for (const [lang, ui] of Object.entries(KEY_UI)) test(`app (${lang}): desktop ke
     // Ctrl+N's own test sends messages in English; here it only has to press the button.
     await page.evaluate(`(() => { window.__newSessionPressed = false; for (const b of document.querySelectorAll('button[aria-label=${JSON.stringify(ui.newSession)}]')) b.addEventListener('click', () => { window.__newSessionPressed = true }, true) })()`)
     await page.evaluate(`${composer}.focus()`)
-    await page.press('n', { code: 'KeyN', keyCode: 78, modifiers: 2 })
+    await page.press('n', { code: 'KeyN', keyCode: 78, modifiers: MODIFIERS.CTRL })
     await page.waitFor('window.__newSessionPressed === true', { what: 'Ctrl+N to press New session', timeoutMs: 5_000 })
 
     await page.waitFor('!!document.querySelector("[contenteditable=true]")', { what: 'the composer' })
     await page.evaluate(`${composer}.focus()`)
-    await page.press(',', { code: 'Comma', keyCode: 188, modifiers: 2 })
+    await page.press(',', { code: 'Comma', keyCode: 188, modifiers: MODIFIERS.CTRL })
     await page.waitFor(`[...document.querySelectorAll('[role=dialog]')].some((d) => d.getClientRects().length && d.innerText.startsWith(${JSON.stringify(ui.settings)}))`, { what: 'Ctrl+, to open Settings' })
     // Inside a dialog the keys are left alone, so Ctrl+B does not fold the sidebar behind it.
     await page.waitFor(`document.activeElement?.closest('[role=dialog]') !== null`, { what: 'focus inside Settings' })
-    await page.press('b', { code: 'KeyB', keyCode: 66, modifiers: 2 })
+    await page.press('b', { code: 'KeyB', keyCode: 66, modifiers: MODIFIERS.CTRL })
     await new Promise((r) => setTimeout(r, 800))
     assert.equal(await page.evaluate(toggleLabel), toggleOpen)
   } finally {
@@ -655,7 +794,178 @@ for (const [lang, ui] of Object.entries(KEY_UI)) test(`app (${lang}): desktop ke
   }
 })
 
-test('app: typing while nothing has focus goes into the message box', { skip: !canRun }, async () => {
+// English labels are sufficient for this key-behavior test; KEY_UI covers localized desktop keys.
+test('app: Alt arrows navigate sessions and workspaces in sidebar order', { skip }, async () => {
+  const llm = await startMockLlm({ rules: [
+    { when: 'first nav message', reply: { text: 'NAV-FIRST-REPLY' } },
+    { when: 'second nav message', reply: { text: 'NAV-SECOND-REPLY' } },
+    { when: 'third nav message', reply: { text: 'NAV-THIRD-REPLY' } },
+  ] })
+  const h = makeHome({ bundles: BUNDLES, patch: mockProviderPatch(llm.url), files: {
+    'proj/README.md': 'first workspace\n',
+    'other/README.md': 'second workspace\n',
+  } })
+  mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
+  writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
+  const path = fakeZenity(h)
+  const chooser = join(h.home, 'chooser-path')
+  writeFileSync(chooser, `${join(h.home, 'proj')}\n`)
+  writeFileSync(join(h.home, 'bin/zenity'), `#!/bin/sh\ncat "${chooser}"\n`)
+  // Isolate credentials from the real keyring and run under Xvfb, not the live display.
+  const env = { ...h.env(), PATH: path, DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+  delete env.DISPLAY
+  const app = await launchApp({ env, command: appCommand })
+  const composer = `document.querySelector('[contenteditable=true]')`
+  const { ALT, SHIFT } = MODIFIERS
+  const NAV_MARKERS = ['NAV-FIRST-REPLY', 'NAV-SECOND-REPLY', 'NAV-THIRD-REPLY']
+  let page
+  const visible = (marker) => `[...document.querySelectorAll('[data-conversation-content] [data-chat-flow]')].some((root) => root.getClientRects().length > 0 && root.innerText.includes(${JSON.stringify(marker)}))`
+  const current = async (present, absent) => {
+    await page.waitFor(`${visible(present)} && !${visible(absent)}`, { what: `${present} to be the current conversation`, timeoutMs: 5_000 })
+  }
+  const send = async (text, marker) => {
+    await page.typeInto('[contenteditable=true]', text)
+    assert.ok(await page.evaluate(clickExpr('Send message')))
+    await page.waitFor(visible(marker), { what: marker })
+  }
+  // Type and clear a sentinel so the key handler runs before checking the conversation is unchanged.
+  const stays = async (present, absent) => {
+    await current(present, absent)
+    await page.typeInto('[contenteditable=true]', 'j')
+    await page.waitFor(`${composer}.innerText.trim() === 'j'`, { what: 'the sentinel edit to be processed', timeoutMs: 5_000 })
+    await page.evaluate(`${composer}.focus()`)
+    await page.press('a', { code: 'KeyA', keyCode: 65, modifiers: MODIFIERS.CTRL })
+    await page.press('Backspace', { code: 'Backspace', keyCode: 8 })
+    await current(present, absent)
+  }
+  const visits = () => page.evaluate('JSON.stringify(window.__visited)')
+  const pressArrow = (key, modifiers) => {
+    const keyCode = ARROW_KEY_CODES[key]
+    if (keyCode === undefined) throw new Error(`no key code for ${key}`)
+    return page.press(key, { code: key, keyCode, modifiers })
+  }
+  const pressChord = (key) => pressArrow(key, ALT | SHIFT)
+  try {
+    page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
+    await openWorkspace(page)
+    await send('first nav message', 'NAV-FIRST-REPLY')
+    await page.waitFor(`!!document.querySelector('[data-conversation-content] [data-chat-flow]')`, { what: 'conversation markup', timeoutMs: 5_000 })
+    await page.press('n', { code: 'KeyN', keyCode: 78, modifiers: MODIFIERS.CTRL })
+    await page.waitFor(`!${visible('NAV-FIRST-REPLY')}`, { what: 'a second blank session' })
+    await send('second nav message', 'NAV-SECOND-REPLY')
+
+    // Text in the composer is not a message in the current conversation.
+    await page.typeInto('[contenteditable=true]', 'NAV-FIRST-REPLY')
+    assert.equal(await page.evaluate(visible('NAV-FIRST-REPLY')), false, 'composer text must not count as conversation')
+    await page.evaluate(`${composer}.focus()`)
+    await page.press('a', { code: 'KeyA', keyCode: 65, modifiers: MODIFIERS.CTRL })
+    await page.press('Backspace', { code: 'Backspace', keyCode: 8 })
+    await page.waitFor(`${composer}.innerText.trim() === ''`, { what: 'the decoy draft to be cleared', timeoutMs: 5_000 })
+    await page.evaluate(`window.__visited = ['NAV-SECOND-REPLY']; window.__visitFrame = false; window.__visitObserver = new MutationObserver(() => {
+      if (window.__visitFrame) return
+      window.__visitFrame = true
+      requestAnimationFrame(() => {
+        window.__visitFrame = false
+        ${NAV_MARKERS.map((name) => `if (${visible(name)} && window.__visited.at(-1) !== ${JSON.stringify(name)}) window.__visited.push(${JSON.stringify(name)})`).join('\n')}
+      })
+    }); window.__visitObserver.observe(document.body, { subtree: true, childList: true })`)
+
+    await page.evaluate(`${composer}.focus()`)
+    await pressArrow('ArrowDown', ALT)
+    await current('NAV-FIRST-REPLY', 'NAV-SECOND-REPLY')
+    await page.waitFor(`window.__visited.includes('NAV-FIRST-REPLY')`, { what: 'the observer to record a positive navigation', timeoutMs: 5_000 })
+    await pressArrow('ArrowUp', ALT)
+    await current('NAV-SECOND-REPLY', 'NAV-FIRST-REPLY')
+    await page.waitFor(`window.__visited.at(-1) === 'NAV-SECOND-REPLY'`, { what: 'the return navigation to be logged', timeoutMs: 5_000 })
+
+    // No wrapping at the first or last session.
+    const topVisits = await visits()
+    await pressArrow('ArrowUp', ALT)
+    await stays('NAV-SECOND-REPLY', 'NAV-FIRST-REPLY')
+    assert.equal(await visits(), topVisits, 'Alt+Up at the first session must not wrap')
+    await pressArrow('ArrowDown', ALT)
+    await current('NAV-FIRST-REPLY', 'NAV-SECOND-REPLY')
+    await page.waitFor(`window.__visited.at(-1) === 'NAV-FIRST-REPLY'`, { what: 'the older conversation to be logged', timeoutMs: 5_000 })
+    const bottomVisits = await visits()
+    await pressArrow('ArrowDown', ALT)
+    await stays('NAV-FIRST-REPLY', 'NAV-SECOND-REPLY')
+    assert.equal(await visits(), bottomVisits, 'Alt+Down at the last session must not wrap')
+
+    // Add a second workspace and derive direction from the actual sidebar order.
+    writeFileSync(chooser, `${join(h.home, 'other')}\n`)
+    await page.press('o', { code: 'KeyO', keyCode: 79, modifiers: MODIFIERS.CTRL })
+    await page.waitFor(`!${visible('NAV-FIRST-REPLY')}`, { what: 'a blank session in the second workspace' })
+    await send('proj third nav message', 'NAV-THIRD-REPLY')
+    await page.waitFor(`document.querySelectorAll('[data-row-key^="workspace:"]').length > 0`, { what: 'workspace rows', timeoutMs: 5_000 })
+    const workspaces = JSON.parse(await page.evaluate(`JSON.stringify([...document.querySelectorAll('[data-row-key^="workspace:"]')].map((row) => ({
+      key: row.dataset.rowKey,
+      title: (() => {
+        const titles = [...row.querySelectorAll('*')].filter((el) => el.children.length === 0 && ['proj', 'other'].includes(el.textContent.trim())).map((el) => el.textContent.trim())
+        return titles.length === 1 ? titles[0] : undefined
+      })(),
+    })))`))
+    for (const row of workspaces) assert.ok(row.title, `workspace row ${row.key} must have exactly one title`)
+    const other = workspaces.findIndex((row) => row.title === 'other')
+    const proj = workspaces.findIndex((row) => row.title === 'proj')
+    assert.ok(other >= 0 && proj >= 0 && other !== proj, `workspace rows: ${JSON.stringify(workspaces)}`)
+    const toProj = other < proj ? 'ArrowDown' : 'ArrowUp'
+    const toOther = toProj === 'ArrowDown' ? 'ArrowUp' : 'ArrowDown'
+    await page.evaluate(`${composer}.focus()`)
+    await pressChord(toProj)
+    await current('NAV-SECOND-REPLY', 'NAV-THIRD-REPLY')
+    await pressChord(toOther)
+    await current('NAV-THIRD-REPLY', 'NAV-SECOND-REPLY')
+
+    // A dialog owns its arrows: do not move the conversation behind it.
+    await page.waitFor(`window.__visited.at(-1) === 'NAV-THIRD-REPLY'`, { what: 'the second workspace conversation to be logged', timeoutMs: 5_000 })
+    const dialogVisits = await visits()
+    assert.ok(await page.evaluate(clickExpr('Account menu')))
+    await page.waitFor(clickExpr('Settings'), { what: 'the Settings menu item' })
+    await page.waitFor(`document.activeElement?.closest('[role=dialog]') !== null`, { what: 'focus inside Settings' })
+    await pressChord(toProj)
+    await page.press('Escape', { code: 'Escape', keyCode: 27 })
+    await stays('NAV-THIRD-REPLY', 'NAV-SECOND-REPLY')
+    assert.equal(await visits(), dialogVisits, 'dialog navigation must not change the conversation')
+  } finally {
+    if (page) await page.evaluate('window.__visitObserver?.disconnect()').catch(() => {})
+    await app.kill()
+    await llm.close()
+    h.cleanup()
+  }
+})
+
+test('app: with remote access set, Remote connection offers QR sign-in', { skip }, async () => {
+  const h = makeHome({ bundles: BUNDLES })
+  mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
+  // A fixed port behind an HTTPS origin, as `tailscale serve` provides; the
+  // proxy itself is not needed for the page to offer the QR code.
+  const port = await new Promise((resolve) => { const s = createServer(); s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)) }) })
+  writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true, remoteAccess: { port, publicUrl: 'https://box.tail.ts.net/' } }))
+  const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+  delete env.DISPLAY
+  const app = await launchApp({ env, command: appCommand })
+  try {
+    // The window stays on loopback, at the fixed port.
+    const page = await app.attach((u) => u.startsWith(`http://127.0.0.1:${port}/`))
+    // No workspace is needed. dsh offers its in-app folder browser rather than
+    // the native chooser once a non-loopback host is trusted, by design.
+    await page.waitFor(`document.body.innerText.includes(${JSON.stringify(UI.en.choose)})`, { what: 'the dsh web UI', timeoutMs: 90_000 })
+    await dismissNotice(page)
+    assert.ok(await page.evaluate(clickExpr('Account menu')))
+    await page.waitFor(clickExpr('Settings'), { what: 'the Settings menu item' })
+    await page.waitFor(clickExpr('Remote connection'), { what: 'the Remote connection section' })
+    try {
+      await page.waitFor(`[...document.querySelectorAll('button')].some((b) => b.innerText.includes('Create QR code') && !b.disabled)`, { what: 'the Create QR code button', timeoutMs: 15_000 })
+    } catch (error) {
+      throw new Error(`${error.message}\nvisible: ${(await page.evaluate('document.body.innerText')).slice(-1200)}`)
+    }
+  } finally {
+    await app.kill()
+    h.cleanup()
+  }
+})
+
+test('app: typing while nothing has focus goes into the message box', { skip }, async () => {
   const h = makeHome({ bundles: BUNDLES, files: { 'proj/README.md': 'hello\n' } })
   mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
   writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
@@ -686,7 +996,7 @@ test('app: typing while nothing has focus goes into the message box', { skip: !c
   }
 })
 
-test('app: with typeToFocus off, typing outside a text field stays out of the message box but Ctrl+V pastes into it', { skip: !canRun }, async () => {
+test('app: with typeToFocus off, typing outside a text field stays out of the message box but Ctrl+V pastes into it', { skip }, async () => {
   const h = makeHome({ bundles: BUNDLES, files: { 'proj/README.md': 'hello\n' } })
   mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
   writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true, typeToFocus: false }))
@@ -704,7 +1014,7 @@ test('app: with typeToFocus off, typing outside a text field stays out of the me
     assert.equal(await page.evaluate(composerText), 'draft')
     // Paste has no input-method problem, so it reaches the message box with the switch off.
     await page.evaluate(`navigator.clipboard.writeText('pasted')`)
-    await page.press('v', { code: 'KeyV', keyCode: 86, modifiers: 2 })
+    await page.press('v', { code: 'KeyV', keyCode: 86, modifiers: MODIFIERS.CTRL })
     await page.waitFor(`${composerText} === 'draftpasted'`, { what: 'Ctrl+V from the page to paste into the message box', timeoutMs: 5_000 })
   } finally {
     await app.kill()
@@ -714,7 +1024,7 @@ test('app: with typeToFocus off, typing outside a text field stays out of the me
 
 // A package upgrade rewrites every client bundle under the running app; dsh's
 // development bundle polling then hot-swapped them all into the page and left it blank.
-test('app: a client bundle changing on disk is not pushed into the open page', { skip: !canRun }, async () => {
+test('app: a client bundle changing on disk is not pushed into the open page', { skip }, async () => {
   const h = makeHome({ bundles: BUNDLES, files: { 'proj/README.md': 'hello\n' } })
   mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
   writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
@@ -726,23 +1036,15 @@ test('app: a client bundle changing on disk is not pushed into the open page', {
   try {
     const page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
     await openWorkspace(page)
-    // Collect the raw SSE text; a failed fetch or read is kept to report.
-    await page.evaluate(`(() => {
-      window.__frames = ''
-      window.__frameError = ''
-      fetch('/plugins/events').then(async (r) => {
-        const reader = r.body.getReader()
-        const text = new TextDecoder()
-        for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) window.__frames += text.decode(chunk.value)
-      }).catch((e) => { window.__frameError = String(e) })
-    })()`)
-    const channelError = `window.__frameError && Promise.reject(new Error(window.__frameError))`
-    await page.waitFor(`${channelError} || window.__frames.includes('"type":"graph"')`, { what: 'the plugin events channel', timeoutMs: 10_000 })
+    // The plugin events stream is an authenticated Remote stream the page cannot
+    // read directly, so watch what the swap would do: reload or blank the page.
+    await page.evaluate('window.__beforeTouch = true')
+    const shown = await page.evaluate('document.body.innerText')
     utimesSync(bundle, new Date(), new Date())
+    // Upstream's default poll is 500 ms; wait several of its intervals.
     await new Promise((r) => setTimeout(r, 2500))
-    assert.equal(await page.evaluate(`window.__frameError`), '', 'the events channel stayed open')
-    assert.equal(await page.evaluate(`window.__frames.includes('"type":"rebuilt"')`), false, 'no rebuilt frame for the changed bundle')
-    assert.ok(await page.evaluate('document.body.innerText.length') > 0, 'the page still shows its content')
+    assert.equal(await page.evaluate('window.__beforeTouch === true'), true, 'the page reloaded after the bundle changed')
+    assert.equal(await page.evaluate('document.body.innerText'), shown, 'the page changed after the bundle changed')
   } finally {
     utimesSync(bundle, atime, mtime)
     await app.kill()
@@ -750,7 +1052,7 @@ test('app: a client bundle changing on disk is not pushed into the open page', {
   }
 })
 
-test('app: first run, one pasted OpenRouter key, keyring, ready to chat', { skip: !canRun || !['secret-tool', 'dbus-run-session', 'gnome-keyring-daemon'].every(have) }, async () => {
+test('app: first run, one pasted OpenRouter key, keyring, ready to chat', { skip: skip || !['secret-tool', 'dbus-run-session', 'gnome-keyring-daemon'].every(have) }, async () => {
   const h = makeHome({ bundles: BUNDLES, files: {
     'proj/.git/HEAD': 'ref: refs/heads/main\n',
     '.claude/CLAUDE.md': '# my rules',
@@ -815,7 +1117,7 @@ test('app: first run, one pasted OpenRouter key, keyring, ready to chat', { skip
   }
 })
 
-test('app: first run with keys already saved by dsh starts in one click', { skip: !canRun || !['secret-tool', 'dbus-run-session', 'gnome-keyring-daemon'].every(have) }, async () => {
+test('app: first run with keys already saved by dsh starts in one click', { skip: skip || !['secret-tool', 'dbus-run-session', 'gnome-keyring-daemon'].every(have) }, async () => {
   const h = makeHome({ bundles: BUNDLES, files: {
     'proj/.git/HEAD': 'ref: refs/heads/main\n',
     '.dsh/.credentials.yaml': 'version: 1\nrefs:\n  OPENROUTER_API_KEY: sk-or-v1-saved0123456789abcdef\n  SOME_OTHER_TOKEN: x123\n',
@@ -844,7 +1146,7 @@ test('app: first run with keys already saved by dsh starts in one click', { skip
   }
 })
 
-test('app: --oncall opens the shift session once, also from a second launch', { skip: !canRun }, async () => {
+test('app: --oncall opens the shift session once, also from a second launch', { skip }, async () => {
   const { shiftTitle } = await import('../../shell/src/oncall-launch.js')
   const log = join(mkdtempSync(join(tmpdir(), 'dsh-app-llm-')), 'llm.jsonl')
   const llm = await startMockLlm({ log, rules: [{ when: 'start oncall', reply: { text: 'BRIEFING-CANARY' } }] })
@@ -889,7 +1191,7 @@ test('app: --oncall opens the shift session once, also from a second launch', { 
       const page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
       await ready(page)
       const second = await launchApp({ env, command: appCommand, args: ['--oncall'] })
-      await new Promise((r) => (second.child.exitCode !== null ? r() : second.child.once('exit', r)))
+      await second.exited()
       await shows(page)
       assert.equal(briefings(), 1, 'a second launch on the same shift day must not prompt again')
     } finally { await app.kill() }
@@ -903,7 +1205,7 @@ test('app: --oncall opens the shift session once, also from a second launch', { 
     try {
       const setup = await app.attach((u) => u.endsWith('/ui/setup.html'))
       const second = await launchApp({ env, command: appCommand, args: ['--oncall'] })
-      await new Promise((r) => (second.child.exitCode !== null ? r() : second.child.once('exit', r)))
+      await second.exited()
       await new Promise((r) => setTimeout(r, 2_000))
       assert.deepEqual(failures().slice(before), [], 'an --oncall during setup must not fail before setup ends')
       assert.ok(await setup.evaluate('(() => { document.getElementById("skip").click(); return true })()'))
@@ -918,7 +1220,7 @@ test('app: --oncall opens the shift session once, also from a second launch', { 
   }
 })
 
-test('app: a turn in progress shows as running until it ends', { skip: !canRun }, async () => {
+test('app: a turn in progress shows as running until it ends', { skip }, async () => {
   const { runningSessionsScript } = await import('../../shell/src/idle-restart.js')
   const llmLog = join(mkdtempSync(join(tmpdir(), 'dsh-app-llm-')), 'llm.jsonl')
   const llm = await startMockLlm({ log: llmLog, rules: [
@@ -948,7 +1250,208 @@ test('app: a turn in progress shows as running until it ends', { skip: !canRun }
   }
 })
 
-test('app: import a Claude session beside New session and reopen from the desktop event', { skip: !canRun }, async () => {
+test('app: preserves a running turn across Quit cancellation and Restart', { skip }, async () => {
+  const { runningSessionsScript } = await import('../../shell/src/idle-restart.js')
+  const { stopHost } = await import('../../shell/src/host.js')
+  const { createHostClient } = await import('../../shell/src/host-client.js')
+  const llmLog = join(mkdtempSync(join(tmpdir(), 'dsh-app-restart-llm-')), 'llm.jsonl')
+  const llm = await startMockLlm({ log: llmLog, rules: [
+    { when: 'hold the turn', reply: { tool: 'bash', args: { description: 'hold', command: 'while [ ! -f release ]; do sleep 0.2; done; echo HELD-DONE' } } },
+    { when: 'HELD-DONE', reply: { text: 'HELD-CANARY' } },
+  ] })
+  const h = makeHome({ bundles: BUNDLES, patch: mockProviderPatch(llm.url), files: { 'proj/README.md': 'hello\n' } })
+  mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
+  writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
+  const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+  delete env.DISPLAY
+  const app = await launchApp({ env, command: appCommand, checkout: Boolean(appCommand), inspect: !appCommand, persistentDisplay: true })
+  const statePath = join(h.home, '.local/state/dsh-linux/host/lock/owner.json')
+  let hostHandle
+  try {
+    const page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
+    await openWorkspace(page)
+    await page.typeInto('[contenteditable=true]', 'hold the turn')
+    assert.ok(await page.evaluate(clickExpr('Send message')))
+    await page.waitFor(`${runningSessionsScript}.then((j) => JSON.parse(j).length === 1)`, { what: 'the held session', timeoutMs: 10_000 })
+    hostHandle = JSON.parse(readFileSync(statePath, 'utf8'))
+    const hostPid = hostHandle.supervisor.pid
+    let taskPid
+    let processes = []
+    for (let i = 0; i < 100 && !taskPid; i++) {
+      processes = readdirSync('/proc').filter((entry) => /^\d+$/.test(entry)).flatMap((entry) => {
+        const pid = Number(entry)
+        try {
+          const command = readFileSync(`/proc/${pid}/cmdline`, 'utf8')
+          return [{ pid, command }]
+        } catch { return [] }
+      })
+      taskPid = processes.find((entry) => entry.command.includes('while [ ! -f release ]'))?.pid
+      if (!taskPid) await new Promise((r) => setTimeout(r, 100))
+    }
+    assert.ok(taskPid > 0, `the real host-side tool process started: ${JSON.stringify(processes)}`)
+    const shellPid = appMainPid(app.port)
+    const origin = new URL(hostHandle.url).origin
+    const sessionId = await page.evaluate(`(async () => {
+      const rpcId = crypto.randomUUID()
+      const response = await fetch('api/session/list', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ type: 'client-request', rpcId, method: 'session/list', payload: { args: { _request: {} } } }) })
+      const body = await response.json()
+      return body.result.value.items.find((s) => s.running).sessionId
+    })()`)
+    let inspector
+    if (!appCommand) {
+      inspector = await app.attachInspector()
+      await inspector.evaluate(`(async () => {
+        const { Menu, dialog } = require('electron')
+        globalThis.__quitDialogCalls = 0
+        globalThis.__originalQuitDialog = dialog.showMessageBox
+        dialog.showMessageBox = async () => { globalThis.__quitDialogCalls++; return { response: 2 } }
+        Menu.getApplicationMenu().getMenuItemById('quit').click()
+        return true
+      })()`)
+      await inspector.waitFor('globalThis.__quitDialogCalls === 1', { what: 'the real Quit dialog' })
+      for (const [name, pid] of Object.entries({ shellPid, hostPid, taskPid })) assert.doesNotThrow(() => process.kill(pid, 0), `${name} ${pid} survives cancelled Quit`)
+      assert.ok(await page.evaluate('document.body.innerText.includes("hold the turn")'))
+      await inspector.evaluate('(async () => { const { dialog } = require("electron"); dialog.showMessageBox = globalThis.__originalQuitDialog; return true })()')
+    }
+    const requestsBefore = readFileSync(llmLog, 'utf8').trim().split('\n').length
+    const logPath = join(h.home, '.local/state/dsh-linux/dsh.log')
+    const restartLogOffset = readFileSync(logPath, 'utf8').length
+    let restartEvaluation
+    if (appCommand) {
+      const displayEnv = { ...process.env, DISPLAY: app.display }
+      execFileSync('xdotool', ['search', '--name', 'DSH for Linux', 'windowfocus', '--sync'], { env: displayEnv })
+      execFileSync('xdotool', ['key', 'ctrl+alt+r'], { env: displayEnv })
+    }
+    else restartEvaluation = await inspector.evaluate(`(async () => { const { Menu } = require('electron'); const item = Menu.getApplicationMenu().getMenuItemById('restart-shell'); if (!item) return 'missing menu item'; item.click(); return 'clicked' })()`).catch((error) => error.message)
+    inspector?.close()
+    let newShellPid
+    for (let i = 0; i < 200 && !newShellPid; i++) {
+      const pid = appMainPid(app.port)
+      if (pid && pid !== shellPid) newShellPid = pid
+      else await new Promise((r) => setTimeout(r, 100))
+    }
+    assert.ok(newShellPid, `Restart produced a new Electron main process (evaluation: ${restartEvaluation})\n${app.output().slice(-3000)}`)
+    let replacementInspector
+    let reattached
+    let packagedClient
+    if (!appCommand) {
+      replacementInspector = await app.attachInspector()
+      const evaluate = (expression) => replacementInspector.evaluate(`(() => { const w = require('electron').BrowserWindow.getAllWindows()[0]; return w ? w.webContents.executeJavaScript(${JSON.stringify(expression)}) : undefined })()`)
+      const waitFor = async (expression, { timeoutMs = 20_000, what = expression } = {}) => {
+        for (const deadline = Date.now() + timeoutMs; Date.now() < deadline; await new Promise((r) => setTimeout(r, 100))) {
+          if (await evaluate(expression)) return
+        }
+        throw new Error(`timed out waiting for ${what}`)
+      }
+      reattached = { evaluate, waitFor }
+    } else {
+      packagedClient = createHostClient(hostHandle.url)
+      for (let i = 0; i < 200; i++) {
+        if (readFileSync(logPath, 'utf8').slice(restartLogOffset).includes('shell ready')) break
+        if (i === 199) throw new Error('packaged replacement did not finish loading its page')
+        await new Promise((r) => setTimeout(r, 100))
+      }
+      assert.equal((await packagedClient.listRunning()).length, 1)
+    }
+    if (reattached) {
+      await reattached.waitFor('!!document.querySelector("[contenteditable=true]")', { what: 'the reattached session' })
+      assert.equal((await reattached.evaluate('location.origin')), origin)
+    }
+    const currentShellPid = appMainPid(app.port)
+    assert.ok(currentShellPid && currentShellPid !== shellPid, 'the live Electron main is not the original shell')
+    assert.equal(JSON.parse(readFileSync(statePath, 'utf8')).supervisor.pid, hostPid)
+    assert.equal(JSON.parse(readFileSync(statePath, 'utf8')).supervisor.startTime, hostHandle.supervisor.startTime)
+    assert.doesNotThrow(() => process.kill(taskPid, 0), 'the tool process survived Restart')
+    assert.equal(readFileSync(llmLog, 'utf8').trim().split('\n').length, requestsBefore, 'no continuation model request occurred')
+    if (reattached) {
+      const continuedId = await reattached.evaluate(`(async () => {
+        const rpcId = crypto.randomUUID()
+        const response = await fetch('api/session/list', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ type: 'client-request', rpcId, method: 'session/list', payload: { args: { _request: {} } } }) })
+        const body = await response.json()
+        return body.result.value.items.find((s) => s.running).sessionId
+      })()`)
+      assert.equal(continuedId, sessionId)
+    }
+    writeFileSync(join(h.home, 'proj/release'), 'go')
+    if (reattached) {
+      await reattached.waitFor('document.body.innerText.includes("HELD-CANARY")', { what: 'the original turn completed', timeoutMs: 30_000 })
+      await reattached.waitFor(`${runningSessionsScript}.then((j) => JSON.parse(j).length === 0)`, { what: 'the original session is idle', timeoutMs: 10_000 })
+    } else {
+      for (let i = 0; i < 300 && !readFileSync(llmLog, 'utf8').includes('HELD-DONE'); i++) await new Promise((r) => setTimeout(r, 100))
+      assert.match(readFileSync(llmLog, 'utf8'), /HELD-DONE/, 'the original tool result reached the model')
+      for (let i = 0; i < 100 && (await packagedClient.listRunning()).length; i++) await new Promise((r) => setTimeout(r, 100))
+      assert.deepEqual(await packagedClient.listRunning(), [])
+    }
+    replacementInspector?.close()
+    await app.kill()
+    await stopHost(hostHandle, 1000)
+    assert.throws(() => process.kill(hostPid, 0), /ESRCH/, 'cleanup leaves no host behind')
+    assert.throws(() => process.kill(taskPid, 0), /ESRCH/, 'cleanup leaves no sandboxed tool behind')
+  } finally {
+    await app.kill()
+    if (hostHandle) await stopHost(hostHandle, 1000)
+    await llm.close()
+    h.cleanup()
+    rmSync(join(llmLog, '..'), { recursive: true, force: true })
+  }
+})
+
+test('app: keeps a running turn in the background across Quit and a fresh launch', { skip: appCommand ? 'source-only native dialog' : skip }, async () => {
+  const { runningSessionsScript } = await import('../../shell/src/idle-restart.js')
+  const { stopHost } = await import('../../shell/src/host.js')
+  const llmLog = join(mkdtempSync(join(tmpdir(), 'dsh-app-background-llm-')), 'llm.jsonl')
+  const llm = await startMockLlm({ log: llmLog, rules: [
+    { when: 'hold the turn', reply: { tool: 'bash', args: { description: 'hold', command: 'while [ ! -f release ]; do sleep 0.2; done; echo HELD-DONE' } } },
+    { when: 'HELD-DONE', reply: { text: 'HELD-CANARY' } },
+  ] })
+  const h = makeHome({ bundles: BUNDLES, patch: mockProviderPatch(llm.url), files: { 'proj/README.md': 'hello\n' } })
+  mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
+  writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
+  const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+  delete env.DISPLAY
+  const statePath = join(h.home, '.local/state/dsh-linux/host/lock/owner.json')
+  const first = await launchApp({ env, command: appCommand, inspect: true, persistentDisplay: true })
+  let second
+  let hostHandle
+  try {
+    const page = await first.attach((u) => u.startsWith('http://127.0.0.1'))
+    await openWorkspace(page)
+    await page.typeInto('[contenteditable=true]', 'hold the turn')
+    assert.ok(await page.evaluate(clickExpr('Send message')))
+    await page.waitFor(`${runningSessionsScript}.then((j) => JSON.parse(j).length === 1)`, { what: 'the background session', timeoutMs: 10_000 })
+    hostHandle = JSON.parse(readFileSync(statePath, 'utf8'))
+    const origin = new URL(hostHandle.url).origin
+    const inspector = await first.attachInspector()
+    await inspector.evaluate(`(async () => {
+      const { Menu, dialog } = require('electron')
+      dialog.showMessageBox = async () => ({ response: 0 })
+      Menu.getApplicationMenu().getMenuItemById('quit').click()
+      return true
+    })()`)
+    inspector.close()
+    await first.exited()
+    assert.doesNotThrow(() => process.kill(hostHandle.supervisor.pid, 0), 'Quit leaves the host running')
+    const requestsBefore = readFileSync(llmLog, 'utf8').trim().split('\n').length
+    second = await launchApp({ env, command: appCommand, persistentDisplay: true })
+    const reattached = await second.attach((u) => u.startsWith(origin))
+    await reattached.waitFor('!!document.querySelector("[contenteditable=true]")', { what: 'the background session after relaunch' })
+    assert.equal(JSON.parse(readFileSync(statePath, 'utf8')).supervisor.pid, hostHandle.supervisor.pid)
+    assert.equal(JSON.parse(readFileSync(statePath, 'utf8')).supervisor.startTime, hostHandle.supervisor.startTime)
+    assert.equal(readFileSync(llmLog, 'utf8').trim().split('\n').length, requestsBefore, 'background reconnection starts no model turn')
+    await reattached.waitFor(`${runningSessionsScript}.then((j) => JSON.parse(j).length === 1)`, { what: 'the same running session' })
+    writeFileSync(join(h.home, 'proj/release'), 'go')
+    await reattached.waitFor('document.body.innerText.includes("HELD-CANARY")', { what: 'the background turn completed', timeoutMs: 30_000 })
+  } finally {
+    await first.kill()
+    if (second) await second.kill()
+    if (hostHandle) await stopHost(hostHandle, 1000)
+    await llm.close()
+    h.cleanup()
+    rmSync(join(llmLog, '..'), { recursive: true, force: true })
+  }
+})
+
+test('app: import a Claude session beside New session and reopen from the desktop event', { skip }, async () => {
   const sourceId = '11111111-1111-4111-8111-111111111111'
   const llm = await startMockLlm({ rules: [] })
   const h = makeHome({ bundles: BUNDLES, patch: mockProviderPatch(llm.url), files: { 'proj/README.md': 'hello\n' } })
@@ -1053,19 +1556,19 @@ async function withChatLink({ portal, direct }, run) {
   }
 }
 
-test('app: clicking a chat URL opens it through the desktop portal for a Snap browser', { skip: !canRun }, async () => {
+test('app: clicking a chat URL opens it through the desktop portal for a Snap browser', { skip }, async () => {
   await withChatLink({ portal: 'ok', direct: 'snap' }, async ({ openLog }) => {
     assert.deepEqual(await waitForOpenCalls(openLog), [chatPortalCall])
   })
 })
 
-test('app: clicking a chat URL falls back to the direct opener when the portal fails', { skip: !canRun }, async () => {
+test('app: clicking a chat URL falls back to the direct opener when the portal fails', { skip }, async () => {
   await withChatLink({ portal: 'fail', direct: 'ok' }, async ({ openLog }) => {
     assert.deepEqual(await waitForOpenCalls(openLog, 2), [chatPortalCall, { opener: 'direct', args: [chatLinkUrl] }])
   })
 })
 
-test('app: clicking a chat URL does not open twice when the portal reply times out', { skip: !canRun }, async () => {
+test('app: clicking a chat URL does not open twice when the portal reply times out', { skip }, async () => {
   await withChatLink({ portal: 'hang', direct: 'ok' }, async ({ openLog, appLog }) => {
     const calls = await waitForOpenCalls(openLog)
     assert.equal(calls[0]?.opener, 'portal')

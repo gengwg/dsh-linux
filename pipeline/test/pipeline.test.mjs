@@ -3,13 +3,18 @@
 // Runs the pipeline in --only-compat mode against the currently pinned dsh.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, symlinkSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { spawnSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 
 const repo = resolve(import.meta.dirname, '../..')
 const pinned = JSON.parse(readFileSync(join(repo, 'runtime/package.json'), 'utf8')).dependencies['@deepseek-ai/dsh']
+
+function copySource(tree) {
+  cpSync(repo, tree, { recursive: true, filter: (src) => !['node_modules', 'vendor', 'dist', '.git', '.cache'].includes(src.split('/').pop()) || src === repo })
+  symlinkSync(resolve(repo, 'vendor'), join(tree, 'vendor'), 'dir')
+}
 
 function runPipeline(required, path = 'test/fixtures/incompatible-plugin') {
   const dir = mkdtempSync(join(homedir(), '.cache', 'dsh-linux-pipeline-test-'))
@@ -104,6 +109,77 @@ test('a candidate updates the selected bundle ACP pin before dependency installa
     if (work) rmSync(work, { recursive: true, force: true })
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('dist-tag discovery uses the vendored npm, not an expired host npm on PATH', () => {
+  const dir = mkdtempSync(join(homedir(), '.cache', 'dsh-linux-pipeline-test-'))
+  const tree = join(dir, 'repo')
+  try {
+    copySource(tree)
+    writeFileSync(join(tree, 'runtime/package.json'), JSON.stringify({ dependencies: { '@deepseek-ai/dsh': '999.0.0' } }))
+    writeFileSync(join(tree, 'scripts/fetch-vendor.mjs'), '')
+    const bin = join(dir, 'bin')
+    mkdirSync(bin)
+    const hostNpmCalled = join(dir, 'host-npm-called')
+    writeFileSync(join(bin, 'npm'), `#!/bin/sh\ntouch '${hostNpmCalled}'\necho 'EEXPIREDSIGNATUREKEY' >&2\nexit 1\n`, { mode: 0o755 })
+    const state = join(dir, 'state')
+    const r = spawnSync(process.execPath, [join(tree, 'pipeline/upgrade.mjs'), '--channel', 'stable'], {
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, XDG_STATE_HOME: state }, encoding: 'utf8', timeout: 60_000,
+    })
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    assert.equal(existsSync(hostNpmCalled), false, 'the pipeline fell back to the host npm')
+    const report = JSON.parse(readFileSync(join(state, 'dsh-linux-pipeline/latest.json'), 'utf8'))
+    assert.equal(report.ok, true)
+    assert.match(report.checks[0].detail, /older than the pinned/)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('the next channel resolves npm’s next dist-tag', () => {
+  const dir = mkdtempSync(join(homedir(), '.cache', 'dsh-linux-pipeline-test-'))
+  const tree = join(dir, 'repo')
+  try {
+    copySource(tree)
+    writeFileSync(join(tree, 'runtime/package.json'), JSON.stringify({ dependencies: { '@deepseek-ai/dsh': '999.0.0' } }))
+    writeFileSync(join(tree, 'scripts/fetch-vendor.mjs'), '')
+    const state = join(dir, 'state')
+    const r = spawnSync(process.execPath, [join(tree, 'pipeline/upgrade.mjs'), '--channel', 'next'], {
+      env: { ...process.env, XDG_STATE_HOME: state }, encoding: 'utf8', timeout: 60_000,
+    })
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    const report = JSON.parse(readFileSync(join(state, 'dsh-linux-pipeline/latest.json'), 'utf8'))
+    const npmCli = resolve(repo, 'vendor/x64/node/lib/node_modules/npm/bin/npm-cli.js')
+    const tags = JSON.parse(execFileSync(process.execPath, [npmCli, 'view', '@deepseek-ai/dsh', 'dist-tags', '--json'], { encoding: 'utf8' }))
+    assert.equal(report.channel, 'next')
+    assert.equal(report.candidate, tags.next)
+    assert.equal(report.ok, true)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('--apply synchronizes the installed runtime and generated presets in the checkout', () => {
+  const dir = mkdtempSync(join(homedir(), '.cache', 'dsh-linux-pipeline-test-'))
+  const tree = join(dir, 'repo')
+  try {
+    copySource(tree)
+    const stale = join(tree, 'runtime/node_modules/@deepseek-ai/dsh')
+    mkdirSync(stale, { recursive: true })
+    writeFileSync(join(stale, 'package.json'), JSON.stringify({ version: '0.0.1' }))
+    writeFileSync(join(tree, 'bundle/generated/presets.patch.yml'), '# GENERATED from @deepseek-ai/dsh-web-app@0.0.1\n')
+    const curated = join(dir, 'curated.json')
+    writeFileSync(curated, JSON.stringify({ plugins: [] }))
+    const bin = join(dir, 'bin')
+    mkdirSync(bin)
+    const hostNpmCalled = join(dir, 'host-npm-called')
+    writeFileSync(join(bin, 'npm'), `#!/bin/sh\ntouch '${hostNpmCalled}'\necho 'EEXPIREDSIGNATUREKEY' >&2\nexit 1\n`, { mode: 0o755 })
+    const r = spawnSync(process.execPath, [join(tree, 'pipeline/upgrade.mjs'), '--candidate', pinned, '--force', '--skip-app', '--apply'], {
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, XDG_STATE_HOME: join(dir, 'state'), DSH_LINUX_CURATED: curated }, encoding: 'utf8', timeout: 900_000,
+    })
+    assert.equal(r.status, 0, (r.stdout + r.stderr).slice(-2000))
+    assert.equal(existsSync(hostNpmCalled), false, 'an apply operation fell back to the host npm')
+    assert.equal(JSON.parse(readFileSync(join(stale, 'package.json'), 'utf8')).version, pinned)
+    const header = new RegExp(`dsh-web-app@${pinned.replaceAll('.', '\\.')}`)
+    assert.match(readFileSync(join(tree, 'bundle/generated/presets.patch.yml'), 'utf8'), header)
+    assert.match(readFileSync(join(tree, 'runtime/node_modules/dsh-linux-bundle/generated/presets.patch.yml'), 'utf8'), header)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
 test('a dist-tag that moved behind the pin is not an upgrade, and a malformed version is refused', () => {

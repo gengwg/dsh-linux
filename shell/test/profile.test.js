@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ensureProfile, BUNDLES, DEFAULT_BUNDLES } from '../src/profile.js'
@@ -53,5 +53,18 @@ test('a profile from before a default existed gets it once, after the user\'s ow
     assert.equal(ensureProfile(env).action, 'repaired')
     assert.deepEqual(JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).dsh.profile.bundles, [...BUNDLES, 'my-extra-bundle', ...DEFAULT_BUNDLES])
     assert.equal(ensureProfile(env).action, 'unchanged')
+  } finally { rmSync(home, { recursive: true, force: true }) }
+})
+
+test('a profile file that is a broken symlink fails with the link target named', () => {
+  const home = mkdtempSync(join(tmpdir(), 'profile-'))
+  const env = { HOME: home }
+  try {
+    ensureProfile(env)
+    const link = join(home, '.dsh/profiles/linux/cordis.patch.yml')
+    const target = join(home, 'dotfiles/missing/cordis.patch.yml')
+    rmSync(link)
+    symlinkSync(target, link)
+    assert.throws(() => ensureProfile(env), (e) => e.message.includes(link) && e.message.includes(target))
   } finally { rmSync(home, { recursive: true, force: true }) }
 })

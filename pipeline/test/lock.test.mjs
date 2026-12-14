@@ -16,3 +16,13 @@ test('upstream dsh packages and the pi-ai model catalog are dropped; other third
   } }
   assert.deepEqual(Object.keys(dropFollowed(lock).packages), ['', 'node_modules/@earendil-works/pi-ai-extra', 'node_modules/zod'])
 })
+
+test('local packages are dropped so npm reads their edited package.json, not the pins recorded at the last install', () => {
+  const lock = { packages: {
+    '': { name: 'runtime' },
+    'node_modules/dsh-linux-bundle': { version: '0.3.0-beta.7', resolved: 'file:../bundle', dependencies: { '@deepseek-ai/dsh-subagent-acp': '0.2.2-rc.5' } },
+    'node_modules/dsh-linux-bundle/node_modules/zod': { version: '4.1.0', resolved: 'https://registry.npmjs.org/zod/-/zod-4.1.0.tgz' },
+    'node_modules/zod': { version: '4.1.0', resolved: 'https://registry.npmjs.org/zod/-/zod-4.1.0.tgz' },
+  } }
+  assert.deepEqual(Object.keys(dropFollowed(lock).packages), ['', 'node_modules/dsh-linux-bundle/node_modules/zod', 'node_modules/zod'])
+})

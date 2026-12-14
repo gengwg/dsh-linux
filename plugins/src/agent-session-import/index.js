@@ -1,20 +1,19 @@
-import { SessionLogOffset } from '@deepseek-ai/dsh-session'
 import { importConversations } from './importer.js'
 import { discoverSessions, loadConversation, resolveSelections } from './sources.js'
 import { finishQueuedImports, importLedger, queueImports, readImportStore, recordImportStatus } from './store.js'
 import { HttpError, IMPORT_LIMITS_PATH, IMPORT_PATH, json, readJsonBody } from './protocol.js'
 
 export const name = 'dsh-linux-agent-session-import'
-export const inject = ['sessionPersistence']
+export const inject = ['sessionPersistence', 'sessionData', 'agents']
 
 const errorText = (error) => error instanceof Error ? error.message : String(error)
 const busy = () => new HttpError(409, 'another session import is running')
 
-export function createImportRunner({ env = process.env, exec, persistence, workspaceRegistry, projectionCache, load, logger } = {}) {
+export function createImportRunner({ env = process.env, exec, persistence, sessionData, agents, workspaceRegistry, load, logger } = {}) {
   const shutdown = new AbortController()
   const ledger = importLedger(env)
   const dependencies = {
-    env, persistence, workspaceRegistry, projectionCache, ledger,
+    env, persistence, sessionData, agents, workspaceRegistry, ledger,
     loadConversation: load ?? ((selection) => loadConversation({ env, selection, exec })),
   }
   let active
@@ -86,25 +85,6 @@ export function createImportRunner({ env = process.env, exec, persistence, works
       }
       return started
     },
-    async setProjectionCache(cache) {
-      dependencies.projectionCache = cache
-      await active?.done.catch(() => {})
-      for (const entry of readImportStore(env).imports) {
-        try {
-          const snapshot = await persistence.stat(entry.sessionId)
-          if (!snapshot) continue
-          const handle = await persistence.open(entry.sessionId, 'read')
-          try {
-            const { events } = await handle.read()
-            cache.coldSnapshot(snapshot.header, SessionLogOffset(0), events)
-          } finally {
-            await handle.close()
-          }
-        } catch (error) {
-          logger?.warn?.(`session import projection recovery skipped ${entry.sessionId}: ${errorText(error)}`)
-        }
-      }
-    },
     async setWorkspaceRegistry(registry) {
       dependencies.workspaceRegistry = registry
       await active?.done.catch(() => {})
@@ -139,15 +119,13 @@ export function apply(ctx) {
   const runner = createImportRunner({
     persistence: ctx.sessionPersistence,
     workspaceRegistry: ctx.get('workspaceRegistry'),
-    projectionCache: ctx.get('sessionProjectionCache'),
+    sessionData: ctx.sessionData,
+    agents: ctx.agents,
     logger: ctx.logger,
   })
   ctx.inject(['connection'], (scope) => { registerImportRoutes(scope, runner) })
   ctx.inject(['workspaceRegistry'], (scope) => {
     void runner.setWorkspaceRegistry(scope.workspaceRegistry).catch((error) => { ctx.logger.warn(`session import workspace recovery failed: ${errorText(error)}`) })
-  })
-  ctx.inject(['sessionProjectionCache'], (scope) => {
-    void runner.setProjectionCache(scope.sessionProjectionCache).catch((error) => { ctx.logger.warn(`session import projection recovery failed: ${errorText(error)}`) })
   })
   ctx.effect(() => async () => { await runner.dispose() }, 'dsh-linux session import runner')
   void runner.start()

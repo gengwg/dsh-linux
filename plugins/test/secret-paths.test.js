@@ -28,6 +28,12 @@ test('the list: defaults under $HOME, dsh credentials, and safe additions only',
   assert.ok(!hiddenPaths(env, {}).includes('/home/u/.kube'), '~/.kube stays readable by default')
 })
 
+test('the list: host connection state follows XDG_STATE_HOME without hiding its log directory', () => {
+  assert.ok(hiddenPaths({ HOME: '/home/u' }, {}).includes('/home/u/.local/state/dsh-linux/host'))
+  assert.ok(hiddenPaths({ HOME: '/home/u', XDG_STATE_HOME: '/xdg/state' }, {}).includes('/xdg/state/dsh-linux/host'))
+  assert.ok(!hiddenPaths({ HOME: '/home/u' }, {}).includes('/home/u/.local/state/dsh-linux'))
+})
+
 test('the guard: hidden paths refused directly, relatively and through links; the workspace is not', () => {
   const dir = home()
   try {
@@ -65,6 +71,28 @@ test('the runner: masks hidden directories and files in a confined command, and 
     assert.doesNotMatch(out.stdout, /CANARY/)
     assert.match(out.stdout, /readme/)
     assert.match(run(`cat ${dir}/work/creds/token`).stdout, /WORK-CANARY/, 'only listed paths are hidden')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('the guard and runner: host tokens are fenced but the redacted host log stays readable', async (t) => {
+  const dir = home()
+  try {
+    const state = join(dir, 'xdg-state/dsh-linux')
+    mkdirSync(join(state, 'host/lock'), { recursive: true })
+    writeFileSync(join(state, 'host/lock/owner.json'), 'HOST-CANARY\n')
+    writeFileSync(join(state, 'dsh.log'), 'LOG-CANARY\n')
+    const env = { HOME: dir, XDG_STATE_HOME: join(dir, 'xdg-state') }
+    const hidden = hiddenPaths(env, {})
+    const cwd = join(dir, 'proj')
+    assert.match(refusal('read', { file_path: join(state, 'host/lock/owner.json') }, hidden, cwd), /credential location/)
+    assert.match(refusal('grep', { pattern: 'token', path: state }, hidden, cwd), /would read/)
+    assert.equal(refusal('read', { file_path: join(state, 'dsh.log') }, hidden, cwd), undefined)
+    if (!bwrapUsable()) return t.skip('bwrap cannot create a sandbox here')
+    const { runnerCommand } = sandboxConfig(env)
+    const profile = ['--ro-bind', '/', '/', '--dev', '/dev', '--unshare-pid', '--proc', '/proc', '--die-with-parent']
+    const out = spawnSync(runnerCommand[0], [...runnerCommand.slice(1), ...profile, '--', 'sh', '-c', `cat ${state}/host/lock/owner.json ${state}/dsh.log`], { encoding: 'utf8' })
+    assert.doesNotMatch(out.stdout, /HOST-CANARY/)
+    assert.match(out.stdout, /LOG-CANARY/)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 

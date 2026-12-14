@@ -51,7 +51,7 @@ Normalized conversation shape:
   warnings: string[] }
 ```
 
-`deps` contains `{ env, persistence, workspaceRegistry?, projectionCache?, loadConversation, ledger }`. `ledger.has(source, id, sessionId)` checks a completed entry and `ledger.record({ source, id, sessionId })` completes it after attachment. Results contain `imported`, `recovered`, `duplicates`, `failed`, and `warnings` arrays.
+`deps` contains `{ env, persistence, sessionData, agents, workspaceRegistry?, loadConversation, ledger }`. `ledger.has(source, id, sessionId)` checks a completed entry and `ledger.record({ source, id, sessionId })` completes it after attachment. Results contain `imported`, `recovered`, `duplicates`, `failed`, and `warnings` arrays.
 
 - [ ] **Step 1: Write failing builder and identity tests**
 

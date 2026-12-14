@@ -1,12 +1,12 @@
 {
   "name": "dsh-linux-plugins",
-  "version": "0.3.0-beta.8",
+  "version": "0.3.0-rc.1",
   "private": true,
   "description": "First-party dsh plugins of the DSH Linux client: tool policy, connector approvals, context import, keyring credentials, GitLab merge requests in the change-request panel, read-only user services for Debug mode, skills of enabled Claude Code plugins, on-call host diagnostics. Upstream @deepseek-ai packages come from the dsh install beside it (runtime/), never from its own dependencies.",
   "type": "module",
   "license": "MIT",
   "dependencies": {
-    "@deepseek-ai/dsh-client-ui-primitives": "0.2.2-rc.5"
+    "@deepseek-ai/dsh-client-ui-primitives": "0.3.0-rc.1"
   },
   "exports": {
     ".": "./src/agent-session-import/index.js",
@@ -14,11 +14,11 @@
     "./connector-approvals": "./src/connector-approvals.js",
     "./context": "./src/context.js",
     "./keyring": "./src/keyring.js",
-    "./forge-gitlab": "./src/forge-gitlab.js",
     "./user-services": "./src/user-services.js",
     "./claude-plugin-skills": "./src/claude-plugin-skills.js",
     "./opencode-skills": "./src/opencode-skills.js",
     "./oncall-hosts": "./src/oncall-hosts.js",
+    "./teamwork": "./src/teamwork.js",
     "./cursor-ask-acp": "./src/cursor-ask-acp.cjs",
     "./agent-session-import": "./src/agent-session-import/index.js",
     "./client": "./src/client.js",

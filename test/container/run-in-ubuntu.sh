@@ -6,18 +6,24 @@
 # capability; that is a property of running a browser in Docker, not of the app.
 # systempaths=unconfined lets bwrap mount a fresh /proc, as it can on a desktop;
 # Docker's masked /proc otherwise makes every sandboxed command fail.
+# Chromium keeps shared memory in /dev/shm, which Docker caps at 64 MiB. The
+# app tests use about 60 MiB, and a renderer that cannot get more aborts.
 set -eu
 cd "$(dirname "$0")/../.."
 image="${1:-ubuntu:26.04}"
 deb="${DEB:-$(ls dist/dsh-linux_*_amd64.deb | tail -1)}"
 deb="${deb#$PWD/}"
-exec docker run --rm --cap-add SYS_ADMIN --security-opt seccomp=unconfined --security-opt apparmor=unconfined --security-opt systempaths=unconfined \
-  -v "$PWD/$deb:/pkg/$(basename "$deb"):ro" -v "$PWD/test:/src/test:ro" -v "$PWD/shell/src:/src/shell/src:ro" "$image" sh -euc '
+exec docker run --rm --shm-size=1g --cap-add SYS_ADMIN --security-opt seccomp=unconfined --security-opt apparmor=unconfined --security-opt systempaths=unconfined \
+  -v "$PWD/$deb:/pkg/$(basename "$deb"):ro" -v "$PWD/test:/src/test:ro" -v "$PWD/shell/src:/src/shell/src:ro" \
+  -v "$PWD/shell/ui:/src/shell/ui:ro" \
+  -v "$PWD/shell/node_modules/electron:/src/shell/node_modules/electron:ro" "$image" sh -euc '
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -qq >/dev/null
-    apt-get install -y -qq "/pkg/$(ls /pkg)" xvfb xauth dbus-x11 gnome-keyring >/dev/null
+    apt-get install -y -qq "/pkg/$(ls /pkg)" xvfb xauth dbus-x11 gnome-keyring xdotool >/dev/null
     echo "installed: $(dpkg-query -W -f "\${Package} \${Version}" dsh-linux)"
     useradd -m tester
     R="/opt/dsh-linux/resources"
-    su tester -c "cd /src && DSH_LINUX_APP=/usr/bin/dsh-linux DSH_LINUX_RUNTIME=\"$R/runtime\" DSH_LINUX_NODE=\"$R/node/bin/node\" DSH_LINUX_ENGRAM_BIN=\"$R/engram/engram\" DSH_LINUX_MCP_GRAFANA_BIN=\"$R/mcp-grafana/mcp-grafana\" DSH_LINUX_BIN=\"$R/bin\" DSH_LINUX_SCRATCH=/home/tester/scratch \"$R/node/bin/node\" --test --test-concurrency=1 test/e2e/headless.test.mjs test/e2e/app.test.mjs"
+    # The bundle-change test sets and restores timestamps as the unprivileged user.
+    chown tester "$R/runtime/node_modules/@deepseek-ai/dsh-api-gateway/lib/client.browser.js"
+    su tester -c "cd /src && DSH_LINUX_APP=/usr/bin/dsh-linux DSH_LINUX_RUNTIME=\"$R/runtime\" DSH_LINUX_NODE=\"$R/node/bin/node\" DSH_LINUX_ENGRAM_BIN=\"$R/engram/engram\" DSH_LINUX_MCP_GRAFANA_BIN=\"$R/mcp-grafana/mcp-grafana\" DSH_LINUX_BIN=\"$R/bin\" DSH_LINUX_SCRATCH=/home/tester/scratch \"$R/node/bin/node\" --test --test-concurrency=1 --test-timeout=300000 test/e2e/headless.test.mjs test/e2e/app.test.mjs"
   '

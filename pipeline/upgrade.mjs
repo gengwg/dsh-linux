@@ -3,11 +3,11 @@
 // whether it is safe to ship. Runs everything in a scratch copy of the repo;
 // the checkout changes only with --apply, and only after every check passed.
 //
-//   node pipeline/upgrade.mjs [--channel stable|edge] [--candidate <version>]
+//   node pipeline/upgrade.mjs [--channel stable|edge|next] [--candidate <version>]
 //                             [--apply] [--build] [--skip-app] [--force]
 //
-// stable follows npm's `latest` dist-tag, edge follows `alpha`. Exit 0: the
-// candidate passed (or nothing to do); 1: a check failed (report says which).
+// stable follows npm's `latest` dist-tag, edge `alpha`, next `next`. Exit 0:
+// the candidate passed (or nothing to do); 1: a check failed (report says which).
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { dropFollowed } from './lock.mjs'
@@ -16,13 +16,16 @@ import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 
 const repo = resolve(import.meta.dirname, '..')
+const arch = process.arch === 'arm64' ? 'arm64' : 'x64'
+const vendorNode = join(repo, 'vendor', arch, 'node')
+const npmCli = join(vendorNode, 'lib/node_modules/npm/bin/npm-cli.js')
 const { values: opt } = parseArgs({ options: {
   channel: { type: 'string', default: 'stable' }, candidate: { type: 'string' }, apply: { type: 'boolean' },
   build: { type: 'boolean' }, 'skip-app': { type: 'boolean' }, force: { type: 'boolean' },
   // Stop after the install, coherence and plugin compatibility checks.
   'only-compat': { type: 'boolean' },
 } })
-const TAGS = { stable: 'latest', edge: 'alpha' }
+const TAGS = { stable: 'latest', edge: 'alpha', next: 'next' }
 if (!TAGS[opt.channel]) throw new Error(`unknown channel ${opt.channel}`)
 
 // Never pass a parent test runner's context down: a nested `node --test` that
@@ -36,9 +39,21 @@ const childEnv = (env = process.env) => {
   return e
 }
 const sh = (cmd, args, o = {}) => spawnSync(cmd, args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, ...o, env: childEnv(o.env) })
+const npm = (args, o = {}) => sh(process.execPath, [npmCli, ...args], o)
 const readJson = (p) => JSON.parse(readFileSync(p, 'utf8'))
 const current = readJson(join(repo, 'runtime/package.json')).dependencies['@deepseek-ai/dsh']
-const candidate = opt.candidate ?? JSON.parse(execFileSync('npm', ['view', '@deepseek-ai/dsh', 'dist-tags', '--json'], { encoding: 'utf8' }))[TAGS[opt.channel]]
+
+// The pinned Node ships npm too: the host's npm can be too old to verify
+// current registry signatures, and npx would introduce an unpinned download.
+let npmVersion
+function ensureNpm() {
+  if (npmVersion) return
+  execFileSync(process.execPath, [join(repo, 'scripts/fetch-vendor.mjs')], { stdio: ['ignore', 'inherit', 'inherit'] })
+  npmVersion = execFileSync(process.execPath, [npmCli, '--version'], { encoding: 'utf8' }).trim()
+  if (Number(npmVersion.split('.')[0]) < 11) throw new Error(`vendored npm ${npmVersion} is too old; npm 11 or newer is required`)
+}
+if (!opt.candidate) ensureNpm()
+const candidate = opt.candidate ?? JSON.parse(execFileSync(process.execPath, [npmCli, 'view', '@deepseek-ai/dsh', 'dist-tags', '--json'], { encoding: 'utf8' }))[TAGS[opt.channel]]
 // It names files and reaches notices on another machine: a plain version only.
 if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/.test(candidate ?? '')) throw new Error(`unexpected dsh version ${JSON.stringify(candidate)}`)
 // The tree under test: a pass is reused only for the same clean commit, and
@@ -119,10 +134,8 @@ if (!opt.force && existsSync(previous)) {
   }
 }
 
-// The pinned binaries (Node, Engram, pnpm) as packaging/sources.json names them
-// now: a pulled pin bump must reach the tests and the build. Checksum-verified;
-// a no-op when nothing changed.
-execFileSync(process.execPath, [join(repo, 'scripts/fetch-vendor.mjs')], { stdio: ['ignore', 'inherit', 'inherit'] })
+ensureNpm()
+report.npm = npmVersion
 
 // 1. Scratch copy of the repo with the candidate pinned.
 const work = mkdtempSync(join(homedir(), '.cache', `dsh-linux-pipeline-${candidate}-`))
@@ -148,14 +161,14 @@ if (existsSync(lockPath)) writeFileSync(lockPath, `${JSON.stringify(dropFollowed
 
 check('resolve candidate bundle packages', () => {
   for (const pkg of ['@deepseek-ai/dsh-subagent-acp', '@deepseek-ai/dsh-client-ui-primitives']) {
-    const r = sh('npm', ['view', `${pkg}@${candidate}`, 'version'], { cwd: join(work, 'bundle') })
+    const r = npm(['view', `${pkg}@${candidate}`, 'version'], { cwd: join(work, 'bundle') })
     if (r.status !== 0 || !r.stdout.trim()) return { ok: false, detail: `${pkg}: ${r.stderr.slice(-400)}` }
   }
   return { ok: true, detail: 'ACP and client UI packages resolve' }
 })
 
 check('install candidate', () => {
-  const r = sh('npm', ['install', '--install-links', '--ignore-scripts', '--no-audit', '--no-fund', '--loglevel=error', '--save-exact', `@deepseek-ai/dsh@${candidate}`], { cwd: join(work, 'runtime') })
+  const r = npm(['install', '--install-links', '--ignore-scripts', '--no-audit', '--no-fund', '--loglevel=error', '--save-exact', `@deepseek-ai/dsh@${candidate}`], { cwd: join(work, 'runtime') })
   if (r.status !== 0 || !existsSync(join(work, 'runtime/node_modules/@deepseek-ai/dsh/lib/bin.js'))) return { ok: false, detail: r.stderr.slice(-400) }
   // The built-in providers' model lists come from this version.
   report.piAi = readJson(join(work, 'runtime/node_modules/@earendil-works/pi-ai/package.json')).version
@@ -163,7 +176,7 @@ check('install candidate', () => {
 })
 
 check('npm registry signatures', () => {
-  const r = sh('npm', ['audit', 'signatures'], { cwd: join(work, 'runtime') })
+  const r = npm(['audit', 'signatures'], { cwd: join(work, 'runtime') })
   const summary = `${r.stdout}${r.stderr}`.trim().split('\n').filter((l) => /verified|invalid|missing/i.test(l)).join('; ')
   return { ok: r.status === 0, detail: summary.slice(0, 300) }
 })
@@ -171,9 +184,12 @@ check('npm registry signatures', () => {
 check('regenerate presets from upstream', () => {
   const r = sh(process.execPath, [join(work, 'bundle/scripts/gen-presets.mjs'), join(work, 'runtime'), join(work, 'bundle/generated/presets.patch.yml')])
   if (r.status !== 0) return { ok: false, detail: r.stderr.slice(-400) }
-  // The generated presets go into the runtime copy of the bundle too.
-  const s = sh('sh', ['-c', 'rm -rf node_modules/dsh-linux-bundle node_modules/dsh-linux-plugins && npm install --install-links --ignore-scripts --no-audit --no-fund --loglevel=error'], { cwd: join(work, 'runtime') })
-  return { ok: s.status === 0, detail: s.status === 0 ? undefined : s.stderr.slice(-300) }
+  // The generated presets and local packages go into their runtime copies too.
+  for (const name of ['dsh-linux-bundle', 'dsh-linux-plugins', 'dsh-session-nav']) rmSync(join(work, 'runtime/node_modules', name), { recursive: true, force: true })
+  const s = npm(['install', '--install-links', '--ignore-scripts', '--no-audit', '--no-fund', '--loglevel=error'], { cwd: join(work, 'runtime') })
+  if (s.status !== 0) return { ok: false, detail: s.stderr.slice(-300) }
+  const p = sh(process.execPath, [join(work, 'scripts/patch-account-launcher.mjs'), join(work, 'runtime')], { cwd: work })
+  return { ok: p.status === 0, detail: p.status === 0 ? undefined : p.stderr.slice(-300) }
 })
 
 // Our plugins import upstream packages by name from the runtime's top level.
@@ -217,6 +233,16 @@ check('plugin unit tests', () => {
   return { ok: r.status === 0, detail: r.status === 0 ? undefined : tail(r) }
 })
 
+check('session navigation tests against the candidate', () => {
+  // TAP, because the counts below are parsed: Node 24 picks the spec reporter even when piped.
+  const r = nodeTest(['--test-reporter=tap', 'session-nav/test/nav.test.mjs', 'session-nav/test/upstream.test.mjs'], { DSH_NODE_MODULES: join(work, 'runtime/node_modules') })
+  const output = `${r.stdout}\n${r.stderr}`
+  const skipped = /^# skipped [1-9]/m.test(output)
+  const passed = Number((output.match(/^# pass (\d+)/m) ?? [])[1] ?? 0)
+  const ok = r.status === 0 && !skipped && passed > 0
+  return { ok, detail: ok ? undefined : tail(r) || 'session-nav contract tests skipped or empty' }
+})
+
 check('compatibility checker rejects a known-incompatible plugin', () => {
   const r = nodeTest(['pipeline/test/compat.test.mjs'])
   return { ok: r.status === 0, detail: r.status === 0 ? undefined : tail(r) }
@@ -231,7 +257,7 @@ for (const entry of curated.plugins) {
   const spec = entry.path ? resolve(repo, entry.path) : entry.version === 'match-dsh' ? `${entry.package}@${candidate}` : `${entry.package}@${entry.version}`
   if (!entry.path) {
     // Only a clean "no such version" counts as unpublished; a registry error must not skip a check.
-    const view = sh('npm', ['view', spec, 'version'])
+    const view = npm(['view', spec, 'version'])
     if (view.status === 0 && view.stdout.trim() === '' || /E404/.test(view.stderr)) {
       report.curated.push({ spec, status: 'not published for this dsh' })
       if (entry.required) check(`curated plugin ${spec}`, () => ({ ok: false, detail: 'required, but not published for this dsh' }))
@@ -281,12 +307,19 @@ if (opt.build) {
   })
 }
 
-report.ok = true
 if (opt.apply) {
   // Only now does the checkout change: the pin, its lockfile, the presets and
   // any bundle dependencies pinned to the same upstream release.
   for (const rel of ['runtime/package.json', 'runtime/package-lock.json', 'bundle/package.json', 'plugins/package.json', 'bundle/generated/presets.patch.yml']) cpSync(join(work, rel), join(repo, rel))
+  report.checkoutModified = true
+  check('synchronize checkout runtime', () => {
+    const r = sh('sh', [join(repo, 'scripts/dev-install.sh')], { cwd: repo, env: { ...process.env, PATH: `${join(vendorNode, 'bin')}:${process.env.PATH}` } })
+    if (r.status !== 0) return { ok: false, detail: `checkout pins changed; runtime synchronization failed: ${tail(r) || r.stderr.slice(-300)}` }
+    const installed = readJson(join(repo, 'runtime/node_modules/@deepseek-ai/dsh/package.json')).version
+    return { ok: installed === candidate, detail: installed === candidate ? `installed dsh ${installed}` : `manifest is ${candidate}, installed runtime is ${installed}` }
+  })
   report.applied = true
 }
+report.ok = true
 rmSync(work, { recursive: true, force: true })
 finish(0)

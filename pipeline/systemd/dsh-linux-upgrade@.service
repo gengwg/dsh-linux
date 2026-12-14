@@ -1,4 +1,4 @@
-# Try the newest upstream dsh for one channel (instance name: stable or edge)
+# Try the newest upstream dsh for one channel (instance name: stable, edge or next)
 # and build a tested .deb when it passes. Install as a user unit on the
 # always-on build host; see README "Upgrades".
 [Unit]
@@ -12,7 +12,7 @@ WorkingDirectory=%h/projects/dsh-linux
 # distro Node may be older than dsh requires.
 Environment=PATH=%h/projects/dsh-linux/vendor/x64/node/bin:/usr/local/bin:/usr/bin:/bin
 # Test the latest pushed code; a diverged or dirty checkout fails the run.
-# The lock makes stable and edge take turns: they share this checkout (two
+# The lock makes stable, edge and next take turns: they share this checkout (three
 # concurrent pulls corrupt FETCH_HEAD) and each run's tests need several GB.
 ExecStart=/usr/bin/flock %t/dsh-linux-upgrade.lock /bin/sh -c 'git pull --ff-only --quiet && exec node pipeline/upgrade.mjs --channel "$1" --build' sh %i
 Nice=10

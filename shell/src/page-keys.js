@@ -1,9 +1,10 @@
 // Keys dsh's web page leaves unbound on Linux, installed in the page on every
 // load ahead of its own key handlers.
 //
-// Ctrl+Shift+A moves keyboard focus to the waiting approval card. dsh answers
-// Enter (allow once) and Esc (reject) only while the card has focus, and the
-// card never takes focus on its own, so a stray Enter while typing cannot approve.
+// A new approval card takes keyboard focus once unless another editor or dialog
+// is active; Ctrl+Shift+A returns to it.
+// dsh answers Enter (allow once) and Esc (reject) only while the card has focus.
+// Moving focus away does not retrigger auto-focus, so Enter outside the card is safe.
 //
 // Ctrl+N (new session), Ctrl+B (left sidebar), Ctrl+K (search sessions),
 // Ctrl+O (add workspace) and Ctrl+, (settings) are the keys dsh's own desktop
@@ -37,6 +38,22 @@ export const installPageKeysScript = `(() => {
   }
   const inDialog = (el) => el instanceof Element && !!el.closest('[role=dialog],[role=menu],[role=listbox]')
   const typing = (el) => el instanceof Element && (el.isContentEditable || !!el.closest('input,textarea,select'))
+  const approvalSelector = '[data-approval-key]:not([aria-busy="true"]) [data-approval-scroll]'
+  const focusApproval = (target) => {
+    target.scrollIntoView({ block: 'nearest' })
+    target.focus()
+  }
+  const focusedApprovals = new WeakSet()
+  const focusNewApproval = () => {
+    const target = document.querySelector(approvalSelector)
+    if (!target || focusedApprovals.has(target)) return
+    focusedApprovals.add(target)
+    const active = document.activeElement
+    if (inDialog(active) || (typing(active) && active.getClientRects().length)) return
+    focusApproval(target)
+  }
+  new MutationObserver(focusNewApproval).observe(document.body, { childList: true, subtree: true })
+  focusNewApproval()
   const toComposer = (event) => {
     if (event.defaultPrevented) return
     if (!only(event, 'KeyV', false)) {
@@ -57,7 +74,7 @@ export const installPageKeysScript = `(() => {
   }
   window.addEventListener('keydown', (event) => {
     let target, then
-    if (only(event, 'KeyA', true)) target = document.querySelector('[data-approval-key]:not([aria-busy="true"]) [data-approval-scroll]')
+    if (only(event, 'KeyA', true)) target = document.querySelector(approvalSelector)
     else if (only(event, 'KeyN', false)) target = button('New session', '新建会话')
     else if (only(event, 'KeyB', false)) target = document.querySelector('[data-sidebar-toggle]')
     else if (only(event, 'KeyK', false)) target = button('Search sessions', '搜索会话')
@@ -69,7 +86,6 @@ export const installPageKeysScript = `(() => {
     event.stopPropagation()
     if (event.repeat || !target) return
     if (target.tagName === 'BUTTON') { target.click(); then?.(); return }
-    target.scrollIntoView({ block: 'nearest' })
-    target.focus()
+    focusApproval(target)
   }, true)
 })()`

@@ -30,12 +30,13 @@ const RUNNER = join(__dirname, 'sandbox-runner.sh')
 function hiddenPaths(env = process.env, settings = readSettings(env)) {
   const home = normalize(env.HOME || homedir())
   const dshHome = env.DSH_HOME || join(home, '.dsh')
+  const stateHome = env.XDG_STATE_HOME || join(home, '.local/state')
   const extra = (Array.isArray(settings.hiddenPaths) ? settings.hiddenPaths : [])
     .filter((p) => typeof p === 'string')
     .map((p) => normalize(p.startsWith('~/') ? join(home, p.slice(2)) : p).replace(/(.)\/+$/, '$1'))
     // Never the root or the home directory itself, or anything holding them: that would hide every workspace.
     .filter((p) => isAbsolute(p) && p !== sep && !(home === p || home.startsWith(p + sep)))
-  return [...new Set([...DEFAULT_HIDDEN.map((rel) => join(home, rel)), join(dshHome, '.credentials.yaml'), join(dshHome, '.env'), ...extra])]
+  return [...new Set([...DEFAULT_HIDDEN.map((rel) => join(home, rel)), join(dshHome, '.credentials.yaml'), join(dshHome, '.env'), join(stateHome, 'dsh-linux/host'), ...extra])]
 }
 
 let usable
