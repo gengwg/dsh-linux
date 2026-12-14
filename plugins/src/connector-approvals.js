@@ -28,8 +28,6 @@ export const GITLAB_READ_TOOLS = ['list_merge_requests', 'get_merge_request', 'g
 export const Config = z.object({
   trustedServers: z.array(z.string()).default(['memory'])
     .description('MCP server names whose tools never ask, such as the local memory store.'),
-  chromeEnabled: z.boolean().default(false)
-    .description('Apply the Claude in Chrome policy only for the bundled registration, never for imports.'),
   readTools: z.array(z.string()).default([...GRAFANA_READ_TOOLS, ...GITLAB_READ_TOOLS])
     .description('Full tool names (mcp__server__tool) to treat as reads regardless of their name.'),
   askTools: z.array(z.string()).default([])
@@ -93,12 +91,12 @@ export function classify(toolName) {
 
 // Claude in Chrome runs in the user's own browser and login state, outside the
 // command sandbox, so an injected page instruction could otherwise become an
-// unreviewed browser action. Only the bundled `claude-chrome` server identity
+// unreviewed browser action. Only the bundled `dsh-claude-chrome` server identity
 // selects this evaluator; imports with any other name keep the generic policy.
 // Reads pass, consequential actions ask, and
 // arbitrary JavaScript is denied by default because it can do anything the page
 // and the user's session can do.
-const CHROME_SERVER = 'claude-chrome'
+const CHROME_SERVER = 'dsh-claude-chrome'
 const CHROME_JAVASCRIPT_REASON = 'Claude in Chrome JavaScript is disabled by dsh-linux policy'
 const CHROME_READ_TOOLS = new Set(['read_page', 'find', 'get_page_text', 'list_connected_browsers'])
 const CHROME_JAVASCRIPT_TOOLS = new Set(['javascript_tool', 'browser_repl', 'shortcuts_execute'])
@@ -167,7 +165,7 @@ export function preview(args, max) {
 }
 
 export async function apply(ctx, config) {
-  const effective = { ...config, chromeEnabled: config.chromeEnabled || Boolean(process.env.DSH_LINUX_CLAUDE_CHROME) }
+  const effective = { ...config, chromeEnabled: Boolean(process.env.DSH_LINUX_CLAUDE_CHROME) }
   // Denials are enforced by a guard, which dsh checks after pre-execute policy
   // and approval resolve but before dispatch, so a denied call never reaches the
   // MCP server. The pre-execute hook still presents one-shot approvals for asks.
@@ -191,7 +189,7 @@ export async function apply(ctx, config) {
   const command = process.env.DSH_LINUX_CLAUDE_CHROME
   if (command) {
     const child = ctx.plugin(McpClient, {
-      serverName: 'claude-chrome',
+      serverName: CHROME_SERVER,
       transport: 'stdio',
       command,
       args: ['--claude-in-chrome-mcp'],
@@ -201,6 +199,11 @@ export async function apply(ctx, config) {
       toolLoading: 'eager',
       reconnect: { enabled: false },
     })
-    await child.await()
+    try {
+      await child.await()
+    } catch (error) {
+      // A failed browser must not roll back approval for other connectors.
+      ctx.logger.warn('Claude in Chrome MCP startup failed; browser tools unavailable', error)
+    }
   }
 }

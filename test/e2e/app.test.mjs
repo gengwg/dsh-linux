@@ -1695,7 +1695,7 @@ test('app: Claude Chrome opt-in wires the CLI and replacing the setting replaces
   const llmLog = join(mkdtempSync(join(tmpdir(), 'dsh-chrome-llm-')), 'llm.jsonl')
   const offeredToolNames = () => readFileSync(llmLog, 'utf8').trim().split('\n').filter(Boolean)
     .flatMap((line) => JSON.parse(line).tools ?? []).map((tool) => tool.function.name)
-  const chromeToolsOffered = () => offeredToolNames().filter((name) => name.startsWith('mcp__claude-chrome__')).length
+  const chromeToolsOffered = () => offeredToolNames().filter((name) => name.startsWith('mcp__dsh-claude-chrome__')).length
   const waitForModelRequest = async () => {
     for (let i = 0; i < 100; i++) {
       if (existsSync(llmLog) && readFileSync(llmLog, 'utf8').trim()) return
@@ -1705,7 +1705,7 @@ test('app: Claude Chrome opt-in wires the CLI and replacing the setting replaces
   }
 
   const llm = await startMockLlm({ log: llmLog, rules: [
-    { when: 'browse the page', reply: { tool: 'mcp__claude-chrome__read_page', args: { tabId: 1 } } },
+    { when: 'browse the page', reply: { tool: 'mcp__dsh-claude-chrome__read_page', args: { tabId: 1 } } },
     { when: 'PAGE-CANARY', reply: { text: 'CHROME-LAUNCH-DONE' } },
     { when: 'hold the turn', reply: { tool: 'bash', args: { description: 'hold', command: 'while [ ! -f release ]; do sleep 0.2; done; echo HELD-DONE' } } },
   ] })

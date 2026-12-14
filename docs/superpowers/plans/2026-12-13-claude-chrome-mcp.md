@@ -90,7 +90,7 @@ Expected: no whitespace errors; only the discovery and handoff changes are prese
 
 **Interfaces:**
 - Consumes: `DSH_LINUX_CLAUDE_CHROME` from Task 1 and installed `@deepseek-ai/dsh-mcp-client`.
-- Produces: MCP server `claude-chrome` and public tool prefix `mcp__claude-chrome__`.
+- Produces: MCP server `dsh-claude-chrome` and public tool prefix `mcp__dsh-claude-chrome__`.
 
 - [ ] **Step 1: Write the failing composition test**
 
@@ -100,7 +100,7 @@ Assert that no top-level `mcp-claude-in-chrome` row exists, and that `connector-
 assert.equal(inserted.find((row) => row.id === 'mcp-claude-in-chrome'), undefined)
 assert.match(source, /const command = process\.env\.DSH_LINUX_CLAUDE_CHROME/)
 assert.match(source, /ctx\.plugin\(McpClient/)
-assert.match(source, /serverName: 'claude-chrome'/)
+assert.match(source, /serverName: CHROME_SERVER/)
 assert.match(source, /args: \['--claude-in-chrome-mcp'\]/)
 assert.match(source, /startupTimeoutMs: 15000/)
 assert.match(source, /toolCallTimeoutMs: 120000/)
@@ -137,12 +137,12 @@ Expected: no whitespace errors and only the lifecycle-owned MCP addition. Leave 
 - Modify: `plugins/test/connector-approvals.test.js`
 
 **Interfaces:**
-- Consumes: Task 2's `mcp__claude-chrome__<tool>` names and execution arguments.
+- Consumes: Task 2's `mcp__dsh-claude-chrome__<tool>` names and execution arguments.
 - Produces: `decide(exec, config)` results `pass`, `ask`, and `deny`; `chromeJavascript` defaults to `false` in `Config`.
 
 - [ ] **Step 1: Add failing policy tests**
 
-Add a helper `chrome(tool, arguments = {})` returning `{ name: 'mcp__claude-chrome__' + tool, arguments }`. Cover:
+Add a helper `chrome(tool, arguments = {})` returning `{ name: 'mcp__dsh-claude-chrome__' + tool, arguments }`. Cover:
 
 - Pass: `read_page`, `find`, `get_page_text`, `list_connected_browsers`, plain `tabs_context_mcp`, console/network reads with `clear !== true`, and in-memory `computer` screenshots.
 - Ask: every other tool; `createIfEmpty: true`; `clear: true`; screenshots with any truthy `save_to_disk`; unknown future tools; malformed batches.
@@ -163,7 +163,7 @@ Expected: FAIL because JavaScript is not denied and the new read/ask cases are n
 In `connector-approvals.js`:
 
 - Add `export const inject = ['tools']` and `chromeJavascript: z.boolean().default(false)`.
-- Select the Chrome evaluator only through `matchesServer(exec.name, 'claude-chrome')`.
+- Select the Chrome evaluator only through `matchesServer(exec.name, 'dsh-claude-chrome')`.
 - Implement the table in the spec, using `exec.arguments` for `clear`, `createIfEmpty`, `save_to_disk`, and batch recursion.
 - Evaluate nested `{ name, input }` actions as Chrome calls. Any denial wins, then any ask, then pass only when all actions pass. Unknown or malformed batch shapes ask.
 - Register `ctx.tools.guard` for `deny` reasons and keep the existing pre-execute path for `ask`. Preserve every non-Chrome decision unchanged.

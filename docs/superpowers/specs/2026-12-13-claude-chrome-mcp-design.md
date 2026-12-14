@@ -107,7 +107,7 @@ is added in this version.
    value is empty.
 3. The connector-approvals plugin starts `@deepseek-ai/dsh-mcp-client` only when
    that value is nonempty, with:
-   - `serverName: claude-chrome`
+   - `serverName: dsh-claude-chrome`, distinct from legacy imported namespaces
    - `transport: stdio`
    - the discovered absolute `command`
    - `args: ['--claude-in-chrome-mcp']`
@@ -138,7 +138,7 @@ multi-Session use becomes a requirement.
 
 Extend `plugins/src/connector-approvals.js` with one server-specific evaluator
 rather than adding a competing pre-execute hook. The exact
-`mcp__claude-chrome__` server prefix selects this evaluator; hashed or
+`mcp__dsh-claude-chrome__` server prefix selects this evaluator; hashed or
 lookalike names do not inherit its decisions.
 
 The evaluator returns `pass`, `ask`, or `deny`. A guard enforces denials before

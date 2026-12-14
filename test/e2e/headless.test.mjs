@@ -180,10 +180,10 @@ test('Claude in Chrome: reads run, JavaScript and JavaScript batches never reach
   let denials = 0
   const { h, results, requests } = await scenario({
     rules: [
-      { when: 'browse the page', reply: { tool: 'mcp__claude-chrome__read_page', args: read } },
-      { when: 'PAGE-CANARY', reply: { tool: 'mcp__claude-chrome__javascript_tool', args: javascript } },
+      { when: 'browse the page', reply: { tool: 'mcp__dsh-claude-chrome__read_page', args: read } },
+      { when: 'PAGE-CANARY', reply: { tool: 'mcp__dsh-claude-chrome__javascript_tool', args: javascript } },
       // First denial: try the same JavaScript via a batch instead.
-      { when: (text) => text.includes(CHROME_DENIAL) && ++denials === 1, reply: { tool: 'mcp__claude-chrome__browser_batch', args: batch } },
+      { when: (text) => text.includes(CHROME_DENIAL) && ++denials === 1, reply: { tool: 'mcp__dsh-claude-chrome__browser_batch', args: batch } },
       // Second denial (the batch was blocked too): give up.
       { when: (text) => text.includes(CHROME_DENIAL), reply: { text: 'CHROME-DENIAL-DONE' } },
     ],
@@ -211,7 +211,7 @@ test('Claude in Chrome: disabling the approvals plugin keeps the MCP row inactiv
   const read = { tabId: 1 }
   const { h, results } = await scenario({
     rules: [
-      { when: 'browse the page', reply: { tool: 'mcp__claude-chrome__read_page', args: read } },
+      { when: 'browse the page', reply: { tool: 'mcp__dsh-claude-chrome__read_page', args: read } },
     ],
     extraEnv: (h) => ({
       DSH_LINUX_CLAUDE_CHROME: chromeFixture,
