@@ -73,3 +73,13 @@ test('the GitLab reads the verb rule gets wrong pass by default; GitLab writes s
   // The exception is for the GitLab connector only: another server's tool of the same name still asks.
   assert.equal(decide({ name: 'mcp__other__get_merge_request' }, defaults).action, 'ask')
 })
+
+test("decide: dsh's on-demand loader passes for every server; the server's own tools still follow the verb rule", () => {
+  assert.equal(decide({ name: 'mcp__notion__load_tools', arguments: { tools: ['notion-search'] } }, config).action, 'pass')
+  assert.equal(decide({ name: 'mcp__tencent-docs__load_tools' }, config).action, 'pass')
+  assert.equal(decide({ name: 'mcp__notion__notion-create-pages' }, config).action, 'ask')
+  assert.equal(decide({ name: 'mcp__notion__load_tools_and_send' }, config).action, 'ask')
+  // Only the parsed tool name counts: a write whose name merely ends in __load_tools still asks.
+  assert.equal(decide({ name: 'mcp__x__delete__load_tools' }, config).action, 'ask')
+  assert.equal(decide({ name: 'mcp__notion__load_tools' }, { ...config, askTools: ['mcp__notion__load_tools'] }).action, 'ask')
+})
