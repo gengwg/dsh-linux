@@ -5,6 +5,7 @@ import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { hostEnv, parseLaunchUrl, processIdentity, redact, remoteAccess, selectEngram, startHost, stopHost, userPath } from '../src/host.js'
+import { assertProcessStopped } from '../../test/support/process.mjs'
 
 const TOKEN = 'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcdefg'
 
@@ -191,17 +192,6 @@ test('a host that dies, before or after it is ready, takes what it started with 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const ownerPath = (stateDir) => join(stateDir, 'host/lock/owner.json')
 const readOwner = (stateDir) => JSON.parse(readFileSync(ownerPath(stateDir), 'utf8'))
-
-function assertProcessStopped(pid) {
-  let stat
-  try { stat = readFileSync(`/proc/${pid}/stat`, 'utf8') } catch (error) {
-    if (error.code !== 'ENOENT') throw error
-    assert.throws(() => process.kill(pid, 0), /ESRCH/)
-    return
-  }
-  // Container PID 1 may leave an unreaped zombie. It is dead, not a live child.
-  assert.equal(stat.slice(stat.lastIndexOf(') ') + 2)[0], 'Z')
-}
 
 function lifecycleFixture(t, { stubborn = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'host-lifecycle-'))
