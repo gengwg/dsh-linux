@@ -19,6 +19,23 @@
       "repository": "https://github.com/gengwg/dsh-agent-router",
       "engines": { "dsh": ">=0.2.2-rc.5 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0" },
       "publishTimestamp": 1797188240
+    },
+    {
+      "package": "@xmanrui/dsh-im",
+      "version": "5.14.1",
+      "kind": "bundle",
+      "publisher": "xmanrui (https://github.com/xmanrui)",
+      "license": "MIT",
+      "required": false,
+      "why": "Chat bridge for Slack, Telegram, WeChat, Feishu, WeCom, DingTalk, QQ, Discord, Matrix and WhatsApp; no official DeepSeek chat plugin exists. Reviewed at 5.14.1, pinned to its tag commit, whose files match the npm 5.14.1 tarball byte for byte: no telemetry, tokens in the host credential store, no install scripts. It runs in the app host with the user's full rights, and new Slack, Discord, DingTalk, WeCom, Matrix, Feishu and QQ bots admit every user (upstream xmanrui/dsh-im#720). Its own update panel installs newer, unreviewed versions. Remove when DeepSeek publishes an official chat plugin.",
+      "description": "Chat with DSH from Slack, Telegram, WeChat, Feishu, WeCom, DingTalk, QQ, Discord, Matrix or WhatsApp. Community plugin; it runs with your full user rights, outside the sandbox. New Slack, Discord, DingTalk, WeCom, Matrix, Feishu and QQ bots let anyone who can message them run tasks: set each bot to allowlisted users in its access settings before use.",
+      "source": { "url": "https://github.com/xmanrui/dsh-im", "commit": "d64bc849dca254e4d505abcaf158a682f843e2f1" },
+      "title": "DSH IM",
+      "author": "xmanrui (https://github.com/xmanrui)",
+      "homepage": "https://github.com/xmanrui/dsh-im#readme",
+      "repository": "https://github.com/xmanrui/dsh-im",
+      "engines": { "dsh": ">=0.3.0-rc.1 <0.4.0-0" },
+      "publishTimestamp": 1797266014
     }
   ]
 }
