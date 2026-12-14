@@ -387,7 +387,8 @@ test('app: Agent accounts usage opens through the desktop portal for a Snap brow
   writeFileSync(join(bin, 'cursor-agent'), readFileSync(resolve(import.meta.dirname, '../support/fake-cursor-agent.cjs')), { mode: 0o755 })
   const hangPortal = join(h.home, 'hang-portal')
   writeFileSync(join(bin, 'busctl'), `#!${process.execPath}\nconst fs = require('node:fs')\nfs.appendFileSync(${JSON.stringify(actions)}, JSON.stringify({ type: 'portal', args: process.argv.slice(2) }) + '\\n')\nif (fs.existsSync(${JSON.stringify(hangPortal)})) setInterval(() => {}, 1000)\n`, { mode: 0o755 })
-  writeFileSync(join(bin, 'xdg-open'), `#!${process.execPath}\nconst fs = require('node:fs')\nif (fs.readFileSync('/proc/self/status', 'utf8').includes('NoNewPrivs:\\t1')) process.exit(0)\nfs.appendFileSync(${JSON.stringify(actions)}, JSON.stringify({ type: 'direct', args: process.argv.slice(2) }) + '\\n')\n`, { mode: 0o755 })
+  // Count attempts even when Snap would silently refuse to open the URL.
+  writeFileSync(join(bin, 'xdg-open'), `#!${process.execPath}\nconst fs = require('node:fs')\nfs.appendFileSync(${JSON.stringify(actions)}, JSON.stringify({ type: 'direct', args: process.argv.slice(2) }) + '\\n')\nif (fs.readFileSync('/proc/self/status', 'utf8').includes('NoNewPrivs:\\t1')) process.exit(0)\n`, { mode: 0o755 })
   const env = h.env({ PATH: `${bin}:${process.env.PATH}`, AGENT_ACCOUNTS_ACTIONS: actions, AGENT_ACCOUNTS_REAL_OPENER: '1', FAKE_CURSOR_LOG: cursorLog })
   delete env.DISPLAY
   const command = [electronBin, resolve(import.meta.dirname, '../support/agent-accounts-window.mjs')]
@@ -1530,8 +1531,8 @@ async function withChatLink({ portal, direct }, run) {
   writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
   const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
   const openLog = join(h.home, 'open.jsonl')
-  // Snap browsers cannot launch from this app's no-new-privs process tree.
-  writeFileSync(join(h.home, 'bin/xdg-open'), `#!${process.execPath}\nconst fs = require('node:fs')\nif (${direct === 'snap'} && fs.readFileSync('/proc/self/status', 'utf8').includes('NoNewPrivs:\\t1')) process.exit(0)\nfs.appendFileSync(${JSON.stringify(openLog)}, JSON.stringify({ opener: 'direct', args: process.argv.slice(2) }) + '\\n')\n`, { mode: 0o755 })
+  // Count attempts even when Snap cannot launch from the no-new-privs process tree.
+  writeFileSync(join(h.home, 'bin/xdg-open'), `#!${process.execPath}\nconst fs = require('node:fs')\nfs.appendFileSync(${JSON.stringify(openLog)}, JSON.stringify({ opener: 'direct', args: process.argv.slice(2) }) + '\\n')\nif (${direct === 'snap'} && fs.readFileSync('/proc/self/status', 'utf8').includes('NoNewPrivs:\\t1')) process.exit(0)\n`, { mode: 0o755 })
   writeFileSync(join(h.home, 'bin/busctl'), `#!${process.execPath}\nconst fs = require('node:fs')\nfs.appendFileSync(${JSON.stringify(openLog)}, JSON.stringify({ opener: 'portal', args: process.argv.slice(2) }) + '\\n')\nif (${portal === 'fail'}) process.exit(1)\nif (${portal === 'hang'}) setInterval(() => {}, 1000)\n`, { mode: 0o755 })
   // Prevent an older implementation from reaching the host's real portal.
   writeFileSync(join(h.home, 'bin/gdbus'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
