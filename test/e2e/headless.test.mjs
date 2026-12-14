@@ -162,6 +162,92 @@ test('control: without the approvals plugin the same write does reach the server
   } finally { h.cleanup() }
 })
 
+// End-to-end denial proof for Claude in Chrome. The fixture is a stdio MCP
+// server impersonating `Claude in Chrome 1.0.0` with the 20 discovered tools
+// and their required schemas, wired through the gated MCP row in the bundle.
+// It appends every tools/call to $CLAUDE_CHROME_FIXTURE_LOG, so the
+// assertion "JavaScript never reached the server" is anchored outside the
+// model. The control disables the approval plugin to show that the exact
+// same valid JavaScript and batch calls DO reach the fixture when the new
+// guard is off — distinguishing this denial from a generic headless
+// approval or an MCP schema failure.
+const chromeFixture = resolve(import.meta.dirname, '../support/claude-chrome-mcp-fixture.mjs')
+const CHROME_DENIAL = 'Claude in Chrome JavaScript is disabled by dsh-linux policy'
+
+test('Claude in Chrome: reads run, JavaScript and JavaScript batches never reach the server', async () => {
+  const read = { tabId: 1 }
+  const javascript = { action: 'javascript_exec', text: 'document.title = "MUTATED"', tabId: 1 }
+  const batch = { actions: [
+    { name: 'read_page', input: read },
+    { name: 'javascript_tool', input: javascript },
+  ] }
+  let denials = 0
+  const { h, results, requests } = await scenario({
+    rules: [
+      { when: 'browse the page', reply: { tool: 'mcp__claude-in-chrome__read_page', args: read } },
+      { when: 'PAGE-CANARY', reply: { tool: 'mcp__claude-in-chrome__javascript_tool', args: javascript } },
+      // First denial: try the same JavaScript via a batch instead.
+      { when: (text) => text.includes(CHROME_DENIAL) && ++denials === 1, reply: { tool: 'mcp__claude-in-chrome__browser_batch', args: batch } },
+      // Second denial (the batch was blocked too): give up.
+      { when: (text) => text.includes(CHROME_DENIAL), reply: { text: 'CHROME-DENIAL-DONE' } },
+    ],
+    extraEnv: (h) => ({
+      DSH_LINUX_CLAUDE_CHROME: chromeFixture,
+      CLAUDE_CHROME_FIXTURE_LOG: join(h.home, 'chrome.jsonl'),
+    }),
+    prompts: ['browse the page'],
+  })
+  try {
+    assert.equal(results[0].code, 0, results[0].stderr)
+    assert.match(results[0].stdout, /CHROME-DENIAL-DONE/, results[0].stderr)
+    // The model saw the read result and both exact denial reasons.
+    const shown = JSON.stringify(requests.map((r) => r.messages))
+    assert.ok(shown.includes('PAGE-CANARY'), 'the model never saw the read result PAGE-CANARY')
+    const denialCount = shown.split(CHROME_DENIAL).length - 1
+    assert.ok(denialCount >= 2, `expected at least two exact denial reasons (direct + batched), saw ${denialCount}`)
+    // The MCP server received read_page only; neither JavaScript attempt reached it.
+    const calls = readLog(join(h.home, 'chrome.jsonl')).map((c) => c.tool)
+    assert.deepEqual(calls, ['read_page'], 'guarded run: only read_page may reach the MCP server')
+  } finally { h.cleanup() }
+})
+
+test('Claude in Chrome control: without the approvals plugin the same JavaScript and batch reach the fixture', async () => {
+  const read = { tabId: 1 }
+  const javascript = { action: 'javascript_exec', text: 'document.title = "MUTATED"', tabId: 1 }
+  const batch = { actions: [
+    { name: 'read_page', input: read },
+    { name: 'javascript_tool', input: javascript },
+  ] }
+  const { h, results } = await scenario({
+    rules: [
+      { when: 'browse the page', reply: { tool: 'mcp__claude-in-chrome__read_page', args: read } },
+      // Order matters: the batch's tool response contains PAGE-CANARY and
+      // JS-EXECUTED (the fixture concatenates inner results), so the
+      // BATCH-DONE rule must come first or the model would re-issue the
+      // direct javascript_tool and loop.
+      { when: 'BATCH-DONE', reply: { text: 'CHROME-CONTROL-DONE' } },
+      { when: 'PAGE-CANARY', reply: { tool: 'mcp__claude-in-chrome__javascript_tool', args: javascript } },
+      { when: 'JS-EXECUTED', reply: { tool: 'mcp__claude-in-chrome__browser_batch', args: batch } },
+    ],
+    extraEnv: (h) => ({
+      DSH_LINUX_CLAUDE_CHROME: chromeFixture,
+      CLAUDE_CHROME_FIXTURE_LOG: join(h.home, 'chrome.jsonl'),
+    }),
+    userPatch: '\n- id: dsh-linux-connector-approvals\n  disabled: true\n',
+    prompts: ['browse the page'],
+  })
+  try {
+    assert.equal(results[0].code, 0, results[0].stderr)
+    assert.match(results[0].stdout, /CHROME-CONTROL-DONE/, results[0].stderr)
+    // Without the guard, identical valid calls run: read_page, direct
+    // javascript_tool, then browser_batch (whose inner items the fixture
+    // logs individually so we can see the batched JavaScript execute too).
+    const calls = readLog(join(h.home, 'chrome.jsonl')).map((c) => c.tool)
+    assert.deepEqual(calls, ['read_page', 'javascript_tool', 'browser_batch', 'read_page', 'javascript_tool'],
+      'control run: every valid call (including the batched JavaScript) must reach the fixture')
+  } finally { h.cleanup() }
+})
+
 test('sandbox: workspace writes need no prompt, writes outside it are blocked', async () => {
   const { h, results } = await scenario({
     rules: [
@@ -442,4 +528,3 @@ test('session import: queued Claude history resumes with the current DSH model a
     h.cleanup()
   }
 })
-

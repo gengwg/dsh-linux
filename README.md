@@ -20,6 +20,38 @@ Screenshots come from `node scripts/screenshots.mjs` (a throwaway home and a scr
 - **Parallel agents.** In Build, Review, Debug and Research the model can hand tasks to subagents, which run at the same time and report back, and can run workflows. A subagent can start its own worktree, so two of them can change the same files without colliding. Agent teamwork, a shared task board the agents coordinate on, is off by default because it uses more tokens: turn it on for a session with "Enable agent teamwork" in the composer's model menu, or choose the **Teamwork** preset to start new sessions with it enabled. Build remains the default preset.
 - **Restarts keep working.** **Restart** (Ctrl+Alt+R) relaunches only the desktop shell: the host, running turns, tools and MCP servers continue, and the new shell reconnects. **Quit** with active work offers to keep it running in the background, stop it, or cancel; the next launch reconnects to background work. Updates and changed settings still replace the host only when idle or after explicit interruption. Terminal signals and session logout stop the host rather than leaving it behind. The [lifecycle references](docs/superpowers/upstream/host-lifecycle-references.md) compare this model with current public OpenCode, VS Code Remote and JetBrains Remote Development products.
 - **Cursor subscription, opt in.** Install and sign in to Cursor CLI (`cursor-agent login`), then open **Agent accounts…** in the DSH menu or tray and enable delegation. Build, Review and Debug gain a `subagent_cursor` tool for one-shot tasks through Cursor's ACP interface; the main session keeps its own model. Cursor runs in read-only Ask mode with project configs disabled and an isolated empty allowlist; permission requests are rejected, so it cannot make changes or approve commands. The existing CLI login is reused without reading or copying its credentials. **Test delegation** checks that path, and **Open Cursor usage** opens your usage page. Cursor has its own tools and process boundary; it is not confined by DSH Linux's command sandbox or hidden-path list.
+- **Claude in Chrome, experimental and off by default.** To use your existing Chromium browser through [Claude in Chrome](https://code.claude.com/docs/en/chrome), add this opt-in to `~/.config/dsh-linux/settings.json`, preserving its other keys, and relaunch:
+
+  ```json
+  {
+    "claudeChrome": true
+  }
+  ```
+
+  You need Claude Code, Claude in Chrome 1.0.36 or later, a supported Chromium browser, and a direct Claude plan signed in to Claude Code and the extension. API keys, long-lived tokens and third-party providers do not enable this integration. Complete the extension's first-run setup yourself. The transport and DSH policy were tested against Claude Code 2.1.346. A fresh-loopback gate passed navigation, page text, an in-memory screenshot, and direct/batched JavaScript denial without page mutation; no MCP elicitation adapter was needed in this test. The dedicated `--claude-in-chrome-mcp` flag is unsupported and may change. If that flag or startup fails, Chrome tools are unavailable; check the host log at `~/.local/state/dsh-linux/dsh.log` and recheck the tool catalog and policy after a Claude upgrade. The MCP process, browser and extension run outside DSH Linux's command sandbox and hidden-path protection.
+
+  Use only one active DSH Session at a time: Claude owns its MCP tab group, and concurrent Sessions are not isolated. A second Session does not see the first Session's tabs and may fail with an outside-current-group error.
+
+  | Browser call | DSH decision |
+  |---|---|
+  | Page reads, find, connected browsers, read-only tab context | Allow |
+  | `navigate`; create a tab group; clear console/network history; unknown tools | Ask once |
+  | Screenshots in memory | Allow |
+  | Other computer actions, including saving a screenshot to disk | Ask once |
+  | `javascript_tool`, `browser_repl`, `shortcuts_execute`, including inside a batch | Deny |
+  | Batches | Deny if any action is denied; otherwise ask if any action asks, naming the nested actions before the payload preview |
+
+  JavaScript and other code-running tools stay denied by default because they can act with the page's login state. The optional `chromeJavascript` setting belongs to the `dsh-linux-connector-approvals` plugin, **not** `settings.json`; it changes denial to one-shot approval, never silent execution. To change it, add this row to your user `~/.dsh/cordis.patch.yml`, preserving its existing patch rows and every other config key already on this row:
+
+  ```yaml
+  - id: dsh-linux-connector-approvals
+    config:
+      chromeJavascript: true
+  ```
+
+  DSH approves the individual tool call; Claude's small Chrome window separately approves the site. Both may be needed on a fresh site. Keep Chrome visible, click **Allow** in Claude's prompt, and retry if its permission prompt times out before you approve it. Log in, solve CAPTCHAs and provide credentials yourself in Chrome. Do not send passwords, one-time codes or other secrets through forms, keyboard input, JavaScript or uploads. DSH does not detect or reliably redact secrets in browser arguments or approval previews; any extension masking is not a DSH security boundary. Do not bypass an extension prompt through another browser tool: it is Claude's site-permission boundary, not a DSH approval to route around.
+
+  The Host has one Claude MCP process shared by its Sessions. If its tools fail, reconnect the extension in Chrome, then **Quit** and choose to **stop background work**, or toggle `claudeChrome` off/on, and relaunch. A new DSH Session and ordinary **Restart** (Ctrl+Alt+R) keep the existing Host and do **not** reload that MCP process; reconnection is disabled, so failed tools remain unavailable until then. See [Claude's connection troubleshooting](https://code.claude.com/docs/en/chrome#troubleshooting) for extension recovery. To turn the integration off, set `claudeChrome` to `false` and relaunch.
 - **Memory that other tools share.** [Engram](https://github.com/Gentleman-Programming/engram) (MIT) is bundled and connected. opencode and Claude Code can use the same store (`engram setup opencode`).
 - **Your existing context.** `~/.claude/CLAUDE.md`, `~/.claude/skills` and the skills of the Claude Code plugins you have enabled, `~/.agents/skills`, global and project `.opencode/skills`, project `AGENTS.md`/`CLAUDE.md`, and, if you tick them, MCP servers from Claude Code and opencode.
 - **Your existing sessions.** First-run setup offers the ten most recent Claude Code and OpenCode sessions per source; import more beside New session or through DSH menu > Import sessions…. Imports become native DSH sessions in their original project workspaces and resume with your current DSH preset and model, not the source account or model. Sources are read-only and repeated imports never overwrite or duplicate a session. Text and reasoning carry over; tool activity stays bounded, read-only transcript text. Subagents and attachments are not imported.

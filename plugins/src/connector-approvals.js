@@ -6,6 +6,7 @@
 import z from '@deepseek-ai/schemastery'
 
 export const name = 'dsh-linux-connector-approvals'
+export const inject = ['tools']
 
 // Reads of the bundled Grafana connector whose names the verb rule gets wrong
 // ("label" is a mail write; "analyze", "diff" and the rest are unknown verbs).
@@ -32,6 +33,8 @@ export const Config = z.object({
     .description('Full tool names that always ask, even when their name looks like a read.'),
   maxPreviewChars: z.natural().default(600)
     .description('How much of the call arguments the approval reason shows.'),
+  chromeJavascript: z.boolean().default(false)
+    .description('When true, Claude in Chrome JavaScript asks instead of being denied; it never passes silently.'),
 })
 
 // Narrow on purpose: a word like resolve names writes too (resolve a review
@@ -85,9 +88,60 @@ export function classify(toolName) {
   return 'write'
 }
 
+// Claude in Chrome runs in the user's own browser and login state, outside the
+// command sandbox, so an injected page instruction could otherwise become an
+// unreviewed browser action. The exact server name selects this evaluator;
+// lookalike names never inherit it. Reads pass, consequential actions ask, and
+// arbitrary JavaScript is denied by default because it can do anything the page
+// and the user's session can do.
+const CHROME_SERVER = 'claude-in-chrome'
+const CHROME_JAVASCRIPT_REASON = 'Claude in Chrome JavaScript is disabled by dsh-linux policy'
+const CHROME_READ_TOOLS = new Set(['read_page', 'find', 'get_page_text', 'list_connected_browsers'])
+const CHROME_JAVASCRIPT_TOOLS = new Set(['javascript_tool', 'browser_repl', 'shortcuts_execute'])
+
+/**
+ * Classify one Claude in Chrome call by its bare tool name and arguments.
+ * `config.chromeJavascript` only softens JavaScript from deny to ask. Batches
+ * recurse so a write or JavaScript hidden among reads still asks or denies, and
+ * malformed batch shapes ask rather than bypass review.
+ */
+function decideChrome(tool, args, config) {
+  if (CHROME_JAVASCRIPT_TOOLS.has(tool)) {
+    return config.chromeJavascript ? { action: 'ask' } : { action: 'deny', reason: CHROME_JAVASCRIPT_REASON }
+  }
+  if (tool === 'browser_batch') {
+    if (!Array.isArray(args?.actions) || args.actions.length === 0) return { action: 'ask', summary: 'browser_batch (malformed)' }
+    const summaries = []
+    for (const action of args.actions) {
+      if (typeof action?.name !== 'string' || typeof action?.input !== 'object' || action.input === null || Array.isArray(action.input)) {
+        return { action: 'ask', summary: `${typeof action?.name === 'string' ? action.name : 'unnamed action'} (malformed)` }
+      }
+      const nested = decideChrome(action.name, action.input, config)
+      if (nested.action === 'deny') return nested
+      if (nested.action === 'ask') summaries.push(nested.summary ?? `${action.name}${nested.actionName ? `:${nested.actionName}` : ''}`)
+    }
+    return summaries.length ? { action: 'ask', summary: [...new Set(summaries)].join(', ') } : { action: 'pass' }
+  }
+  if (CHROME_READ_TOOLS.has(tool)) return { action: 'pass' }
+  if (tool === 'tabs_context_mcp') return { action: args?.createIfEmpty ? 'ask' : 'pass' }
+  if (tool === 'read_console_messages' || tool === 'read_network_requests') {
+    return { action: args?.clear ? 'ask' : 'pass' }
+  }
+  if (tool === 'computer') {
+    const screenshot = args?.action === 'screenshot' && !args?.save_to_disk
+    return screenshot ? { action: 'pass' } : { action: 'ask', actionName: args?.action }
+  }
+  // Every other discovered or future tool is consequential until proven otherwise.
+  return { action: 'ask' }
+}
+
 export function decide(exec, config) {
   const parsed = parseMcpName(exec.name)
   if (!parsed) return { action: 'pass' }
+  if (matchesServer(exec.name, CHROME_SERVER)) {
+    const verdict = decideChrome(parsed.tool, exec.arguments, config)
+    return verdict.action === 'ask' ? { ...verdict, parsed } : verdict
+  }
   if (config.trustedServers.some((server) => matchesServer(exec.name, server))) return { action: 'pass' }
   if (config.askTools.includes(exec.name)) return { action: 'ask', parsed }
   if (config.readTools.includes(exec.name)) return { action: 'pass' }
@@ -102,12 +156,22 @@ export function preview(args, max) {
 }
 
 export function apply(ctx, config) {
+  // Denials are enforced by a guard, which dsh checks after pre-execute policy
+  // and approval resolve but before dispatch, so a denied call never reaches the
+  // MCP server. The pre-execute hook still presents one-shot approvals for asks.
+  ctx.tools.guard((exec) => {
+    const verdict = decide(exec, config)
+    return verdict.action === 'deny' ? verdict.reason : undefined
+  })
   ctx.on('tools/pre-execute', async (exec, next) => {
     const verdict = decide(exec, config)
     if (verdict.action !== 'ask') return next()
+    const summary = matchesServer(exec.name, CHROME_SERVER) && verdict.summary
+      ? ` Actions requiring approval: ${verdict.summary}.`
+      : ''
     return {
       kind: 'ask',
-      reason: `Connector "${verdict.parsed.server}" wants to run ${verdict.parsed.tool}, which can change data outside this machine. It will send:\n${preview(exec.arguments, config.maxPreviewChars)}`,
+      reason: `Connector "${verdict.parsed.server}" wants to run ${verdict.parsed.tool}, which can change data outside this machine.${summary} It will send:\n${preview(exec.arguments, config.maxPreviewChars)}`,
     }
   })
 }
