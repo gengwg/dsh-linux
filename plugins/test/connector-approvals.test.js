@@ -79,5 +79,7 @@ test("decide: dsh's on-demand loader passes for every server; the server's own t
   assert.equal(decide({ name: 'mcp__tencent-docs__load_tools' }, config).action, 'pass')
   assert.equal(decide({ name: 'mcp__notion__notion-create-pages' }, config).action, 'ask')
   assert.equal(decide({ name: 'mcp__notion__load_tools_and_send' }, config).action, 'ask')
+  // Only the parsed tool name counts: a write whose name merely ends in __load_tools still asks.
+  assert.equal(decide({ name: 'mcp__x__delete__load_tools' }, config).action, 'ask')
   assert.equal(decide({ name: 'mcp__notion__load_tools' }, { ...config, askTools: ['mcp__notion__load_tools'] }).action, 'ask')
 })
