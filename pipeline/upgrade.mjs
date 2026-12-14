@@ -207,8 +207,10 @@ check('regenerate presets from upstream', () => {
 // Our plugins import upstream packages by name from the runtime's top level.
 // That must be the exact copy dsh itself uses, or plugins load other code.
 // Official connectors are named but never loaded: they install per profile.
-const { CONNECTOR_SERVERS } = await import(pathToFileURL(join(work, 'plugins/src/official-connectors.js')).href)
+// A load failure is rethrown inside the check so the run still reports it.
+const connectors = await import(pathToFileURL(join(work, 'plugins/src/official-connectors.js')).href).then((m) => m.CONNECTOR_SERVERS, (error) => error)
 check('upstream packages resolve to the versions dsh uses', () => {
+  if (connectors instanceof Error) throw connectors
   const rt = join(work, 'runtime/node_modules')
   const dshDir = join(rt, '@deepseek-ai/dsh')
   const used = new Set()
@@ -220,7 +222,7 @@ check('upstream packages resolve to the versions dsh uses', () => {
   }
   const wrong = []
   for (const name of used) {
-    if (Object.hasOwn(CONNECTOR_SERVERS, name)) continue
+    if (Object.hasOwn(connectors, name)) continue
     const top = join(rt, name, 'package.json')
     if (!existsSync(top)) { wrong.push(`${name} missing at top level`); continue }
     const nested = join(dshDir, 'node_modules', name, 'package.json')
