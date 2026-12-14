@@ -4,13 +4,19 @@
 // the checkout changes only with --apply, and only after every check passed.
 //
 //   node pipeline/upgrade.mjs [--channel stable|edge|next] [--candidate <version>]
-//                             [--apply] [--build] [--skip-app] [--force]
+//                             [--apply] [--build] [--skip-app] [--only-compat] [--force]
 //
 // stable follows npm's `latest` dist-tag, edge `alpha`, next `next`. Exit 0:
 // the candidate passed (or nothing to do); 1: a check failed (report says which).
+// `--only-compat` stops after install, coherence, curated preflight and plugin
+// index generation. Combined with `--apply` it is allowed only for the pinned
+// release (`--candidate <pin> --force`) and regenerates the checked-in index
+// without moving any pin; a new release reaches the checkout only through a run
+// that also passed the end-to-end checks.
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { dropFollowed } from './lock.mjs'
+import { curatedSource, generatePluginIndex } from './plugin-index.mjs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
@@ -111,6 +117,11 @@ function check(name, fn) {
 // Last lines of a test runner's output, enough to see what failed.
 const tail = (r) => `${r.stdout ?? ''}${r.stderr ?? ''}`.trim().split('\n').filter((l) => /✖|not ok|Error|fail/i.test(l)).slice(0, 6).join(' | ')
 
+// Without end-to-end checks a compat-only run must never move the pins.
+if (opt['only-compat'] && opt.apply && candidate !== current) {
+  report.checks.push({ name: 'only-compat apply', ok: false, detail: `--only-compat --apply regenerates the index for only the pinned ${current}; ${candidate} needs a run with the end-to-end checks` })
+  finish(1)
+}
 if (candidate === current && !opt.force) {
   report.ok = true
   report.checks.push({ name: 'up to date', ok: true, detail: `pinned ${current} is the ${opt.channel} release` })
@@ -254,8 +265,13 @@ check('compatibility checker rejects a known-incompatible plugin', () => {
 const curated = readJson(process.env.DSH_LINUX_CURATED ?? join(work, 'packaging/curated.json'))
 report.curated = []
 for (const entry of curated.plugins) {
-  const spec = entry.path ? resolve(repo, entry.path) : entry.version === 'match-dsh' ? `${entry.package}@${candidate}` : `${entry.package}@${entry.version}`
-  if (!entry.path) {
+  // A local `path` fixture is preflight-checked but never publishable; every
+  // other entry resolves through the same curated identity the generator uses.
+  const resolved = curatedSource(entry, candidate)
+  const spec = entry.path ? resolve(repo, entry.path) : resolved.spec
+  // Git entries are pinned to a reviewed commit, so there is no npm-only
+  // "does this version exist" question to answer.
+  if (!entry.path && !entry.source) {
     // Only a clean "no such version" counts as unpublished; a registry error must not skip a check.
     const view = npm(['view', spec, 'version'])
     if (view.status === 0 && view.stdout.trim() === '' || /E404/.test(view.stderr)) {
@@ -265,7 +281,9 @@ for (const entry of curated.plugins) {
     }
     if (view.status !== 0) check(`curated plugin ${spec}`, () => ({ ok: false, detail: `npm view failed: ${view.stderr.trim().split('\n').slice(-2).join(' | ')}` }))
   }
-  const r = nodeTest(['pipeline/test/compat.test.mjs'], { DSH_LINUX_COMPAT_SPEC: spec })
+  const env = { DSH_LINUX_COMPAT_SPEC: spec }
+  if (resolved.version) { env.DSH_LINUX_COMPAT_NAME = resolved.name; env.DSH_LINUX_COMPAT_VERSION = resolved.version }
+  const r = nodeTest(['pipeline/test/compat.test.mjs'], env)
   const status = r.status === 0 ? 'compatible' : /refused by dsh preflight/.test(r.stdout + r.stderr) ? 'incompatible' : 'error'
   report.curated.push({ spec, status, ...(status === 'compatible' ? {} : { detail: tail(r) }) })
   if (status === 'error' || (status === 'incompatible' && entry.required)) check(`curated plugin ${spec}`, () => ({ ok: false, detail: tail(r) }))
@@ -273,44 +291,56 @@ for (const entry of curated.plugins) {
 report.offered = report.curated.filter((c) => c.status === 'compatible').map((c) => c.spec)
 check('curated plugins checked', () => ({ ok: true, detail: report.curated.map((c) => `${c.spec}: ${c.status}`).join('; ') }))
 
-if (opt['only-compat']) {
-  report.ok = true
-  rmSync(work, { recursive: true, force: true })
-  finish(0)
+// The generated index merges the admitted history with only the plugins that
+// passed preflight. Generation is async, so it is awaited here and its rejection
+// fed back through `check`, which stops the run and leaves no partial document
+// behind (the generator writes only after the candidate runtime has validated it).
+let pluginIndex
+try {
+  pluginIndex = await generatePluginIndex({ work, candidate, offered: report.offered, npm, curated })
+} catch (error) {
+  check('generate plugin index', () => { throw error })
+}
+if (pluginIndex) {
+  report.pluginIndex = pluginIndex.plugins.map((p) => ({ name: p.name, versions: p.versions.map((v) => v.version) }))
+  check('generate plugin index', () => ({ ok: true, detail: report.pluginIndex.map((p) => `${p.name}@${p.versions.join(',')}`).join('; ') || 'no candidable plugins' }))
 }
 
-check('end-to-end: headless (context, memory, connectors, sandbox, keyring)', () => {
-  const r = nodeTest(['test/e2e/headless.test.mjs'])
-  return { ok: r.status === 0, detail: r.status === 0 ? undefined : tail(r) }
-})
-
-if (!opt['skip-app']) {
-  check('end-to-end: desktop app (first run, chat, approvals)', () => {
-    const r = nodeTest(['test/e2e/app.test.mjs'])
+if (!opt['only-compat']) {
+  check('end-to-end: headless (context, memory, connectors, sandbox, keyring)', () => {
+    const r = nodeTest(['test/e2e/headless.test.mjs'])
     return { ok: r.status === 0, detail: r.status === 0 ? undefined : tail(r) }
   })
-}
 
-if (opt.build) {
-  check('build .deb', () => {
-    // The pinned builder from shell/node_modules, never one npx would fetch.
-    const builder = join(work, 'shell/node_modules/.bin/electron-builder')
-    if (!existsSync(builder)) return { ok: false, detail: 'shell/node_modules is missing: run npm ci in shell/' }
-    const r = sh(builder, ['--config', 'electron-builder.config.cjs', '--linux', 'deb'], { cwd: join(work, 'shell'), timeout: 3_600_000 })
-    const debs = existsSync(join(work, 'dist')) ? readdirSync(join(work, 'dist')).filter((f) => f.endsWith('.deb')) : []
-    if (r.status !== 0 || !debs.length) return { ok: false, detail: r.stderr.slice(-400) }
-    const dest = join(repo, 'dist', opt.channel)
-    mkdirSync(dest, { recursive: true })
-    for (const d of debs) cpSync(join(work, 'dist', d), join(dest, d.replace('.deb', `+dsh${candidate}.deb`)))
-    writeFileSync(join(dest, `offered-plugins+dsh${candidate}.json`), `${JSON.stringify(report.offered, null, 2)}\n`)
-    return { ok: true, detail: `dist/${opt.channel}/${debs[0].replace('.deb', `+dsh${candidate}.deb`)}` }
-  })
+  if (!opt['skip-app']) {
+    check('end-to-end: desktop app (first run, chat, approvals)', () => {
+      const r = nodeTest(['test/e2e/app.test.mjs'])
+      return { ok: r.status === 0, detail: r.status === 0 ? undefined : tail(r) }
+    })
+  }
+
+  if (opt.build) {
+    check('build .deb', () => {
+      // The pinned builder from shell/node_modules, never one npx would fetch.
+      const builder = join(work, 'shell/node_modules/.bin/electron-builder')
+      if (!existsSync(builder)) return { ok: false, detail: 'shell/node_modules is missing: run npm ci in shell/' }
+      const r = sh(builder, ['--config', 'electron-builder.config.cjs', '--linux', 'deb'], { cwd: join(work, 'shell'), timeout: 3_600_000 })
+      const debs = existsSync(join(work, 'dist')) ? readdirSync(join(work, 'dist')).filter((f) => f.endsWith('.deb')) : []
+      if (r.status !== 0 || !debs.length) return { ok: false, detail: r.stderr.slice(-400) }
+      const dest = join(repo, 'dist', opt.channel)
+      mkdirSync(dest, { recursive: true })
+      for (const d of debs) cpSync(join(work, 'dist', d), join(dest, d.replace('.deb', `+dsh${candidate}.deb`)))
+      writeFileSync(join(dest, `offered-plugins+dsh${candidate}.json`), `${JSON.stringify(report.offered, null, 2)}\n`)
+      return { ok: true, detail: `dist/${opt.channel}/${debs[0].replace('.deb', `+dsh${candidate}.deb`)}` }
+    })
+  }
 }
 
 if (opt.apply) {
-  // Only now does the checkout change: the pin, its lockfile, the presets and
-  // any bundle dependencies pinned to the same upstream release.
-  for (const rel of ['runtime/package.json', 'runtime/package-lock.json', 'bundle/package.json', 'plugins/package.json', 'bundle/generated/presets.patch.yml']) cpSync(join(work, rel), join(repo, rel))
+  // Only now does the checkout change: the pin, its lockfile, the presets, any
+  // bundle dependencies pinned to the same upstream release, and the generated
+  // plugin index. `--apply` is the only path that copies the index back out.
+  for (const rel of ['runtime/package.json', 'runtime/package-lock.json', 'bundle/package.json', 'plugins/package.json', 'bundle/generated/presets.patch.yml', 'packaging/plugin-index.json']) cpSync(join(work, rel), join(repo, rel))
   report.checkoutModified = true
   check('synchronize checkout runtime', () => {
     const r = sh('sh', [join(repo, 'scripts/dev-install.sh')], { cwd: repo, env: { ...process.env, PATH: `${join(vendorNode, 'bin')}:${process.env.PATH}` } })

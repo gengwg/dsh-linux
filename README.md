@@ -47,7 +47,7 @@ The package installs to `/opt/dsh-linux` with its own Node, dsh and Engram, and 
 | `bundle/` | dsh bundle: our rows over `dsh-base` + `dsh-web-app`; `generated/presets.patch.yml` is derived from upstream |
 | `plugins/` | dsh plugins: context import and connectors, connector approvals, keyring credentials, mode tool policy, Debug's `user_services`, GitLab merge requests, shared settings |
 | `runtime/` | the pinned upstream dsh plus the bundle and plugins, exactly as shipped |
-| `packaging/` | third-party sources with checksums, curated plugin list, icons |
+| `packaging/` | third-party sources with checksums, curated plugin list and the plugin index generated from it, icons |
 | `pipeline/` | upgrade pipeline and its systemd timer |
 | `test/` | end-to-end tests: headless dsh, the desktop app over CDP, fresh-Ubuntu container runs |
 
@@ -65,7 +65,7 @@ After changing `bundle/` or `plugins/`, run `scripts/dev-install.sh` to copy the
 
 ## Upgrades
 
-`node pipeline/upgrade.mjs --channel stable|edge|next [--build] [--apply]` takes the newest dsh on npm (`latest` for stable, `alpha` for edge, `next` for release candidates) and, in a scratch copy of the repo: installs it with the vendored Node and npm, verifies npm registry signatures, regenerates the presets, checks that dsh's compatibility preflight still rejects an incompatible plugin, tries each curated plugin, runs the headless and desktop end-to-end suites, and builds a `.deb` into `dist/<channel>/`. It lists the upstream upgrade guides between the two versions for a human to read. Nothing in the checkout changes unless every candidate check passed and `--apply` was given. Applying also synchronizes `runtime/node_modules` and the generated presets with the new lockfile; if that final installation fails, the report says the pins changed but synchronization failed. Reports go to `~/.local/state/dsh-linux-pipeline/`.
+`node pipeline/upgrade.mjs --channel stable|edge|next [--build] [--apply]` takes the newest dsh on npm (`latest` for stable, `alpha` for edge, `next` for release candidates) and, in a scratch copy of the repo: installs it with the vendored Node and npm, verifies npm registry signatures, regenerates the presets, checks that dsh's compatibility preflight still rejects an incompatible plugin, tries each curated plugin, regenerates `packaging/plugin-index.json`, runs the headless and desktop end-to-end suites, and builds a `.deb` into `dist/<channel>/`. The index keeps the versions admitted before and adds only the curated versions that just passed dsh's preflight; a failed or unexpected candidate is never added, and the candidate dsh's own validator checks the whole document before it is written. It lists the upstream upgrade guides between the two versions for a human to read. Nothing in the checkout changes unless every candidate check passed and `--apply` was given; applying copies the generated index with the pins. Applying also synchronizes `runtime/node_modules` and the generated presets with the new lockfile; if that final installation fails, the report says the pins changed but synchronization failed. Reports go to `~/.local/state/dsh-linux-pipeline/`.
 
 A candidate that already passed is not tested again unless you pass `--force`; failures are retried on the next run.
 
@@ -110,11 +110,23 @@ A manually pushed `v<version>` tag follows the same build and publish path, prov
 
 ## Plugins
 
-Built in: dsh's official bundles plus this repo's bundle and plugins. Offered (see `packaging/curated.json`): official `@deepseek-ai` plugins only for now. A plugin is listed only if it is official or reviewed, MIT/Apache-2.0/BSD licensed, active in the last 60 days, and passes the pipeline against the pinned dsh. Every third-party binary is pinned with its owner's checksum in `packaging/sources.json`.
+Built in: dsh's official bundles plus this repo's bundle and plugins. Every third-party binary is pinned with its owner's checksum in `packaging/sources.json`.
+
+### Discover and DSH Linux Curated
+
+dsh's experimental Custom plugin indexes bundle is on by default and adds a **Discover** tab to the Plugins page. On first start the app adds one index source to it, **DSH Linux Curated** (`https://raw.githubusercontent.com/gengwg/dsh-linux/main/packaging/plugin-index.json`). It is a community catalog kept by this project, not a DeepSeek product. Being listed means this project admitted the plugin; it is not a security audit and does not mean the plugin is safe. An installed plugin's host code runs with your permissions, outside the command sandbox. Every install is your choice: Discover asks first and shows the exact package, or Git repository and commit, then dsh checks compatibility, and dependency build scripts need their own approval. Nothing installs or updates by itself.
+
+A plugin is admitted through `packaging/curated.json` only if it is official (published by `@deepseek-ai`) or reviewed by this project, MIT, Apache-2.0 or BSD licensed, has a commit in the last 60 days, and passes dsh's compatibility preflight in the upgrade pipeline against the pinned dsh. Official packages are listed at the version published with the pinned dsh, and the index keeps older versions that passed with earlier dsh releases. Each version carries the package's own dsh range, or the range in `packaging/curated.json`, or else only the dsh it was published with, so older versions are never offered to every dsh. Any other plugin is pinned to the full Git commit that was reviewed, and the index offers that Git source, never an npm package of the same name (the unscoped npm `dsh-agent-router` belongs to another publisher). An entry whose package name or source does not match what was admitted is not published. Listed now: Notion, Linear and Agent Router.
+
+The index changes only through `node pipeline/upgrade.mjs --apply`. A new dsh release reaches the checkout, pins and index together, only after a full run including the end-to-end checks. To regenerate the index for the current pin alone, run `node pipeline/upgrade.mjs --candidate <pinned version> --force --only-compat --apply`; with `--only-compat` any other version is refused before anything is installed.
+
+When a plugin leaves the curated list, the next regeneration drops it from the index. That does not uninstall it from any profile; uninstall it under Plugins > Installed.
+
+To stop using the index, open Discover, pick **Manage index sources…** from the index menu and remove it. The app records that it made the offer (`~/.dsh/profiles/linux/.plugin-market-default.json`) and does not add the source again, also after upgrades. Sources you add yourself are kept. To drop Discover altogether, turn off Custom plugin indexes on the Plugins page; that sticks too. If the index cannot be reached, only Discover shows an error.
 
 ### Optional add-ons
 
-Not shipped, offered or tested by this repo. To install one, clone it and add the directory from the app's **Plugins** page (**Add plugin**); the deb has no `dsh` command for the CLI steps in a plugin's README.
+Not shipped with the app. To install one that is not in DSH Linux Curated, clone it and add the directory from the app's **Plugins** page (**Add plugin**); the deb has no `dsh` command for the CLI steps in a plugin's README.
 
-- [dsh-agent-router](https://github.com/gengwg/dsh-agent-router): picks a subagent's model when it is started, from keyword rules you write, so routine delegated work can run on a cheaper model while your session keeps its own. It routes nothing until you add rules, and never changes the model of your own prompts.
-- [dsh-message-links](https://github.com/gengwg/dsh-message-links): turns web addresses in the messages you send into links. Masked secrets stay masked.
+- [dsh-agent-router](https://github.com/gengwg/dsh-agent-router): picks a subagent's model when it is started, from keyword rules you write, so routine delegated work can run on a cheaper model while your session keeps its own. It routes nothing until you add rules, and never changes the model of your own prompts. Listed in DSH Linux Curated as Agent Router, so you can install it from Discover.
+- [dsh-message-links](https://github.com/gengwg/dsh-message-links): turns web addresses in the messages you send into links. Masked secrets stay masked. Not in the index: its manifest does not yet accept dsh 0.3.
