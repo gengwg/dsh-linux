@@ -88,6 +88,35 @@
           }
         }
       ]
+    },
+    {
+      "name": "@xmanrui/dsh-im",
+      "title": "DSH IM",
+      "description": "Chat with DSH from Slack, Telegram, WeChat, Feishu, WeCom, DingTalk, QQ, Discord, Matrix or WhatsApp. Community plugin; it runs with your full user rights, outside the sandbox. New Slack, Discord, DingTalk, WeCom, Matrix, Feishu and QQ bots let anyone who can message them run tasks: set each bot to allowlisted users in its access settings before use. Its update panel installs newer versions that DSH Linux has not reviewed.",
+      "author": "xmanrui (https://github.com/xmanrui)",
+      "homepage": "https://github.com/xmanrui/dsh-im#readme",
+      "repository": {
+        "url": "https://github.com/xmanrui/dsh-im"
+      },
+      "metadata": {
+        "keywords": [],
+        "labels": [],
+        "sortKeys": {}
+      },
+      "versions": [
+        {
+          "version": "5.14.1",
+          "publishTimestamp": 1797266014,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/xmanrui/dsh-im",
+            "commit": "d64bc849dca254e4d505abcaf158a682f843e2f1"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.1 <0.4.0-0"
+          }
+        }
+      ]
     }
   ]
 }
