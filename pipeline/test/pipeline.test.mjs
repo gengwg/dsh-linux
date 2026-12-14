@@ -36,6 +36,8 @@ test('an incompatible curated plugin is reported and not offered', () => {
   assert.equal(code, 0, out.slice(-1500))
   assert.equal(report.curated[0].status, 'incompatible')
   assert.deepEqual(report.offered, [])
+  // Nothing compatible was offered, so nothing enters the generated index.
+  assert.deepEqual(report.pluginIndex, [])
 })
 
 test('a required curated plugin that is incompatible fails the run', () => {
@@ -60,7 +62,7 @@ test('a pass is reused only for the same clean commit and an equally thorough ru
   const tree = join(dir, 'repo')
   mkdirSync(join(tree, 'pipeline'), { recursive: true })
   mkdirSync(join(tree, 'runtime'), { recursive: true })
-  for (const f of ['upgrade.mjs', 'lock.mjs']) writeFileSync(join(tree, 'pipeline', f), readFileSync(join(repo, 'pipeline', f)))
+  for (const f of ['upgrade.mjs', 'lock.mjs', 'plugin-index.mjs']) writeFileSync(join(tree, 'pipeline', f), readFileSync(join(repo, 'pipeline', f)))
   writeFileSync(join(tree, 'runtime/package.json'), readFileSync(join(repo, 'runtime/package.json')))
   const git = (...args) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: tree, encoding: 'utf8' })
   git('init', '-q'); git('add', '.'); git('commit', '-q', '-m', 'x')
@@ -179,6 +181,107 @@ test('--apply synchronizes the installed runtime and generated presets in the ch
     const header = new RegExp(`dsh-web-app@${pinned.replaceAll('.', '\\.')}`)
     assert.match(readFileSync(join(tree, 'bundle/generated/presets.patch.yml'), 'utf8'), header)
     assert.match(readFileSync(join(tree, 'runtime/node_modules/dsh-linux-bundle/generated/presets.patch.yml'), 'utf8'), header)
+    // --apply is the only path that copies the generated index to the checkout,
+    // alongside the normal pin files. The empty curated list yields a valid,
+    // empty format-1 document.
+    const generatedIndex = join(tree, 'packaging/plugin-index.json')
+    assert.ok(existsSync(generatedIndex), '--apply did not copy packaging/plugin-index.json')
+    const index = JSON.parse(readFileSync(generatedIndex, 'utf8'))
+    assert.equal(index.format, 1)
+    assert.deepEqual(index.plugins, [])
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('--only-compat --apply refuses a candidate other than the pin before any scratch install', () => {
+  // Applying moves the checkout pins, which only a full run's end-to-end checks
+  // may justify; the compat-only apply exists to regenerate the current index.
+  const dir = mkdtempSync(join(homedir(), '.cache', 'dsh-linux-pipeline-test-'))
+  try {
+    const r = spawnSync(process.execPath, [join(repo, 'pipeline/upgrade.mjs'), '--candidate', '9.9.9-test', '--force', '--only-compat', '--apply'], {
+      env: { ...process.env, XDG_STATE_HOME: join(dir, 'state') }, encoding: 'utf8', timeout: 60_000,
+    })
+    assert.equal(r.status, 1, r.stdout + r.stderr)
+    const report = JSON.parse(readFileSync(join(dir, 'state/dsh-linux-pipeline/latest.json'), 'utf8'))
+    assert.equal(report.workDir, undefined, 'a scratch tree was created')
+    assert.deepEqual(report.checks.map((c) => c.name), ['only-compat apply'])
+    assert.match(report.checks[0].detail, /only the pinned/)
+    assert.notEqual(report.applied, true)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('a custom curated list is the whole admission: the checkout list and its history never leak in', () => {
+  const dir = mkdtempSync(join(homedir(), '.cache', 'dsh-linux-pipeline-test-'))
+  const tree = join(dir, 'repo')
+  try {
+    copySource(tree)
+    // History for a plugin the checkout admits but the custom list does not.
+    writeFileSync(join(tree, 'packaging/plugin-index.json'), JSON.stringify({ format: 1, title: 'DSH Linux Curated', plugins: [
+      { name: '@deepseek-ai/dsh-notion', versions: [{ version: '0.2.2-rc.5', publishTimestamp: 1, source: { type: 'npm' }, engines: { dsh: '0.2.2-rc.5' } }] },
+    ] }))
+    const curated = join(dir, 'curated.json')
+    writeFileSync(curated, JSON.stringify({ plugins: [
+      { package: 'dsh-linux-fixture-incompatible', path: 'test/fixtures/incompatible-plugin', required: false },
+    ] }))
+    const r = spawnSync(process.execPath, [join(tree, 'pipeline/upgrade.mjs'), '--candidate', pinned, '--force', '--only-compat'], {
+      env: { ...process.env, DSH_LINUX_CURATED: curated, XDG_STATE_HOME: join(dir, 'state') }, encoding: 'utf8', timeout: 900_000,
+    })
+    assert.equal(r.status, 0, (r.stdout + r.stderr).slice(-2000))
+    const report = JSON.parse(readFileSync(join(dir, 'state/dsh-linux-pipeline/latest.json'), 'utf8'))
+    assert.deepEqual(report.pluginIndex, [])
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('a failing generator stops the run at the generate plugin index check', () => {
+  // The pipeline wraps generation in `check`, which must record the failure and
+  // exit non-zero. This drives the real entrypoint with a sabotaged scratch
+  // `pipeline/plugin-index.mjs` whose generator always throws: no production test
+  // hook, just a replaced module in the throwaway tree.
+  const dir = mkdtempSync(join(homedir(), '.cache', 'dsh-linux-pipeline-test-'))
+  const tree = join(dir, 'repo')
+  try {
+    copySource(tree)
+    writeFileSync(join(tree, 'pipeline/plugin-index.mjs'), `export function curatedSource(entry, candidate) {\n  if (entry.path) return { name: entry.package, publishable: false }\n  const version = entry.version === 'match-dsh' ? candidate : entry.version\n  return { name: entry.package, version, spec: entry.package + '@' + version, source: { type: 'npm' }, channel: 'npm' }\n}\nexport async function generatePluginIndex() {\n  throw new Error('GEN_SENTINEL')\n}\n`)
+    const curated = join(dir, 'curated.json')
+    writeFileSync(curated, JSON.stringify({ plugins: [
+      { package: 'dsh-linux-fixture-incompatible', path: 'test/fixtures/incompatible-plugin', required: false },
+    ] }))
+    const r = spawnSync(process.execPath, [join(tree, 'pipeline/upgrade.mjs'), '--candidate', pinned, '--force', '--only-compat'], {
+      env: { ...process.env, DSH_LINUX_CURATED: curated, XDG_STATE_HOME: join(dir, 'state') }, encoding: 'utf8', timeout: 900_000,
+    })
+    assert.equal(r.status, 1, (r.stdout + r.stderr).slice(-2000))
+    const report = JSON.parse(readFileSync(join(dir, 'state/dsh-linux-pipeline/latest.json'), 'utf8'))
+    const gen = report.checks.find((c) => c.name === 'generate plugin index')
+    assert.ok(gen, 'no generate plugin index check was recorded')
+    assert.equal(gen.ok, false)
+    assert.match(gen.detail, /GEN_SENTINEL/)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('the compatibility preflight checks the installed name and exact version', () => {
+  // DSH_LINUX_COMPAT_NAME/VERSION drive compat.test.mjs's identity branch: after
+  // a clean install the installed package must match the expected identity. A
+  // matching run passes; a mismatched expected version fails. Run as a child so
+  // the module-scope env of compat.test.mjs is the exact env the pipeline sets.
+  const dir = mkdtempSync(join(homedir(), '.cache', 'dsh-linux-pipeline-test-'))
+  try {
+    mkdirSync(join(dir, 'plugin'), { recursive: true })
+    // A permissive engines range so a future dsh minor never refuses the fixture.
+    writeFileSync(join(dir, 'plugin/package.json'), JSON.stringify({ name: 'dsh-linux-fixture-compatible', version: '1.2.3', private: true, type: 'module', main: 'index.js', engines: { dsh: '>=0.0.1' } }))
+    writeFileSync(join(dir, 'plugin/index.js'), 'export function apply() {}\n')
+    const run = (version) => {
+      // Like the pipeline's childEnv: a nested `node --test` that inherits
+      // NODE_TEST_CONTEXT reports to this parent and skips running, so drop it
+      // (and outer npm lifecycle vars) before spawning the preflight child.
+      const env = { ...process.env, DSH_LINUX_COMPAT_SPEC: join(dir, 'plugin'), DSH_LINUX_COMPAT_NAME: 'dsh-linux-fixture-compatible', DSH_LINUX_COMPAT_VERSION: version }
+      delete env.NODE_TEST_CONTEXT
+      for (const k of Object.keys(env)) if (/^npm_(config|lifecycle|package)_/i.test(k)) delete env[k]
+      return spawnSync(process.execPath, ['--test', 'pipeline/test/compat.test.mjs'], { cwd: repo, encoding: 'utf8', timeout: 400_000, env })
+    }
+    const ok = run('1.2.3')
+    assert.equal(ok.status, 0, `${ok.stdout}${ok.stderr}`.slice(-1500))
+    const bad = run('9.9.9')
+    assert.notEqual(bad.status, 0, `${bad.stdout}${bad.stderr}`.slice(-1500))
+    assert.match(bad.stdout + bad.stderr, /expected version|9\.9\.9|actual: '1\.2\.3'|dsh-linux-fixture-compatible/)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 

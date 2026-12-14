@@ -6,12 +6,17 @@
 // pnpm, network): only the first means the package is incompatible.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { makeHome, runDsh } from '../../test/support/dsh-env.mjs'
 
 const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux-bundle']
 const spec = process.env.DSH_LINUX_COMPAT_SPEC
+// The package the pipeline expects this curated install to land on. The identity
+// is read from the installed tree, never from the registry: a curated entry must
+// resolve to the exact admitted name and version, and nothing else.
+const expectedName = process.env.DSH_LINUX_COMPAT_NAME
+const expectedVersion = process.env.DSH_LINUX_COMPAT_VERSION
 
 test(spec ? `compatible: ${spec}` : 'incompatible plugin is refused', async () => {
   const h = makeHome({ bundles: BUNDLES })
@@ -22,6 +27,14 @@ test(spec ? `compatible: ${spec}` : 'incompatible plugin is refused', async () =
     const refused = /installation rejected: .* is incompatible with dsh/.test(out)
     if (spec) {
       if (r.code !== 0) assert.fail(`${refused ? 'refused by dsh preflight' : 'install failed'}: ${out.slice(-1500)}`)
+      // A curated install must land on the admitted package identity: the same
+      // name and exact version the curated entry named, read back from what dsh
+      // actually installed. Local path fixtures name no version and skip this.
+      if (expectedName) {
+        const pkg = JSON.parse(readFileSync(join(h.dir, 'node_modules', expectedName, 'package.json'), 'utf8'))
+        assert.equal(pkg.name, expectedName)
+        assert.equal(pkg.version, expectedVersion)
+      }
     } else {
       assert.notEqual(r.code, 0)
       assert.ok(refused, out.slice(-1500))

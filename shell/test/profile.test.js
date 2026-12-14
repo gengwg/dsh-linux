@@ -43,6 +43,25 @@ test('default bundles are added once; turning one off on the Plugins page sticks
   } finally { rmSync(home, { recursive: true, force: true }) }
 })
 
+test('the plugin-market bundle is offered as a default once and disabling it sticks', () => {
+  const home = mkdtempSync(join(tmpdir(), 'profile-'))
+  const env = { HOME: home }
+  const dir = join(home, '.dsh/profiles/linux')
+  const pkgPath = join(dir, 'package.json')
+  const read = () => JSON.parse(readFileSync(pkgPath, 'utf8'))
+  try {
+    ensureProfile(env)
+    assert.ok(DEFAULT_BUNDLES.includes('@deepseek-ai/dsh-experimental-plugin-market-bundle'))
+    assert.ok(read().dsh.profile.bundles.includes('@deepseek-ai/dsh-experimental-plugin-market-bundle'))
+    // Disabling Discover drops the bundle from the list; a later start keeps it off.
+    const pkg = read()
+    pkg.dsh.profile.bundles = pkg.dsh.profile.bundles.filter((b) => b !== '@deepseek-ai/dsh-experimental-plugin-market-bundle')
+    writeFileSync(pkgPath, JSON.stringify(pkg))
+    assert.equal(ensureProfile(env).action, 'unchanged')
+    assert.ok(!read().dsh.profile.bundles.includes('@deepseek-ai/dsh-experimental-plugin-market-bundle'))
+  } finally { rmSync(home, { recursive: true, force: true }) }
+})
+
 test('a profile from before a default existed gets it once, after the user\'s own bundles', () => {
   const home = mkdtempSync(join(tmpdir(), 'profile-'))
   const env = { HOME: home }
