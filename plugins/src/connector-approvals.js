@@ -85,12 +85,17 @@ export function classify(toolName) {
   return 'write'
 }
 
+// dsh's own loader for a server whose tools load on demand (the default for
+// official connectors). It only adds that server's tools to the session; the
+// tools it adds are checked on their own when called.
+const LOADER = /^mcp__.+__load_tools$/
+
 export function decide(exec, config) {
   const parsed = parseMcpName(exec.name)
   if (!parsed) return { action: 'pass' }
   if (config.trustedServers.some((server) => matchesServer(exec.name, server))) return { action: 'pass' }
   if (config.askTools.includes(exec.name)) return { action: 'ask', parsed }
-  if (config.readTools.includes(exec.name)) return { action: 'pass' }
+  if (config.readTools.includes(exec.name) || LOADER.test(exec.name)) return { action: 'pass' }
   return classify(parsed.tool) === 'read' ? { action: 'pass' } : { action: 'ask', parsed }
 }
 
