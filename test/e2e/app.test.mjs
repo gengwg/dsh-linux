@@ -1696,6 +1696,13 @@ test('app: Claude Chrome opt-in wires the CLI and replacing the setting replaces
   const offeredToolNames = () => readFileSync(llmLog, 'utf8').trim().split('\n').filter(Boolean)
     .flatMap((line) => JSON.parse(line).tools ?? []).map((tool) => tool.function.name)
   const chromeToolsOffered = () => offeredToolNames().filter((name) => name.startsWith('mcp__claude-chrome__')).length
+  const waitForModelRequest = async () => {
+    for (let i = 0; i < 100; i++) {
+      if (existsSync(llmLog) && readFileSync(llmLog, 'utf8').trim()) return
+      await new Promise((r) => setTimeout(r, 100))
+    }
+    throw new Error('the mock model did not receive a request')
+  }
 
   const llm = await startMockLlm({ log: llmLog, rules: [
     { when: 'browse the page', reply: { tool: 'mcp__claude-chrome__read_page', args: { tabId: 1 } } },
@@ -1767,6 +1774,7 @@ test('app: Claude Chrome opt-in wires the CLI and replacing the setting replaces
     await new Promise((r) => setTimeout(r, 5000))
     assert.equal(readLog(chromeLogPath(h.home)).length, 0, 'disabled: no fixture process may start with claudeChrome absent')
     assert.equal(existsSync(chromeStartLogPath(h.home)), false, 'disabled: no fixture process may even start')
+    await waitForModelRequest()
     assert.equal(chromeToolsOffered(), 0, 'disabled: no Chrome tools are offered in model tool definitions')
     await killAndStop(app2)
 
@@ -1783,6 +1791,7 @@ test('app: Claude Chrome opt-in wires the CLI and replacing the setting replaces
     await new Promise((r) => setTimeout(r, 5000))
     assert.equal(readLog(chromeLogPath(h.home)).length, 0, 'inherited env: no fixture process may start with claudeChrome false')
     assert.equal(existsSync(chromeStartLogPath(h.home)), false, 'inherited env: no fixture process may even start')
+    await waitForModelRequest()
     assert.equal(chromeToolsOffered(), 0, 'inherited env: no Chrome tools are offered in model tool definitions')
     await killAndStop(app3)
 
