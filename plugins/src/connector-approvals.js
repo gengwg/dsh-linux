@@ -90,11 +90,12 @@ export function classify(toolName) {
 
 // Claude in Chrome runs in the user's own browser and login state, outside the
 // command sandbox, so an injected page instruction could otherwise become an
-// unreviewed browser action. The exact server name selects this evaluator;
-// lookalike names never inherit it. Reads pass, consequential actions ask, and
+// unreviewed browser action. Only the bundled `claude-chrome` server identity
+// selects this evaluator; imports with any other name keep the generic policy.
+// Reads pass, consequential actions ask, and
 // arbitrary JavaScript is denied by default because it can do anything the page
 // and the user's session can do.
-const CHROME_SERVER = 'claude-in-chrome'
+const CHROME_SERVER = 'claude-chrome'
 const CHROME_JAVASCRIPT_REASON = 'Claude in Chrome JavaScript is disabled by dsh-linux policy'
 const CHROME_READ_TOOLS = new Set(['read_page', 'find', 'get_page_text', 'list_connected_browsers'])
 const CHROME_JAVASCRIPT_TOOLS = new Set(['javascript_tool', 'browser_repl', 'shortcuts_execute'])

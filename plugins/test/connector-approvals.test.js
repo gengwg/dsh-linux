@@ -80,7 +80,7 @@ test('the GitLab reads the verb rule gets wrong pass by default; GitLab writes s
 // --- Claude in Chrome browser policy ---
 
 const chromeConfig = { ...config, chromeJavascript: false }
-const chrome = (tool, args = {}) => ({ name: 'mcp__claude-in-chrome__' + tool, arguments: args })
+const chrome = (tool, args = {}) => ({ name: 'mcp__claude-chrome__' + tool, arguments: args })
 const JAVASCRIPT_REASON = 'Claude in Chrome JavaScript is disabled by dsh-linux policy'
 
 test('chrome: read-only tools pass', () => {
@@ -144,11 +144,21 @@ test('chrome: chromeJavascript true turns deny into ask, never pass', () => {
 test('chrome: lookalike server names get no Chrome rules', () => {
   const c = Config({})
   // A server whose name merely starts with claude-in-chrome is not the Chrome server.
-  for (const name of ['mcp__claude-in-chrome-x__read_page', 'mcp__claude-in-chrome__x__read_page']) {
+  for (const name of ['mcp__claude-in-chrome-x__read_page', 'mcp__claude-chrome__x__read_page']) {
     assert.notEqual(decide({ name, arguments: {} }, c).action, 'deny', name)
   }
   // javascript_tool on another server is not denied by the Chrome rule.
   assert.notEqual(decide({ name: 'mcp__other__javascript_tool', arguments: {} }, c).action, 'deny')
+})
+
+test('chrome: exact-name imports outside the bundled server keep generic policy', () => {
+  const c = Config({})
+  // The legacy claude-in-chrome name is not the bundled claude-chrome provider.
+  assert.equal(decide({ name: 'mcp__claude-in-chrome__computer', arguments: { action: 'screenshot' } }, c).action, 'ask')
+  assert.equal(decide({ name: 'mcp__claude-in-chrome__javascript_tool', arguments: {} }, c).action, 'ask')
+
+  const explicit = { ...c, askTools: ['mcp__claude-in-chrome__read_page'] }
+  assert.equal(decide({ name: 'mcp__claude-in-chrome__read_page', arguments: {} }, explicit).action, 'ask')
 })
 
 test('chrome: batches containing javascript are denied at any nesting depth', () => {
@@ -219,7 +229,7 @@ test('chrome: malformed batch items do not hide later denial or ask actions', ()
 })
 
 test('chrome: explicit askTools override Chrome read exemptions', () => {
-  const c = { ...Config({}), askTools: ['mcp__claude-in-chrome__read_page'] }
+  const c = { ...Config({}), askTools: ['mcp__claude-chrome__read_page'] }
   assert.equal(decide(chrome('read_page'), c).action, 'ask')
 })
 

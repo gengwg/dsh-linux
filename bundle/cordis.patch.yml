@@ -147,7 +147,7 @@
       name: '@deepseek-ai/dsh-mcp-client'
       disabled: !!js "!process.env.DSH_LINUX_CLAUDE_CHROME"
       config:
-        serverName: claude-in-chrome
+        serverName: claude-chrome
         transport: stdio
         command: !!js "process.env.DSH_LINUX_CLAUDE_CHROME"
         args: ['--claude-in-chrome-mcp']

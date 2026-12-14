@@ -19,7 +19,7 @@ test('Claude in Chrome MCP server is gated by the shell-supplied CLI path', () =
   assert.equal(row.id, 'mcp-claude-in-chrome')
   assert.equal(row.name, '@deepseek-ai/dsh-mcp-client')
   assert.equal(row.disabled.src, '!process.env.DSH_LINUX_CLAUDE_CHROME')
-  assert.equal(row.config.serverName, 'claude-in-chrome')
+  assert.equal(row.config.serverName, 'claude-chrome')
   assert.equal(row.config.transport, 'stdio')
   assert.equal(row.config.command.src, 'process.env.DSH_LINUX_CLAUDE_CHROME')
   assert.deepEqual(row.config.args, ['--claude-in-chrome-mcp'])

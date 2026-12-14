@@ -1694,10 +1694,10 @@ test('app: Claude Chrome opt-in wires the CLI and replacing the setting replaces
   const llmLog = join(mkdtempSync(join(tmpdir(), 'dsh-chrome-llm-')), 'llm.jsonl')
   const offeredToolNames = () => readFileSync(llmLog, 'utf8').trim().split('\n').filter(Boolean)
     .flatMap((line) => JSON.parse(line).tools ?? []).map((tool) => tool.function.name)
-  const chromeToolsOffered = () => offeredToolNames().filter((name) => name.startsWith('mcp__claude-in-chrome__')).length
+  const chromeToolsOffered = () => offeredToolNames().filter((name) => name.startsWith('mcp__claude-chrome__')).length
 
   const llm = await startMockLlm({ log: llmLog, rules: [
-    { when: 'browse the page', reply: { tool: 'mcp__claude-in-chrome__read_page', args: { tabId: 1 } } },
+    { when: 'browse the page', reply: { tool: 'mcp__claude-chrome__read_page', args: { tabId: 1 } } },
     { when: 'PAGE-CANARY', reply: { text: 'CHROME-LAUNCH-DONE' } },
     { when: 'hold the turn', reply: { tool: 'bash', args: { description: 'hold', command: 'sleep 3 && echo HELD-DONE' } } },
   ] })
