@@ -83,3 +83,26 @@ test("decide: dsh's on-demand loader passes for every server; the server's own t
   assert.equal(decide({ name: 'mcp__x__delete__load_tools' }, config).action, 'ask')
   assert.equal(decide({ name: 'mcp__notion__load_tools' }, { ...config, askTools: ['mcp__notion__load_tools'] }).action, 'ask')
 })
+
+test('apply: with approval prompts off, a write is refused with the real reason', async () => {
+  let hook
+  const session = { id: 's1' }
+  const policies = new Map([[session, 'never']])
+  const ctx = {
+    on: (event, fn) => { hook = fn },
+    approval: { effectivePolicy: (s) => policies.get(s) ?? 'ask' },
+  }
+  apply(ctx, config)
+  const refused = await hook({ name: 'mcp__notion__notion-create-pages', arguments: {}, agent: { session } }, () => 'next')
+  assert.equal(refused.kind, 'deny')
+  assert.match(refused.reason, /notion-create-pages/)
+  assert.match(refused.reason, /approval prompts are off/i)
+  assert.doesNotMatch(refused.reason, /user rejected/i)
+  // A subagent or teammate can't fix this by switching presets; it must hand the write back.
+  assert.match(refused.reason, /Agent Team teammate/)
+  assert.match(refused.reason, /hand the write back to the main agent/i)
+  // Reads still run, and a session that asks still asks.
+  assert.equal(await hook({ name: 'mcp__notion__notion-search', arguments: {}, agent: { session } }, () => 'next'), 'next')
+  const asked = await hook({ name: 'mcp__notion__notion-create-pages', arguments: {}, agent: { session: { id: 's2' } } }, () => 'next')
+  assert.equal(asked.kind, 'ask')
+})
