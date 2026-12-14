@@ -1687,13 +1687,19 @@ test('app: Claude Chrome opt-in wires the CLI and replacing the setting replaces
   const chromeFixtureSrc = resolve(import.meta.dirname, '../support/claude-chrome-mcp-fixture.mjs')
   const statePath = (home) => join(home, '.local/state/dsh-linux/host/lock/owner.json')
   const chromeLogPath = (home) => join(home, 'chrome.jsonl')
+  const chromeStartLogPath = (home) => join(home, 'chrome-start.jsonl')
   const readLog = (p) => existsSync(p) ? readFileSync(p, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []
   const settingsFile = (home) => join(home, '.config/dsh-linux/settings.json')
   const writeSettings = (home, s) => writeFileSync(settingsFile(home), JSON.stringify(s))
+  const llmLog = join(mkdtempSync(join(tmpdir(), 'dsh-chrome-llm-')), 'llm.jsonl')
+  const offeredToolNames = () => readFileSync(llmLog, 'utf8').trim().split('\n').filter(Boolean)
+    .flatMap((line) => JSON.parse(line).tools ?? []).map((tool) => tool.function.name)
+  const chromeToolsOffered = () => offeredToolNames().filter((name) => name.startsWith('mcp__claude-in-chrome__')).length
 
-  const llm = await startMockLlm({ rules: [
+  const llm = await startMockLlm({ log: llmLog, rules: [
     { when: 'browse the page', reply: { tool: 'mcp__claude-in-chrome__read_page', args: { tabId: 1 } } },
     { when: 'PAGE-CANARY', reply: { text: 'CHROME-LAUNCH-DONE' } },
+    { when: 'hold the turn', reply: { tool: 'bash', args: { description: 'hold', command: 'sleep 3 && echo HELD-DONE' } } },
   ] })
   const h = makeHome({ bundles: BUNDLES, patch: mockProviderPatch(llm.url), files: { 'proj/README.md': 'hello\n' } })
   // Place the fixture as $HOME/.local/bin/claude — the shell discovers it via findClaudeChrome.
@@ -1704,7 +1710,7 @@ test('app: Claude Chrome opt-in wires the CLI and replacing the setting replaces
   mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
   writeSettings(h.home, { setupDone: true, claudeChrome: true })
   // No direct DSH_LINUX_CLAUDE_CHROME override: the shell must discover and set it.
-  const baseEnv = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file', CLAUDE_CHROME_FIXTURE_LOG: chromeLogPath(h.home) }
+  const baseEnv = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file', CLAUDE_CHROME_FIXTURE_LOG: chromeLogPath(h.home), CLAUDE_CHROME_FIXTURE_START_LOG: chromeStartLogPath(h.home) }
   delete baseEnv.DISPLAY
   delete baseEnv.DSH_LINUX_CLAUDE_CHROME
 
@@ -1746,6 +1752,8 @@ test('app: Claude Chrome opt-in wires the CLI and replacing the setting replaces
 
     // --- Step 3: disabled control — claudeChrome absent, DSH_LINUX_CLAUDE_CHROME inherited ---
     rmSync(chromeLogPath(h.home), { force: true })
+    rmSync(chromeStartLogPath(h.home), { force: true })
+    rmSync(llmLog, { force: true })
     writeSettings(h.home, { setupDone: true })
     const disabledEnv = { ...baseEnv, DSH_LINUX_CLAUDE_CHROME: chromeFixtureSrc }
     const app2 = await launch(disabledEnv)
@@ -1757,10 +1765,14 @@ test('app: Claude Chrome opt-in wires the CLI and replacing the setting replaces
     // The model has no Chrome tools; it cannot call read_page. Wait briefly.
     await new Promise((r) => setTimeout(r, 5000))
     assert.equal(readLog(chromeLogPath(h.home)).length, 0, 'disabled: no fixture process may start with claudeChrome absent')
+    assert.equal(existsSync(chromeStartLogPath(h.home)), false, 'disabled: no fixture process may even start')
+    assert.equal(chromeToolsOffered(), 0, 'disabled: no Chrome tools are offered in model tool definitions')
     await killAndStop(app2)
 
     // --- Step 4: inherited-env control — claudeChrome false, DSH_LINUX_CLAUDE_CHROME inherited ---
     rmSync(chromeLogPath(h.home), { force: true })
+    rmSync(chromeStartLogPath(h.home), { force: true })
+    rmSync(llmLog, { force: true })
     writeSettings(h.home, { setupDone: true, claudeChrome: false })
     const app3 = await launch(disabledEnv)
     const falsePage = await app3.attach((u) => u.startsWith('http://127.0.0.1'))
@@ -1769,19 +1781,36 @@ test('app: Claude Chrome opt-in wires the CLI and replacing the setting replaces
     assert.ok(await falsePage.evaluate(clickExpr('Send message')))
     await new Promise((r) => setTimeout(r, 5000))
     assert.equal(readLog(chromeLogPath(h.home)).length, 0, 'inherited env: no fixture process may start with claudeChrome false')
+    assert.equal(existsSync(chromeStartLogPath(h.home)), false, 'inherited env: no fixture process may even start')
+    assert.equal(chromeToolsOffered(), 0, 'inherited env: no Chrome tools are offered in model tool definitions')
     await killAndStop(app3)
 
     // --- Step 5: identity replacement via the existing recovery path ---
     // Re-enable to get a fresh host with the fixture identity.
     writeSettings(h.home, { setupDone: true, claudeChrome: true })
-    const app4 = await launch(baseEnv)
+    const app4 = await launchApp({ env: baseEnv, command: appCommand, inspect: true, persistentDisplay: true })
+    apps.push(app4)
     const enablePage = await app4.attach((u) => u.startsWith('http://127.0.0.1'))
     await enablePage.waitFor('!!document.querySelector("[contenteditable=true]")', { what: 'the composer in the re-enabled launch', timeoutMs: 90_000 })
     const reEnabledHandle = JSON.parse(readFileSync(statePath(h.home), 'utf8'))
     assert.equal(JSON.parse(reEnabledHandle.identity).claudeChrome, fixtureBin, 're-enabled: identity must contain the fixture path')
     const enabledStartTime = reEnabledHandle.supervisor.startTime
-    // Kill the app but leave the host running (as Quit does).
-    await app4.kill()
+    // Hold a short task so Quit offers preserve mode, then let it finish before replacement.
+    await enablePage.typeInto('[contenteditable=true]', 'hold the turn')
+    assert.ok(await enablePage.evaluate(clickExpr('Send message')))
+    await new Promise((r) => setTimeout(r, 500))
+    // Preserve the Host through Quit, as the recovery path requires.
+    const inspector = await app4.attachInspector()
+    await inspector.evaluate(`(async () => {
+      const { Menu, dialog } = require('electron')
+      dialog.showMessageBox = async () => ({ response: 0 })
+      Menu.getApplicationMenu().getMenuItemById('quit').click()
+      return true
+    })()`)
+    inspector.close()
+    await app4.exited()
+    assert.doesNotThrow(() => process.kill(reEnabledHandle.supervisor.pid, 0), 'preserve-mode Quit must leave the original Host alive')
+    await new Promise((r) => setTimeout(r, 3500))
 
     // Flip to false and relaunch: the recovery path replaces the host identity.
     writeSettings(h.home, { setupDone: true, claudeChrome: false })
@@ -1801,5 +1830,6 @@ test('app: Claude Chrome opt-in wires the CLI and replacing the setting replaces
     try { await stopHost(JSON.parse(readFileSync(statePath(h.home), 'utf8')), 1000) } catch {}
     await llm.close()
     h.cleanup()
+    rmSync(join(llmLog, '..'), { recursive: true, force: true })
   }
 })

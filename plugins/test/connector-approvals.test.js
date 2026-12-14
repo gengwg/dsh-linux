@@ -203,6 +203,26 @@ test('chrome: malformed batches ask rather than bypass', () => {
   }
 })
 
+test('chrome: malformed batch items do not hide later denial or ask actions', () => {
+  const c = Config({})
+  const malformed = { name: 'read_page' }
+  const js = { name: 'javascript_tool', input: { action: 'javascript_exec', text: 'x', tabId: 1 } }
+  const denied = decide(chrome('browser_batch', { actions: [malformed, js] }), c)
+  assert.equal(denied.action, 'deny')
+  assert.equal(denied.reason, JAVASCRIPT_REASON)
+
+  const click = { name: 'computer', input: { action: 'left_click', tabId: 1 } }
+  const asked = decide(chrome('browser_batch', { actions: [malformed, click] }), c)
+  assert.equal(asked.action, 'ask')
+  assert.match(asked.summary, /read_page \(malformed\)/)
+  assert.match(asked.summary, /computer:left_click/)
+})
+
+test('chrome: explicit askTools override Chrome read exemptions', () => {
+  const c = { ...Config({}), askTools: ['mcp__claude-in-chrome__read_page'] }
+  assert.equal(decide(chrome('read_page'), c).action, 'ask')
+})
+
 test('apply: Chrome batch approval names nested asks before the truncated preview', async () => {
   let hook
   const ctx = {

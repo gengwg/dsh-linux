@@ -127,8 +127,7 @@ The supported composition is experimental and single-Session. The Host-level
 insert creates one MCP process per Host, shared by all its Sessions. A new DSH
 Session or ordinary shell Restart (Ctrl+Alt+R) does not reload that process.
 With reconnect disabled, failed tools remain unavailable until the user Quits
-and chooses to stop background work (or toggles `claudeChrome` off/on), then
-relaunches. Another Session does not see the first Session's tabs and may fail
+and chooses to stop background work, then relaunches. Another Session does not see the first Session's tabs and may fail
 with an outside-current-group error. A later upstream or custom Session-owned
 provider can add per-Agent processes and exclusive tab ownership if
 multi-Session use becomes a requirement.

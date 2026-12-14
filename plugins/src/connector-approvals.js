@@ -114,7 +114,8 @@ function decideChrome(tool, args, config) {
     const summaries = []
     for (const action of args.actions) {
       if (typeof action?.name !== 'string' || typeof action?.input !== 'object' || action.input === null || Array.isArray(action.input)) {
-        return { action: 'ask', summary: `${typeof action?.name === 'string' ? action.name : 'unnamed action'} (malformed)` }
+        summaries.push(`${typeof action?.name === 'string' ? action.name : 'unnamed action'} (malformed)`)
+        continue
       }
       const nested = decideChrome(action.name, action.input, config)
       if (nested.action === 'deny') return nested
@@ -138,6 +139,8 @@ function decideChrome(tool, args, config) {
 export function decide(exec, config) {
   const parsed = parseMcpName(exec.name)
   if (!parsed) return { action: 'pass' }
+  // An operator's explicit ask always wins, including over Chrome read exemptions.
+  if (config.askTools.includes(exec.name)) return { action: 'ask', parsed }
   if (matchesServer(exec.name, CHROME_SERVER)) {
     const verdict = decideChrome(parsed.tool, exec.arguments, config)
     return verdict.action === 'ask' ? { ...verdict, parsed } : verdict

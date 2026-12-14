@@ -139,8 +139,8 @@
 # Optional Claude in Chrome MCP server. The shell supplies the CLI's absolute
 # path only after the user opts in; Chrome and the Claude extension still own
 # the login. Reconnect stays off, so failed tools stay unavailable until the
-# Host and its one MCP process are replaced. Quit and stop background work (or
-# toggle claudeChrome off/on), then relaunch; a new Session or shell Restart
+# Host and its one MCP process are replaced. Quit and stop background work,
+# then relaunch; a new Session or shell Restart
 # keeps the existing Host and does not recover the MCP process.
 - insert:
     - id: mcp-claude-in-chrome

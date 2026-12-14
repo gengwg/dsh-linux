@@ -15,6 +15,8 @@ import { appendFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 
 const log = process.env.CLAUDE_CHROME_FIXTURE_LOG
+const startLog = process.env.CLAUDE_CHROME_FIXTURE_START_LOG
+if (startLog) appendFileSync(startLog, `${JSON.stringify({ event: 'process_started' })}\n`)
 
 const object = (properties, required = []) => ({ type: 'object', properties, required })
 const tabId = { type: 'number', description: 'Tab ID' }
