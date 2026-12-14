@@ -12,6 +12,7 @@ import { resolveDshHome, resolveAgentsHome } from '@deepseek-ai/dsh-home-paths'
 import z from '@deepseek-ai/schemastery'
 import * as McpClient from '@deepseek-ai/dsh-mcp-client'
 import { settingsPath } from './settings.js'
+import { CONNECTOR_SERVERS } from './official-connectors.js'
 
 export const name = 'dsh-linux-context'
 export const inject = { systemPrompt: { required: false } }
@@ -20,14 +21,6 @@ export const inject = { systemPrompt: { required: false } }
 // boundary in mcp__server__tool) and no leading or trailing underscore.
 const SERVER_NAME = /^(?!.*__)(?!_)[A-Za-z0-9_-]{1,32}(?<!_)$/
 const RESERVED = new Set(['memory'])
-// Official dsh connectors that register an MCP server under a fixed name. An
-// imported server of that name would take the name first and leave the
-// connector stuck on "Cannot connect", so the installed connector wins.
-const CONNECTOR_SERVERS = {
-  '@deepseek-ai/dsh-notion': 'notion',
-  '@deepseek-ai/dsh-linear': 'linear',
-  '@deepseek-ai/dsh-tencent-docs': 'tencent-docs',
-}
 
 export const Config = z.object({
   claudeInstructions: z.boolean().default(true)
