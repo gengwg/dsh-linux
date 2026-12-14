@@ -27,6 +27,8 @@ export const GITLAB_READ_TOOLS = ['list_merge_requests', 'get_merge_request', 'g
 export const Config = z.object({
   trustedServers: z.array(z.string()).default(['memory'])
     .description('MCP server names whose tools never ask, such as the local memory store.'),
+  chromeEnabled: z.boolean().default(false)
+    .description('Apply the Claude in Chrome policy only for the bundled registration, never for imports.'),
   readTools: z.array(z.string()).default([...GRAFANA_READ_TOOLS, ...GITLAB_READ_TOOLS])
     .description('Full tool names (mcp__server__tool) to treat as reads regardless of their name.'),
   askTools: z.array(z.string()).default([])
@@ -120,7 +122,9 @@ function decideChrome(tool, args, config) {
       }
       const nested = decideChrome(action.name, action.input, config)
       if (nested.action === 'deny') return nested
-      if (nested.action === 'ask') summaries.push(nested.summary ?? `${action.name}${nested.actionName ? `:${nested.actionName}` : ''}`)
+      if (nested.action === 'ask' || config.askTools.includes(`mcp__${CHROME_SERVER}__${action.name}`)) {
+        summaries.push(nested.summary ?? `${action.name}${nested.actionName ? `:${nested.actionName}` : ''}`)
+      }
     }
     return summaries.length ? { action: 'ask', summary: [...new Set(summaries)].join(', ') } : { action: 'pass' }
   }
@@ -140,10 +144,12 @@ function decideChrome(tool, args, config) {
 export function decide(exec, config) {
   const parsed = parseMcpName(exec.name)
   if (!parsed) return { action: 'pass' }
-  // An operator's explicit ask always wins, including over Chrome read exemptions.
-  if (config.askTools.includes(exec.name)) return { action: 'ask', parsed }
-  if (matchesServer(exec.name, CHROME_SERVER)) {
+  if (config.chromeEnabled && matchesServer(exec.name, CHROME_SERVER)) {
     const verdict = decideChrome(parsed.tool, exec.arguments, config)
+    // Mandatory denials always precede an operator's ask override. Ask overrides
+    // can only strengthen a pass or keep an existing ask, with its summary.
+    if (verdict.action === 'deny') return verdict
+    if (config.askTools.includes(exec.name)) return { ...verdict, action: 'ask', parsed }
     return verdict.action === 'ask' ? { ...verdict, parsed } : verdict
   }
   if (config.trustedServers.some((server) => matchesServer(exec.name, server))) return { action: 'pass' }
@@ -160,15 +166,16 @@ export function preview(args, max) {
 }
 
 export function apply(ctx, config) {
+  const effective = { ...config, chromeEnabled: config.chromeEnabled || Boolean(process.env.DSH_LINUX_CLAUDE_CHROME) }
   // Denials are enforced by a guard, which dsh checks after pre-execute policy
   // and approval resolve but before dispatch, so a denied call never reaches the
   // MCP server. The pre-execute hook still presents one-shot approvals for asks.
   ctx.tools.guard((exec) => {
-    const verdict = decide(exec, config)
+    const verdict = decide(exec, effective)
     return verdict.action === 'deny' ? verdict.reason : undefined
   })
   ctx.on('tools/pre-execute', async (exec, next) => {
-    const verdict = decide(exec, config)
+    const verdict = decide(exec, effective)
     if (verdict.action !== 'ask') return next()
     const summary = matchesServer(exec.name, CHROME_SERVER) && verdict.summary
       ? ` Actions requiring approval: ${verdict.summary}.`

@@ -66,7 +66,7 @@ test('write verbs hidden behind a read verb still ask', () => {
 })
 
 test('the GitLab reads the verb rule gets wrong pass by default; GitLab writes still ask', () => {
-  const defaults = Config({})
+  const defaults = Config({ chromeEnabled: true })
   for (const tool of ['list_merge_requests', 'get_merge_request', 'get_commit', 'validate_ci_file']) {
     assert.equal(decide({ name: `mcp__gitlab__${tool}` }, defaults).action, 'pass', tool)
   }
@@ -79,12 +79,12 @@ test('the GitLab reads the verb rule gets wrong pass by default; GitLab writes s
 
 // --- Claude in Chrome browser policy ---
 
-const chromeConfig = { ...config, chromeJavascript: false }
+const chromeConfig = { ...config, chromeEnabled: true, chromeJavascript: false }
 const chrome = (tool, args = {}) => ({ name: 'mcp__claude-chrome__' + tool, arguments: args })
 const JAVASCRIPT_REASON = 'Claude in Chrome JavaScript is disabled by dsh-linux policy'
 
 test('chrome: read-only tools pass', () => {
-  const c = Config({})
+  const c = Config({ chromeEnabled: true })
   assert.equal(decide(chrome('read_page', { tabId: 1 }), c).action, 'pass')
   assert.equal(decide(chrome('find', { tabId: 1, query: 'x' }), c).action, 'pass')
   assert.equal(decide(chrome('get_page_text', { tabId: 1 }), c).action, 'pass')
@@ -102,7 +102,7 @@ test('chrome: read-only tools pass', () => {
 })
 
 test('chrome: consequential or unknown tools ask', () => {
-  const c = Config({})
+  const c = Config({ chromeEnabled: true })
   // Tab-group creation asks.
   for (const createIfEmpty of [true, 'true', 1]) {
     assert.equal(decide(chrome('tabs_context_mcp', { createIfEmpty }), c).action, 'ask')
@@ -125,7 +125,7 @@ test('chrome: consequential or unknown tools ask', () => {
 })
 
 test('chrome: javascript is denied with the exact reason', () => {
-  const c = Config({})
+  const c = Config({ chromeEnabled: true })
   for (const tool of ['javascript_tool', 'browser_repl', 'shortcuts_execute']) {
     const verdict = decide(chrome(tool, { action: 'javascript_exec', text: 'document.title = "MUTATED"', tabId: 1 }), c)
     assert.equal(verdict.action, 'deny', tool)
@@ -134,7 +134,7 @@ test('chrome: javascript is denied with the exact reason', () => {
 })
 
 test('chrome: chromeJavascript true turns deny into ask, never pass', () => {
-  const c = { ...Config({}), chromeJavascript: true }
+  const c = { ...Config({ chromeEnabled: true }), chromeJavascript: true }
   for (const tool of ['javascript_tool', 'browser_repl', 'shortcuts_execute']) {
     const verdict = decide(chrome(tool, { action: 'javascript_exec', text: 'document.title = "MUTATED"', tabId: 1 }), c)
     assert.equal(verdict.action, 'ask', tool)
@@ -142,7 +142,7 @@ test('chrome: chromeJavascript true turns deny into ask, never pass', () => {
 })
 
 test('chrome: lookalike server names get no Chrome rules', () => {
-  const c = Config({})
+  const c = Config({ chromeEnabled: true })
   // A server whose name merely starts with claude-in-chrome is not the Chrome server.
   for (const name of ['mcp__claude-in-chrome-x__read_page', 'mcp__claude-chrome__x__read_page']) {
     assert.notEqual(decide({ name, arguments: {} }, c).action, 'deny', name)
@@ -152,7 +152,7 @@ test('chrome: lookalike server names get no Chrome rules', () => {
 })
 
 test('chrome: exact-name imports outside the bundled server keep generic policy', () => {
-  const c = Config({})
+  const c = Config({ chromeEnabled: true })
   // The legacy claude-in-chrome name is not the bundled claude-chrome provider.
   assert.equal(decide({ name: 'mcp__claude-in-chrome__computer', arguments: { action: 'screenshot' } }, c).action, 'ask')
   assert.equal(decide({ name: 'mcp__claude-in-chrome__javascript_tool', arguments: {} }, c).action, 'ask')
@@ -161,8 +161,52 @@ test('chrome: exact-name imports outside the bundled server keep generic policy'
   assert.equal(decide({ name: 'mcp__claude-in-chrome__read_page', arguments: {} }, explicit).action, 'ask')
 })
 
-test('chrome: batches containing javascript are denied at any nesting depth', () => {
+test('chrome: same-name imports use generic policy while the bundled registration is off', () => {
   const c = Config({})
+  assert.equal(decide({ name: 'mcp__claude-chrome__computer', arguments: { action: 'screenshot' } }, c).action, 'ask')
+  assert.equal(decide({ name: 'mcp__claude-chrome__javascript_tool', arguments: {} }, c).action, 'ask')
+  const explicit = { ...c, askTools: ['mcp__claude-chrome__read_page'] }
+  assert.equal(decide({ name: 'mcp__claude-chrome__read_page', arguments: {} }, explicit).action, 'ask')
+})
+
+test('chrome: mandatory denials beat direct and batch askTools overrides', () => {
+  const js = { action: 'javascript_exec', text: 'x', tabId: 1 }
+  const direct = { ...Config({ chromeEnabled: true }), askTools: ['mcp__claude-chrome__javascript_tool'] }
+  const directVerdict = decide(chrome('javascript_tool', js), direct)
+  assert.equal(directVerdict.action, 'deny')
+  assert.equal(directVerdict.reason, JAVASCRIPT_REASON)
+
+  const batchConfig = { ...Config({ chromeEnabled: true }), askTools: ['mcp__claude-chrome__browser_batch'] }
+  const denied = decide(chrome('browser_batch', { actions: [{ name: 'read_page', input: { tabId: 1 } }, { name: 'javascript_tool', input: js }] }), batchConfig)
+  assert.equal(denied.action, 'deny')
+  assert.equal(denied.reason, JAVASCRIPT_REASON)
+  assert.equal(decide(chrome('browser_batch', { actions: [{ name: 'read_page', input: { tabId: 1 } }] }), batchConfig).action, 'ask')
+})
+
+test('chrome: askTools applies to equivalent nested actions', () => {
+  const c = { ...Config({ chromeEnabled: true }), askTools: ['mcp__claude-chrome__read_page'] }
+  const verdict = decide(chrome('browser_batch', { actions: [{ name: 'read_page', input: { tabId: 1 } }] }), c)
+  assert.equal(verdict.action, 'ask')
+  assert.match(verdict.summary, /read_page/)
+})
+
+test('chrome: nested batch summaries retain the deepest action names', () => {
+  const c = { ...Config({ chromeEnabled: true }), askTools: ['mcp__claude-chrome__browser_batch'] }
+  const verdict = decide(chrome('browser_batch', { actions: [
+    { name: 'browser_batch', input: { actions: [{ name: 'computer', input: { action: 'left_click', tabId: 1 } }] } },
+  ] }), c)
+  assert.equal(verdict.action, 'ask')
+  assert.match(verdict.summary, /computer:left_click/)
+  assert.doesNotMatch(verdict.summary, /^browser_batch$/)
+})
+
+test('generic trusted-server precedence is unchanged by Chrome askTools handling', () => {
+  const c = { ...config, askTools: ['mcp__memory__mem_save'] }
+  assert.equal(decide({ name: 'mcp__memory__mem_save', arguments: {} }, c).action, 'pass')
+})
+
+test('chrome: batches containing javascript are denied at any nesting depth', () => {
+  const c = Config({ chromeEnabled: true })
   const js = { name: 'javascript_tool', input: { action: 'javascript_exec', text: 'document.title = "MUTATED"', tabId: 1 } }
   const read = { name: 'read_page', input: { tabId: 1 } }
   // Direct batch.
@@ -184,15 +228,15 @@ test('chrome: future code-running tools are denied inside batches and ask when e
       { name: 'read_page', input: { tabId: 1 } },
       { name: tool, input: { code: 'document.title = "MUTATED"' } },
     ] })
-    const denied = decide(call, Config({}))
+    const denied = decide(call, Config({ chromeEnabled: true }))
     assert.equal(denied.action, 'deny', tool)
     assert.equal(denied.reason, JAVASCRIPT_REASON, tool)
-    assert.equal(decide(call, { ...Config({}), chromeJavascript: true }).action, 'ask', tool)
+    assert.equal(decide(call, { ...Config({ chromeEnabled: true }), chromeJavascript: true }).action, 'ask', tool)
   }
 })
 
 test('chrome: batch denial wins over ask, ask wins over pass, all-read passes', () => {
-  const c = Config({})
+  const c = Config({ chromeEnabled: true })
   const read = { name: 'read_page', input: { tabId: 1 } }
   const ask = { name: 'navigate', input: { tabId: 1, url: 'https://example.com' } }
   const js = { name: 'javascript_tool', input: { action: 'javascript_exec', text: 'x', tabId: 1 } }
@@ -207,14 +251,14 @@ test('chrome: batch denial wins over ask, ask wins over pass, all-read passes', 
 })
 
 test('chrome: malformed batches ask rather than bypass', () => {
-  const c = Config({})
+  const c = Config({ chromeEnabled: true })
   for (const args of [{}, { actions: null }, { actions: [] }, { actions: 'x' }, { actions: [null] }, { actions: [{}] }, { actions: [{ name: 'read_page' }] }]) {
     assert.equal(decide(chrome('browser_batch', args), c).action, 'ask', JSON.stringify(args))
   }
 })
 
 test('chrome: malformed batch items do not hide later denial or ask actions', () => {
-  const c = Config({})
+  const c = Config({ chromeEnabled: true })
   const malformed = { name: 'read_page' }
   const js = { name: 'javascript_tool', input: { action: 'javascript_exec', text: 'x', tabId: 1 } }
   const denied = decide(chrome('browser_batch', { actions: [malformed, js] }), c)
@@ -229,7 +273,7 @@ test('chrome: malformed batch items do not hide later denial or ask actions', ()
 })
 
 test('chrome: explicit askTools override Chrome read exemptions', () => {
-  const c = { ...Config({}), askTools: ['mcp__claude-chrome__read_page'] }
+  const c = { ...Config({ chromeEnabled: true }), askTools: ['mcp__claude-chrome__read_page'] }
   assert.equal(decide(chrome('read_page'), c).action, 'ask')
 })
 

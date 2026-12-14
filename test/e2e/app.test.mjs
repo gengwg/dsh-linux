@@ -1683,6 +1683,7 @@ test('app: Discover lists the default plugin index once; a cancelled install cha
 // recovery path must replace the supervisor identity/start time with an empty
 // claudeChrome.
 test('app: Claude Chrome opt-in wires the CLI and replacing the setting replaces the host', { skip }, async () => {
+  const { createHostClient } = await import('../../shell/src/host-client.js')
   const { stopHost } = await import('../../shell/src/host.js')
   const chromeFixtureSrc = resolve(import.meta.dirname, '../support/claude-chrome-mcp-fixture.mjs')
   const statePath = (home) => join(home, '.local/state/dsh-linux/host/lock/owner.json')
@@ -1699,7 +1700,7 @@ test('app: Claude Chrome opt-in wires the CLI and replacing the setting replaces
   const llm = await startMockLlm({ log: llmLog, rules: [
     { when: 'browse the page', reply: { tool: 'mcp__claude-chrome__read_page', args: { tabId: 1 } } },
     { when: 'PAGE-CANARY', reply: { text: 'CHROME-LAUNCH-DONE' } },
-    { when: 'hold the turn', reply: { tool: 'bash', args: { description: 'hold', command: 'sleep 3 && echo HELD-DONE' } } },
+    { when: 'hold the turn', reply: { tool: 'bash', args: { description: 'hold', command: 'while [ ! -f release ]; do sleep 0.2; done; echo HELD-DONE' } } },
   ] })
   const h = makeHome({ bundles: BUNDLES, patch: mockProviderPatch(llm.url), files: { 'proj/README.md': 'hello\n' } })
   // Place the fixture as $HOME/.local/bin/claude — the shell discovers it via findClaudeChrome.
@@ -1798,7 +1799,12 @@ test('app: Claude Chrome opt-in wires the CLI and replacing the setting replaces
     // Hold a short task so Quit offers preserve mode, then let it finish before replacement.
     await enablePage.typeInto('[contenteditable=true]', 'hold the turn')
     assert.ok(await enablePage.evaluate(clickExpr('Send message')))
-    await new Promise((r) => setTimeout(r, 500))
+    const heldClient = createHostClient(reEnabledHandle.url)
+    for (let i = 0; i < 100; i++) {
+      if ((await heldClient.listRunning()).length === 1) break
+      await new Promise((r) => setTimeout(r, 100))
+    }
+    assert.equal((await heldClient.listRunning()).length, 1, 'the held session must be running before preserve-mode Quit')
     // Preserve the Host through Quit, as the recovery path requires.
     const inspector = await app4.attachInspector()
     await inspector.evaluate(`(async () => {
@@ -1810,7 +1816,12 @@ test('app: Claude Chrome opt-in wires the CLI and replacing the setting replaces
     inspector.close()
     await app4.exited()
     assert.doesNotThrow(() => process.kill(reEnabledHandle.supervisor.pid, 0), 'preserve-mode Quit must leave the original Host alive')
-    await new Promise((r) => setTimeout(r, 3500))
+    writeFileSync(join(h.home, 'proj/release'), 'go')
+    for (let i = 0; i < 100; i++) {
+      if ((await heldClient.listRunning()).length === 0) break
+      await new Promise((r) => setTimeout(r, 100))
+    }
+    assert.deepEqual(await heldClient.listRunning(), [], 'the held session must finish before host replacement')
 
     // Flip to false and relaunch: the recovery path replaces the host identity.
     writeSettings(h.home, { setupDone: true, claudeChrome: false })
