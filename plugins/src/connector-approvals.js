@@ -6,6 +6,7 @@
 import z from '@deepseek-ai/schemastery'
 
 export const name = 'dsh-linux-connector-approvals'
+export const inject = { approval: { required: false } }
 
 // Reads of the bundled Grafana connector whose names the verb rule gets wrong
 // ("label" is a mail write; "analyze", "diff" and the rest are unknown verbs).
@@ -110,6 +111,15 @@ export function apply(ctx, config) {
   ctx.on('tools/pre-execute', async (exec, next) => {
     const verdict = decide(exec, config)
     if (verdict.action !== 'ask') return next()
+    // With prompts off (Full access, subagents) dsh would refuse the ask itself
+    // and report "the user rejected", which sends the model and the user after
+    // a refusal nobody made.
+    if (exec.agent && ctx.approval?.effectivePolicy?.(exec.agent.session) === 'never') {
+      return {
+        kind: 'deny',
+        reason: `Connector "${verdict.parsed.server}" tool ${verdict.parsed.tool} can change data outside this machine, so it needs approval, but approval prompts are off for this agent: the session uses the Full access preset, or this is a subagent or Agent Team teammate, which dsh always runs without prompts. It was refused automatically; the user was not asked. In a subagent or teammate, hand the write back to the main agent. Otherwise the user switches the session to a preset that asks, such as Workspace Write, and you retry.`,
+      }
+    }
     return {
       kind: 'ask',
       reason: `Connector "${verdict.parsed.server}" wants to run ${verdict.parsed.tool}, which can change data outside this machine. It will send:\n${preview(exec.arguments, config.maxPreviewChars)}`,
