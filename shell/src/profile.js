@@ -9,7 +9,7 @@ export const PROFILE = 'linux'
 export const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux-bundle']
 // On by default but yours to turn off: each is added to the profile once, and
 // the profile records that, so dropping it on the Plugins page sticks.
-export const DEFAULT_BUNDLES = ['@deepseek-ai/dsh-experimental-forge-bundle']
+export const DEFAULT_BUNDLES = ['@deepseek-ai/dsh-experimental-forge-bundle', '@deepseek-ai/dsh-experimental-plugin-market-bundle']
 
 export function dshHome(env = process.env) {
   return env.DSH_HOME || join(env.HOME || homedir(), '.dsh')

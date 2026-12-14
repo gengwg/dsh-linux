@@ -54,6 +54,13 @@
           ENGRAM_NO_UPDATE_CHECK: '1'
         toolCallTimeoutMs: 30000
 
+    # Offer the curated DSH Linux index as a Discover source once per profile.
+    # The inject lists pluginMarket so this row does nothing and produces no
+    # missing-row warning when Discover (the market bundle) is disabled.
+    - id: dsh-linux-plugin-market-default
+      name: dsh-linux-plugins/plugin-market-default
+      inject: ['pluginMarket', 'profileContext']
+
     # Keys and connector grants in the desktop keyring instead of a plaintext
     # file. Only one credentials provider may run; the file store below steps
     # aside when this one is selected.

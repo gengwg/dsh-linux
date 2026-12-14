@@ -1,0 +1,93 @@
+{
+  "format": 1,
+  "title": "DSH Linux Curated",
+  "description": "Community-reviewed plugins maintained by the dsh-linux project. Admission is not a security audit; install still requires DSH confirmation and compatibility checks.",
+  "metadata": {
+    "categories": {},
+    "labels": {},
+    "sortKeys": {}
+  },
+  "plugins": [
+    {
+      "name": "@deepseek-ai/dsh-notion",
+      "description": "Notion plugin: Notion's hosted MCP server, authorized through the shared MCP manager",
+      "homepage": "https://github.com/deepseek-ai/deepseek-harness#readme",
+      "repository": {
+        "url": "https://github.com/deepseek-ai/deepseek-harness",
+        "directory": "packages/connector/notion"
+      },
+      "metadata": {
+        "keywords": [],
+        "labels": [],
+        "sortKeys": {}
+      },
+      "versions": [
+        {
+          "version": "0.3.0-rc.1",
+          "publishTimestamp": 1797076816,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": "0.3.0-rc.1"
+          }
+        }
+      ]
+    },
+    {
+      "name": "@deepseek-ai/dsh-linear",
+      "description": "Linear plugin: Linear's hosted MCP server, authorized through the shared MCP manager",
+      "homepage": "https://github.com/deepseek-ai/deepseek-harness#readme",
+      "repository": {
+        "url": "https://github.com/deepseek-ai/deepseek-harness",
+        "directory": "packages/connector/linear"
+      },
+      "metadata": {
+        "keywords": [],
+        "labels": [],
+        "sortKeys": {}
+      },
+      "versions": [
+        {
+          "version": "0.3.0-rc.1",
+          "publishTimestamp": 1797076840,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": "0.3.0-rc.1"
+          }
+        }
+      ]
+    },
+    {
+      "name": "dsh-agent-router",
+      "title": "Agent Router",
+      "description": "Deterministic, inspectable delegation-time model routing for DSH subagents: keyword rules pick the child's provider/model once, when it is spawned.",
+      "author": "gengwg (https://github.com/gengwg)",
+      "homepage": "https://github.com/gengwg/dsh-agent-router#readme",
+      "repository": {
+        "url": "https://github.com/gengwg/dsh-agent-router"
+      },
+      "metadata": {
+        "keywords": [],
+        "labels": [],
+        "sortKeys": {}
+      },
+      "versions": [
+        {
+          "version": "0.1.0",
+          "publishTimestamp": 1797188240,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/gengwg/dsh-agent-router",
+            "commit": "17351ce7e629f3c44b6034c9a6a24adaa9ebad82"
+          },
+          "engines": {
+            "dsh": ">=0.2.2-rc.5 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0"
+          }
+        }
+      ]
+    }
+  ]
+}

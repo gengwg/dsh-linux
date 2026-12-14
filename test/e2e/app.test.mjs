@@ -11,6 +11,8 @@ import { launchApp, attach, electronBin, appMainPid, MODIFIERS, ARROW_KEY_CODES 
 import { startMockLlm } from '../support/mock-llm.mjs'
 import { makeHome, mockProviderPatch, vendorEngram, approveImports, fakeClaudePlugins, fakeSsh, runtimeDir } from '../support/dsh-env.mjs'
 import { fakeZenity, clickExpr, dismissNotice, openWorkspace, UI } from '../support/app-ui.mjs'
+import { startPluginIndex, FIXTURE_INDEX_TITLE, FIXTURE_PLUGIN } from '../support/plugin-market.mjs'
+import { DEFAULT_PLUGIN_INDEX_URL, pluginIndexUrl, statePath } from '../../plugins/src/plugin-market-default.js'
 
 const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux-bundle']
 const fixture = resolve(import.meta.dirname, '../support/mcp-fixture.mjs')
@@ -1544,4 +1546,125 @@ test('app: clicking a chat URL does not open twice when the portal reply times o
     assert.equal(timedOut, true, 'the portal timeout callback must run before checking for a duplicate open')
     assert.deepEqual(openCalls(openLog), calls)
   })
+})
+
+// The default Discover source, pointed at a loopback fixture through the
+// development override: listed once, an install confirmation that is
+// cancelled installs nothing, a restart does not add the source again, and a
+// source the user removes stays removed.
+test('app: Discover lists the default plugin index once; a cancelled install changes nothing; removal sticks', { skip }, async () => {
+  let index
+  let h
+  let app
+  let page
+  try {
+    index = await startPluginIndex()
+    h = makeHome({ bundles: [...BUNDLES, '@deepseek-ai/dsh-experimental-plugin-market-bundle'], files: { 'proj/README.md': 'hello\n' } })
+    mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
+    writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
+    const env = { ...h.env({ DSH_LINUX_PLUGIN_INDEX_URL: index.url }), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+    delete env.DISPLAY
+    assert.equal(pluginIndexUrl(env), index.url)
+    assert.notEqual(index.url, DEFAULT_PLUGIN_INDEX_URL)
+    const profile = () => JSON.parse(readFileSync(join(h.dir, 'package.json'), 'utf8'))
+    const dependencies = () => profile().dependencies ?? {}
+    const before = dependencies()
+    // Exact visible text or aria-label, so "Plugins" does not match "About plugins".
+    const clickExact = (label) => `(() => { const b = [...document.querySelectorAll('button,[role=tab],[role=menuitem],[role=option]')].find((b) => b.getAttribute('aria-label') === ${JSON.stringify(label)} || b.innerText.trim() === ${JSON.stringify(label)}); if (!b) return false; b.click(); return true })()`
+    const removeSource = (url) => `document.querySelectorAll(${JSON.stringify(`[aria-label="Remove ${url}"]`)}).length`
+    // The no-key "Get started" dialog can also be open, so find each dialog by its title.
+    const dialog = (title) => `[...document.querySelectorAll('[role=dialog]')].find((d) => d.innerText.includes(${JSON.stringify(title)}))`
+    const listed = `document.querySelectorAll(${JSON.stringify(`[aria-label="View ${FIXTURE_PLUGIN.title}"]`)}).length`
+    const marketMenu = '[aria-label^="Switch plugin index, currently"]'
+    const confirmTitle = `Install "${FIXTURE_PLUGIN.title}"?`
+    const launch = async () => {
+      app = await launchApp({ env, command: appCommand })
+      page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
+      await openWorkspace(page)
+      await page.waitFor(clickExact('Plugins'), { what: 'the Plugins panel' })
+      await page.waitFor(clickExact('Discover'), { what: 'the Discover tab' })
+    }
+    const openDiscover = async () => {
+      await launch()
+      await page.waitFor(`!!document.querySelector(${JSON.stringify(`[aria-label="Switch plugin index, currently ${FIXTURE_INDEX_TITLE}"]`)})`, { what: 'the fixture index selected in Discover' })
+      await page.waitFor(`${listed} > 0`, { what: 'the fixture plugin listed' })
+    }
+    // The source list as the user manages it: from the index menu, or from the
+    // empty state's Add index source when no index is left.
+    const openSources = async () => {
+      await page.waitFor(`!!document.querySelector(${JSON.stringify(marketMenu)}) || document.body.innerText.includes('No plugin indexes yet')`, { what: 'Discover to settle' })
+      if (await page.evaluate(`!!document.querySelector(${JSON.stringify(marketMenu)})`)) {
+        assert.ok(await page.evaluate(`(() => { document.querySelector(${JSON.stringify(marketMenu)}).click(); return true })()`))
+        await page.waitFor(clickExact('Manage index sources…'), { what: 'Manage index sources' })
+      } else {
+        await page.waitFor(clickExact('Add index source'), { what: 'Add index source' })
+      }
+      await page.waitFor(`!!${dialog('Index sources')}`, { what: 'the sources dialog' })
+    }
+    const closeSources = async () => {
+      assert.ok(await page.evaluate(`(() => { const b = ${dialog('Index sources')}?.querySelector('[aria-label="Close"]'); if (!b) return false; b.click(); return true })()`), 'the sources dialog has a Close button')
+      await page.waitFor(`!${dialog('Index sources')}`, { what: 'the sources dialog to close' })
+    }
+    const counts = async () => ({ fixture: await page.evaluate(removeSource(index.url)), production: await page.evaluate(removeSource(DEFAULT_PLUGIN_INDEX_URL)) })
+    const sourceCounts = async () => {
+      await openSources()
+      await page.waitFor(`${removeSource(index.url)} > 0`, { what: 'the default source in Manage index sources' })
+      const result = await counts()
+      await closeSources()
+      return result
+    }
+
+    await openDiscover()
+    assert.ok(await page.evaluate(clickExact(`Install ${FIXTURE_PLUGIN.title}`)), 'the fixture plugin has an Install action')
+    await page.waitFor(`!!${dialog(confirmTitle)}`, { what: 'the install confirmation' })
+    const confirmation = await page.evaluate(`${dialog(confirmTitle)}.innerText`)
+    for (const fact of [FIXTURE_PLUGIN.version, FIXTURE_PLUGIN.repository, FIXTURE_PLUGIN.commit]) {
+      assert.ok(confirmation.includes(fact), `the confirmation names ${fact}:\n${confirmation}`)
+    }
+    assert.ok(await page.evaluate(`(() => { const b = [...${dialog(confirmTitle)}.querySelectorAll('button')].find((b) => b.innerText.trim() === 'Cancel'); if (!b) return false; b.click(); return true })()`))
+    await page.waitFor(`!${dialog(confirmTitle)}`, { what: 'the install confirmation to close' })
+    // Give a mistaken install the time it would take to start writing the profile.
+    await new Promise((r) => setTimeout(r, 1500))
+    assert.deepEqual(dependencies(), before, 'cancelling the confirmation added a profile dependency')
+    assert.ok(!existsSync(join(h.dir, 'node_modules', FIXTURE_PLUGIN.name)), 'cancelling the confirmation installed the package')
+    assert.equal(await page.evaluate(`document.querySelectorAll(${JSON.stringify(`[aria-label="View ${FIXTURE_PLUGIN.title} in Installed"]`)}).length`), 0, 'Discover marks the fixture installed')
+
+    assert.deepEqual(await sourceCounts(), { fixture: 1, production: 0 })
+    const record = JSON.parse(readFileSync(statePath(h.dir), 'utf8'))
+    assert.deepEqual(record, { offered: true, url: index.url })
+
+    await app.kill()
+    await openDiscover()
+    assert.deepEqual(await sourceCounts(), { fixture: 1, production: 0 }, 'the restart added the default source again')
+    assert.deepEqual(JSON.parse(readFileSync(statePath(h.dir), 'utf8')), record)
+    assert.deepEqual(dependencies(), before)
+
+    // Opt out the way the README says: remove the source in Manage index sources.
+    await openSources()
+    assert.ok(await page.evaluate(`(() => { const b = document.querySelector(${JSON.stringify(`[aria-label="Remove ${index.url}"]`)}); if (!b) return false; b.click(); return true })()`), 'the default source has a Remove action')
+    // With no index left, Discover swaps to its empty state and drops the dialog.
+    await page.waitFor(`!${dialog('Index sources')} || ${removeSource(index.url)} === 0`, { what: 'the default source to be removed' })
+    if (await page.evaluate(`!!${dialog('Index sources')}`)) await closeSources()
+    await page.waitFor(`${listed} === 0`, { what: 'Discover to drop the removed index' })
+
+    await app.kill()
+    await launch()
+    await openSources()
+    assert.deepEqual(await counts(), { fixture: 0, production: 0 }, 'the restart added the removed default source again')
+    await closeSources()
+    assert.equal(await page.evaluate(listed), 0, 'Discover still lists the removed index')
+    assert.deepEqual(JSON.parse(readFileSync(statePath(h.dir), 'utf8')), record, 'removal changed the offer record')
+    assert.deepEqual(dependencies(), before, 'removing the source added a profile dependency')
+
+    const requests = index.requests()
+    assert.ok(requests.length >= 1 && requests.length <= index.maxRequests, `fixture requests out of bounds: ${requests.length}`)
+    assert.deepEqual(new Set(requests.map((r) => `${r.method} ${r.path}`)), new Set(['GET /index.json']))
+  } catch (error) {
+    const visible = page ? (await page.evaluate('document.body.innerText').catch(() => '')).slice(-2000) : 'no page'
+    throw new Error(`${error.message}\nvisible: ${visible}\nfixture requests: ${JSON.stringify(index?.requests())}\napp: ${app?.output().slice(-3000)}`)
+  } finally {
+    await app?.kill()
+    await index?.close()
+    h?.cleanup()
+  }
 })

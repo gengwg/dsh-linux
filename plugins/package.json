@@ -11,6 +11,7 @@
   "exports": {
     ".": "./src/agent-session-import/index.js",
     "./tool-policy": "./src/tool-policy.js",
+    "./plugin-market-default": "./src/plugin-market-default.js",
     "./connector-approvals": "./src/connector-approvals.js",
     "./context": "./src/context.js",
     "./keyring": "./src/keyring.js",

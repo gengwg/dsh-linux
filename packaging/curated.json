@@ -1,7 +1,24 @@
 {
-  "_comment": "Plugins this distribution offers beyond what it bundles. The upgrade pipeline installs each one with dsh's own compatibility preflight against every candidate dsh release. Admission rules: official (publisher @deepseek-ai) or reviewed, MIT/Apache-2.0/BSD, commit within 60 days, passes the pipeline. `version: match-dsh` means the official package published alongside the same dsh release.",
+  "_comment": "Plugins this distribution offers beyond what it bundles. The upgrade pipeline installs each one with dsh's own compatibility preflight against every candidate dsh release. Admission rules: official (publisher @deepseek-ai) or reviewed, MIT/Apache-2.0/BSD, commit within 60 days, passes the pipeline. `version: match-dsh` means the official package published alongside the same dsh release. A `source` object pins a Git artifact to its reviewed full commit; the generator emits that source and never the unscoped npm package of the same name.",
   "plugins": [
     { "package": "@deepseek-ai/dsh-notion", "version": "match-dsh", "kind": "connector", "publisher": "DeepSeek", "license": "MIT", "required": false, "why": "Notion's hosted MCP server with OAuth sign-in." },
-    { "package": "@deepseek-ai/dsh-linear", "version": "match-dsh", "kind": "connector", "publisher": "DeepSeek", "license": "MIT", "required": false, "why": "Linear's hosted MCP server with OAuth sign-in." }
+    { "package": "@deepseek-ai/dsh-linear", "version": "match-dsh", "kind": "connector", "publisher": "DeepSeek", "license": "MIT", "required": false, "why": "Linear's hosted MCP server with OAuth sign-in." },
+    {
+      "package": "dsh-agent-router",
+      "version": "0.1.0",
+      "kind": "bundle",
+      "publisher": "gengwg (https://github.com/gengwg)",
+      "license": "MIT",
+      "required": false,
+      "why": "Deterministic, inspectable delegation-time model routing for DSH subagents. Reviewed package in the gengwg/dsh-agent-router repository; the unscoped npm package named dsh-agent-router belongs to a different publisher and is never used.",
+      "source": { "url": "https://github.com/gengwg/dsh-agent-router", "commit": "17351ce7e629f3c44b6034c9a6a24adaa9ebad82" },
+      "title": "Agent Router",
+      "description": "Deterministic, inspectable delegation-time model routing for DSH subagents: keyword rules pick the child's provider/model once, when it is spawned.",
+      "author": "gengwg (https://github.com/gengwg)",
+      "homepage": "https://github.com/gengwg/dsh-agent-router#readme",
+      "repository": "https://github.com/gengwg/dsh-agent-router",
+      "engines": { "dsh": ">=0.2.2-rc.5 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0" },
+      "publishTimestamp": 1797188240
+    }
   ]
 }
