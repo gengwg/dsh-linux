@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { discoverMcpServers, selectImports, claudeInstructionsText, settingsFile, memoryGuideText, connectorServers, fingerprint, grafanaUrl, GRAFANA_DEFAULT_AREAS } from '../src/context.js'
+import { discoverMcpServers, selectImports, installedConnectorServers, claudeInstructionsText, settingsFile, memoryGuideText, connectorServers, fingerprint, grafanaUrl, GRAFANA_DEFAULT_AREAS } from '../src/context.js'
 
 function fixture() {
   const home = mkdtempSync(join(tmpdir(), 'ctx-'))
@@ -155,4 +155,21 @@ test('imports: a server switched off in its own tool, or named like the bundled 
   const memory = { name: 'memory', source: '~/.claude.json', config: { transport: 'streamable-http', url: 'https://example.com/mcp' } }
   const fine = { name: 'fine', source: '~/.claude.json', config: { transport: 'stdio', command: 'fine-mcp' } }
   assert.deepEqual(selectImports([off, memory, fine], [approve(off), approve(memory), approve(fine)]).map((s) => s.name), ['fine'])
+})
+
+test('an installed official connector keeps its server name; the import of the same name is skipped', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ctx-profile-'))
+  try {
+    const pkg = join(dir, 'package.json')
+    writeFileSync(pkg, JSON.stringify({ dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-notion'] } } }))
+    const reserved = installedConnectorServers(pkg)
+    assert.deepEqual([...reserved], ['notion'])
+    const approve = (s) => ({ name: s.name, fingerprint: fingerprint(s) })
+    const notion = { name: 'notion', source: 'opencode/opencode.jsonc', config: { transport: 'streamable-http', url: 'https://mcp.notion.com/mcp' } }
+    const linear = { name: 'linear', source: '~/.claude.json', config: { transport: 'streamable-http', url: 'https://mcp.linear.app/mcp' } }
+    // Linear's connector is not installed here, so its import still starts.
+    assert.deepEqual(selectImports([notion, linear], [approve(notion), approve(linear)], reserved).map((s) => s.name), ['linear'])
+    assert.deepEqual([...installedConnectorServers(join(dir, 'missing.json'))], [])
+    assert.deepEqual([...installedConnectorServers('')], [])
+  } finally { rmSync(dir, { recursive: true, force: true }) }
 })
