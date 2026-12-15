@@ -315,7 +315,7 @@ test('app: in Build mode, two subagents each work in their own worktree; agent t
     await page.typeInto('[contenteditable=true]', 'team check')
     assert.ok(await page.evaluate(clickExpr('Send message')))
     await page.waitFor('document.body.innerText.includes("TEAM-CHECKED")', { what: 'the reply with teamwork on' })
-    const later = requests().findLast((r) => seen(r, 'team check'))
+    const later = requests().findLast((r) => seen(r, 'team check') && !seen(r, 'Generate the session title'))
     assert.ok(toolNames(later).includes('team_task_create'), 'turning on agent teamwork did not add the task board')
   } finally {
     await app.kill()

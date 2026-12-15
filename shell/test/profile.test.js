@@ -12,6 +12,7 @@ test('creates the profile, then repairs only the bundle list and keeps the user 
     assert.equal(ensureProfile(env).action, 'created')
     const dir = join(home, '.dsh/profiles/linux')
     assert.deepEqual(JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).dsh.profile.bundles, [...BUNDLES, ...DEFAULT_BUNDLES])
+    assert.ok(JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).dsh.profile.bundles.includes('@deepseek-ai/dsh-experimental-session-titles-bundle'))
     writeFileSync(join(dir, 'cordis.patch.yml'), '- id: mine\n  disabled: true\n')
     const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
     pkg.dsh.profile.bundles = ['my-extra-bundle', '@deepseek-ai/dsh-base']
