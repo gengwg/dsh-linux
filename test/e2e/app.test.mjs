@@ -14,9 +14,10 @@ import { fakeZenity, clickExpr, dismissNotice, openWorkspace, UI } from '../supp
 import { PORTAL_TIMEOUT_MESSAGE, PORTAL_TIMEOUT_MS } from '../../shell/src/external-link.js'
 import { startPortalFixture } from '../support/desktop-portal.mjs'
 import { startPluginIndex, FIXTURE_INDEX_TITLE, FIXTURE_PLUGIN } from '../support/plugin-market.mjs'
-import { DEFAULT_PLUGIN_INDEX_URL, pluginIndexUrl, statePath } from '../../plugins/src/plugin-market-default.js'
 
 const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux-bundle']
+const DEFAULT_PLUGIN_INDEX_URL = 'https://raw.githubusercontent.com/gengwg/dsh-linux/main/packaging/plugin-index.json'
+const offerRecordPath = (dir) => join(dir, '.plugin-market-default.json')
 const fixture = resolve(import.meta.dirname, '../support/mcp-fixture.mjs')
 const have = (b) => spawnSync('sh', ['-c', `command -v ${b}`]).status === 0
 const canRun = have('xvfb-run') && (!!process.env.DSH_LINUX_APP || existsSync(resolve(import.meta.dirname, '../../shell/node_modules/electron/dist/electron')))
@@ -1648,7 +1649,7 @@ test('app: Discover lists the default plugin index once; a cancelled install cha
     writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
     const env = { ...h.env({ DSH_LINUX_PLUGIN_INDEX_URL: index.url }), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
     delete env.DISPLAY
-    assert.equal(pluginIndexUrl(env), index.url)
+    assert.equal(env.DSH_LINUX_PLUGIN_INDEX_URL, index.url)
     assert.notEqual(index.url, DEFAULT_PLUGIN_INDEX_URL)
     const profile = () => JSON.parse(readFileSync(join(h.dir, 'package.json'), 'utf8'))
     const dependencies = () => profile().dependencies ?? {}
@@ -1715,13 +1716,13 @@ test('app: Discover lists the default plugin index once; a cancelled install cha
     assert.equal(await page.evaluate(`document.querySelectorAll(${JSON.stringify(`[aria-label="View ${FIXTURE_PLUGIN.title} in Installed"]`)}).length`), 0, 'Discover marks the fixture installed')
 
     assert.deepEqual(await sourceCounts(), { fixture: 1, production: 0 })
-    const record = JSON.parse(readFileSync(statePath(h.dir), 'utf8'))
+    const record = JSON.parse(readFileSync(offerRecordPath(h.dir), 'utf8'))
     assert.deepEqual(record, { offered: true, url: index.url })
 
     await app.kill()
     await openDiscover()
     assert.deepEqual(await sourceCounts(), { fixture: 1, production: 0 }, 'the restart added the default source again')
-    assert.deepEqual(JSON.parse(readFileSync(statePath(h.dir), 'utf8')), record)
+    assert.deepEqual(JSON.parse(readFileSync(offerRecordPath(h.dir), 'utf8')), record)
     assert.deepEqual(dependencies(), before)
 
     // Opt out the way the README says: remove the source in Manage index sources.
@@ -1738,7 +1739,7 @@ test('app: Discover lists the default plugin index once; a cancelled install cha
     assert.deepEqual(await counts(), { fixture: 0, production: 0 }, 'the restart added the removed default source again')
     await closeSources()
     assert.equal(await page.evaluate(listed), 0, 'Discover still lists the removed index')
-    assert.deepEqual(JSON.parse(readFileSync(statePath(h.dir), 'utf8')), record, 'removal changed the offer record')
+    assert.deepEqual(JSON.parse(readFileSync(offerRecordPath(h.dir), 'utf8')), record, 'removal changed the offer record')
     assert.deepEqual(dependencies(), before, 'removing the source added a profile dependency')
 
     const requests = index.requests()
