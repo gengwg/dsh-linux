@@ -3,7 +3,6 @@
 // the pinned dsh on loopback and shows it in a locked-down window.
 import { app, BrowserWindow, Menu, Tray, dialog, ipcMain, nativeImage, session, shell } from 'electron'
 import { appendFileSync, existsSync, readFileSync, statSync } from 'node:fs'
-import { execFile } from 'node:child_process'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { hostEnv, processIdentity, selectEngram, startHost, stopHost, userPath } from './host.js'
@@ -16,7 +15,7 @@ import { createQuitCoordinator } from './quit.js'
 import { createHostMonitor, createReplacementMarker, createShellLifecycle, hostPage, requestRecovery, restartForRecovery } from './lifecycle.js'
 import { aboutPanelOptions } from './about.js'
 import { installPageKeysScript } from './page-keys.js'
-import { opensInBrowser } from './external-link.js'
+import { opensInBrowser, openInBrowser as openPortal } from './external-link.js'
 import { ensureSessionScript, onceWithin, pageReadyScript, selectRowScript, shiftTitle, wantsOncall } from './oncall-launch.js'
 import { cursorHostEnv } from './cursor.js'
 import { claudeChromeHostEnv } from './claude-chrome.js'
@@ -214,24 +213,12 @@ function sameOrigin(url, origin) {
   try { return !!origin && new URL(url).origin === origin } catch { return false }
 }
 
-// Chromium sets no-new-privs, which prevents snap-confine from launching a Snap
-// browser. The desktop portal runs outside this process tree and can open it.
+// onError logs every failure; fire-and-forget callers consume the rejection.
+function logOpenError(message) {
+  try { appendFileSync(logFile, `--- ${new Date().toISOString()} ${message}\n`) } catch { console.error(message) }
+}
 function openInBrowser(url) {
-  execFile('busctl', [
-    '--user', 'call', 'org.freedesktop.portal.Desktop', '/org/freedesktop/portal/desktop',
-    'org.freedesktop.portal.OpenURI', 'OpenURI', 'ssa{sv}', '', url, '0',
-  ], { env, timeout: 5000 }, (error) => {
-    if (!error) return
-    // The portal may have accepted the link before its reply was lost; do not
-    // open a second browser tab on an ambiguous timeout.
-    if (error.killed) {
-      try { appendFileSync(logFile, `--- ${new Date().toISOString()} web link open was not confirmed: desktop portal timed out\n`) } catch {}
-      return
-    }
-    shell.openExternal(url).catch((openError) => {
-      try { appendFileSync(logFile, `--- ${new Date().toISOString()} could not open a web link: ${openError.message}\n`) } catch {}
-    })
-  })
+  return openPortal(url, { env, openExternal: shell.openExternal, onError: logOpenError })
 }
 
 // Navigation stays on the app origin; http(s) links open in the system browser;
@@ -240,10 +227,10 @@ function hardenWebContents(contents, originOf) {
   const guard = (event, url) => {
     if (sameOrigin(url, originOf())) return
     event.preventDefault()
-    if (opensInBrowser(url)) openInBrowser(url)
+    if (opensInBrowser(url)) openInBrowser(url).catch(() => {})
   }
   contents.setWindowOpenHandler(({ url }) => {
-    if (!sameOrigin(url, originOf()) && opensInBrowser(url)) openInBrowser(url)
+    if (!sameOrigin(url, originOf()) && opensInBrowser(url)) openInBrowser(url).catch(() => {})
     return { action: 'deny' }
   })
   contents.on('will-navigate', guard)
@@ -281,7 +268,7 @@ async function runSetup(useKeyring) {
       return { ok: true }
     })
     ipcMain.handle('setup:open-external', (event, url) => {
-      if (fromSetup(event) && /^https:\/\/(platform\.deepseek\.com|openrouter\.ai)\//.test(url)) openInBrowser(url)
+      if (fromSetup(event) && /^https:\/\/(platform\.deepseek\.com|openrouter\.ai)\//.test(url)) openInBrowser(url).catch(() => {})
     })
     win.on('closed', async () => {
       for (const ch of ['setup:state', 'setup:apply', 'setup:open-external']) ipcMain.removeHandler(ch)
@@ -464,6 +451,7 @@ function showAgentAccounts() {
   openAgentAccounts({
     env, runtimeDir: paths.runtime, settings: settingsModule, nodeExecutable: paths.node,
     onDelegationChange: () => restartAfterSettings('Your Cursor delegation setting is saved'),
+    onError: logOpenError,
   })
 }
 

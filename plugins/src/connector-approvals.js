@@ -7,7 +7,7 @@ import z from '@deepseek-ai/schemastery'
 import * as McpClient from '@deepseek-ai/dsh-mcp-client'
 
 export const name = 'dsh-linux-connector-approvals'
-export const inject = ['tools']
+export const inject = { approval: { required: false } }
 
 // Reads of the bundled Grafana connector whose names the verb rule gets wrong
 // ("label" is a mail write; "analyze", "diff" and the rest are unknown verbs).
@@ -89,6 +89,11 @@ export function classify(toolName) {
   return 'write'
 }
 
+// dsh's own loader for a server whose tools load on demand (the default for
+// official connectors). It only adds that server's tools to the session; the
+// tools it adds are checked on their own when called.
+const LOADER = 'load_tools'
+
 // Claude in Chrome runs in the user's own browser and login state, outside the
 // command sandbox, so an injected page instruction could otherwise become an
 // unreviewed browser action. Only the bundled `dsh-claude-chrome` server identity
@@ -153,7 +158,7 @@ export function decide(exec, config) {
   }
   if (config.trustedServers.some((server) => matchesServer(exec.name, server))) return { action: 'pass' }
   if (config.askTools.includes(exec.name)) return { action: 'ask', parsed }
-  if (config.readTools.includes(exec.name)) return { action: 'pass' }
+  if (config.readTools.includes(exec.name) || parsed.tool === LOADER) return { action: 'pass' }
   return classify(parsed.tool) === 'read' ? { action: 'pass' } : { action: 'ask', parsed }
 }
 
@@ -179,6 +184,15 @@ export async function apply(ctx, config) {
     const summary = matchesServer(exec.name, CHROME_SERVER) && verdict.summary
       ? ` Actions requiring approval: ${verdict.summary}.`
       : ''
+    // With prompts off (Full access, subagents) dsh would refuse the ask itself
+    // and report "the user rejected", which sends the model and the user after
+    // a refusal nobody made.
+    if (exec.agent && ctx.approval?.effectivePolicy?.(exec.agent.session) === 'never') {
+      return {
+        kind: 'deny',
+        reason: `Connector "${verdict.parsed.server}" tool ${verdict.parsed.tool} can change data outside this machine, so it needs approval, but approval prompts are off for this agent: the session uses the Full access preset, or this is a subagent or Agent Team teammate, which dsh always runs without prompts. It was refused automatically; the user was not asked. In a subagent or teammate, hand the write back to the main agent. Otherwise the user switches the session to a preset that asks, such as Workspace Write, and you retry.`,
+      }
+      }
     return {
       kind: 'ask',
       reason: `Connector "${verdict.parsed.server}" wants to run ${verdict.parsed.tool}, which can change data outside this machine.${summary} It will send:\n${preview(exec.arguments, config.maxPreviewChars)}`,

@@ -12,6 +12,9 @@
     # MCP servers the user chose to import from Claude Code and opencode.
     - id: dsh-linux-context
       name: dsh-linux-plugins/context
+      config:
+        # baseUrl is the booted profile's directory; its package.json lists installed connectors.
+        profilePackage: !!js "process.getBuiltinModule('node:url').fileURLToPath(new URL('package.json', baseUrl))"
 
     # Selected local Claude Code/OpenCode sessions become native DSH sessions.
     - id: dsh-linux-agent-session-import

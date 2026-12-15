@@ -257,6 +257,28 @@ test('a failing generator stops the run at the generate plugin index check', () 
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
+test('an unloadable connector list fails the upstream package check by name', () => {
+  // The check reads plugins/src/official-connectors.js from the copy. If that
+  // fails, the run must still end through `check` and write its report.
+  const dir = mkdtempSync(join(homedir(), '.cache', 'dsh-linux-pipeline-test-'))
+  const tree = join(dir, 'repo')
+  try {
+    copySource(tree)
+    writeFileSync(join(tree, 'plugins/src/official-connectors.js'), `throw new Error('REGISTRY_SENTINEL')\n`)
+    const curated = join(dir, 'curated.json')
+    writeFileSync(curated, JSON.stringify({ plugins: [] }))
+    const r = spawnSync(process.execPath, [join(tree, 'pipeline/upgrade.mjs'), '--candidate', pinned, '--force', '--only-compat'], {
+      env: { ...process.env, DSH_LINUX_CURATED: curated, XDG_STATE_HOME: join(dir, 'state') }, encoding: 'utf8', timeout: 900_000,
+    })
+    assert.equal(r.status, 1, (r.stdout + r.stderr).slice(-2000))
+    const report = JSON.parse(readFileSync(join(dir, 'state/dsh-linux-pipeline/latest.json'), 'utf8'))
+    const upstream = report.checks.find((c) => c.name === 'upstream packages resolve to the versions dsh uses')
+    assert.ok(upstream, 'no upstream package check was recorded')
+    assert.equal(upstream.ok, false)
+    assert.match(upstream.detail, /REGISTRY_SENTINEL/)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
 test('the compatibility preflight checks the installed name and exact version', () => {
   // DSH_LINUX_COMPAT_NAME/VERSION drive compat.test.mjs's identity branch: after
   // a clean install the installed package must match the expected identity. A

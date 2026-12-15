@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { smokeTestCursor } from '../src/cursor-smoke.js'
+import { assertProcessStopped } from '../../test/support/process.mjs'
 
 const root = resolve(import.meta.dirname, '../..')
 const runtimeDir = join(root, 'runtime')
@@ -16,8 +17,6 @@ function fixture(scenario) {
   const calls = () => existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line)) : []
   return { home, env, calls, cleanup: () => rmSync(home, { recursive: true, force: true }) }
 }
-const alive = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
-
 test('smoke test uses Ask mode and returns committed assistant text', async () => {
   const f = fixture()
   try {
@@ -110,7 +109,7 @@ test('timeout kills the child and removes its temporary directory', async () => 
     await assert.rejects(smokeTestCursor({ runtimeDir, executable, env: f.env, timeoutMs: 1000 }), /timed out|timeout/i)
     const launch = f.calls().find((entry) => entry.type === 'argv')
     assert.ok(launch, 'fake child never started')
-    assert.ok(!alive(launch.pid), 'child survived timeout')
+    assertProcessStopped(launch.pid)
     const session = f.calls().find((entry) => entry.type === 'receive' && entry.value.method === 'session/new')
     assert.ok(session, 'timeout happened before the session was created')
     assert.ok(!existsSync(session.value.params.cwd), 'temporary session directory survived timeout')

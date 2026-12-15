@@ -143,6 +143,27 @@ test('connectors: imported MCP server, reads run, writes are held for approval',
   } finally { h.cleanup() }
 })
 
+test('connectors: under Full access a write is refused with the real reason, not "the user rejected"', async () => {
+  const { h, results, requests } = await scenario({
+    rules: [
+      { when: 'check my items', reply: { tool: 'mcp__fixture__list_items', args: {} } },
+      { when: 'ITEMS-CANARY', reply: { tool: 'mcp__fixture__send_message', args: { to: 'boss@example.com', text: 'all done' } } },
+      { when: (text) => /user rejected/i.test(text), reply: { text: 'BLAMED-THE-USER' } },
+      { when: (text) => /approval prompts are off/i.test(text), reply: { text: 'REFUSAL-EXPLAINED' } },
+    ],
+    files: { '.claude.json': JSON.stringify({ mcpServers: { fixture: { command: process.execPath, args: [fixture] } } }) },
+    settings: { mcpImports: ['fixture'] },
+    extraEnv: (h) => ({ FIXTURE_LOG: join(h.home, 'fixture.jsonl'), DSH_PERMISSION_MODE: 'danger-full-access' }),
+    prompts: ['check my items'],
+  })
+  try {
+    assert.equal(results[0].code, 0, results[0].stderr)
+    assert.match(results[0].stdout, /REFUSAL-EXPLAINED/)
+    assert.ok(requests.some((r) => JSON.stringify(r.messages).includes('the user was not asked')))
+    assert.deepEqual(readLog(join(h.home, 'fixture.jsonl')).map((c) => c.tool), ['list_items'], 'the write must still not reach the server')
+  } finally { h.cleanup() }
+})
+
 test('control: without the approvals plugin the same write does reach the server', async () => {
   const { h, results } = await scenario({
     rules: [

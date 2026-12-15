@@ -5,6 +5,7 @@ import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { hostEnv, parseLaunchUrl, processIdentity, redact, remoteAccess, selectEngram, startHost, stopHost, userPath } from '../src/host.js'
+import { assertProcessStopped } from '../../test/support/process.mjs'
 
 const TOKEN = 'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcdefg'
 
@@ -85,7 +86,7 @@ test('a token split across output chunks never reaches the log; stop kills the w
     const grandchild = Number(readFileSync(pidFile, 'utf8'))
     await stopHost(child, 3000)
     await new Promise((r) => setTimeout(r, 300))
-    assert.throws(() => process.kill(grandchild, 0), /ESRCH/, 'the host\'s children must stop with it')
+    assertProcessStopped(grandchild)
     const log = readFileSync(logFile, 'utf8')
     assert.ok(!log.includes(TOKEN.slice(20)) && !log.includes(TOKEN.slice(0, 20)), log)
     assert.match(log, /token=\[redacted\]/)
@@ -169,7 +170,7 @@ test('a host that dies, before or after it is ready, takes what it started with 
     `
     const gone = async (pidFile) => {
       await new Promise((r) => setTimeout(r, 400))
-      assert.throws(() => process.kill(Number(readFileSync(pidFile, 'utf8')), 0), /ESRCH/)
+      assertProcessStopped(Number(readFileSync(pidFile, 'utf8')))
     }
     // Dies before the launch line: rejected, and its grandchild stopped.
     const early = join(dir, 'early.pid')
@@ -270,8 +271,8 @@ test('surviving owned grandchildren block reuse and receive bounded SIGKILL clea
   const orphan = await startHost(f.options())
   assert.equal(orphan.orphaned, true)
   assert.equal(readFileSync(f.marker, 'utf8').trim().split('\n').length, 1)
-  await stopHost(orphan, 100)
-  assert.throws(() => process.kill(grandchild, 0), /ESRCH/)
+  assert.equal(await stopHost(orphan, 100), true)
+  assertProcessStopped(grandchild)
 })
 
 test('a reused PID with the wrong start time is not attached or signalled', async (t) => {

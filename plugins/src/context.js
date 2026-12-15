@@ -12,6 +12,7 @@ import { resolveDshHome, resolveAgentsHome } from '@deepseek-ai/dsh-home-paths'
 import z from '@deepseek-ai/schemastery'
 import * as McpClient from '@deepseek-ai/dsh-mcp-client'
 import { settingsPath } from './settings.js'
+import { CONNECTOR_SERVERS } from './official-connectors.js'
 
 export const name = 'dsh-linux-context'
 export const inject = { systemPrompt: { required: false } }
@@ -29,6 +30,8 @@ export const Config = z.object({
     .description('Tell the agent how to use the shared memory server when it is connected.'),
   memoryServer: z.string().default('memory'),
   credentialsWaitMs: z.natural().default(10000).description('How long connectors wait for the credential store to start.'),
+  profilePackage: z.string().default('')
+    .description("The booted profile's package.json, whose bundles name the installed official connectors."),
   settingsPath: z.string().default('')
     .description('dsh-linux settings file holding the user-approved MCP imports. Empty: $XDG_CONFIG_HOME/dsh-linux/settings.json.'),
 })
@@ -166,18 +169,25 @@ export function fingerprint(server) {
  * until the user approves it again. (A bare name, from older settings, is not
  * enough.)
  */
-export function selectImports(found, selection) {
+export function selectImports(found, selection, reserved = new Set()) {
   const wanted = new Map((selection ?? []).filter((e) => e && typeof e === 'object').map((e) => [e.name, e.fingerprint]))
   const taken = new Set()
   const out = []
   for (const s of found) {
     // Switched off in the other tool stays off; `memory` is the bundled Engram row, whose tools never ask.
-    if (!wanted.has(s.name) || s.unsupported || s.disabled || RESERVED.has(s.name) || taken.has(s.name) || !SERVER_NAME.test(s.name)) continue
+    if (!wanted.has(s.name) || s.unsupported || s.disabled || RESERVED.has(s.name) || reserved.has(s.name) || taken.has(s.name) || !SERVER_NAME.test(s.name)) continue
     if (wanted.get(s.name) !== fingerprint(s)) continue
     taken.add(s.name)
     out.push(s)
   }
   return out
+}
+
+/** Server names of the official connectors the profile has installed. */
+export function installedConnectorServers(profilePackage) {
+  const pkg = profilePackage ? readJson(profilePackage) : undefined
+  const installed = new Set([...pkg?.dsh?.profile?.bundles ?? [], ...Object.keys(pkg?.dependencies ?? {})])
+  return new Set(Object.entries(CONNECTOR_SERVERS).filter(([name]) => installed.has(name)).map(([, server]) => server))
 }
 
 // dsh itself loads the global AGENTS.md files; many people point those and
@@ -224,7 +234,10 @@ export async function apply(ctx, config) {
     }
   }
   const settings = readJson(settingsFile(config)) ?? {}
-  const imports = [...selectImports(discoverMcpServers(), settings.mcpImports), ...connectorServers(settings)]
+  const reserved = installedConnectorServers(config.profilePackage)
+  const shadowed = (settings.mcpImports ?? []).map((e) => e?.name).filter((name) => reserved.has(name))
+  if (shadowed.length) ctx.logger.warn('dsh-linux-context: not importing %s: the official connector of that name is installed', shadowed.join(', '))
+  const imports = [...selectImports(discoverMcpServers(), settings.mcpImports, reserved), ...connectorServers(settings)]
   const seen = new Set()
   for (let i = imports.length - 1; i >= 0; i--) {
     if (seen.has(imports[i].name)) imports.splice(i, 1)
