@@ -17,6 +17,7 @@ set --
 if [ -n "${DSH_LINUX_TEST_CIDFILE:-}" ]; then set -- --cidfile "$DSH_LINUX_TEST_CIDFILE"; fi
 exec docker run "$@" --rm --label dsh-linux.package-test=true --label "dsh-linux.worktree=$PWD" \
   --shm-size=1g --cap-add SYS_ADMIN --security-opt seccomp=unconfined --security-opt apparmor=unconfined --security-opt systempaths=unconfined \
+  --env DSH_LINUX_REAL_PLUGIN_INSTALL="${DSH_LINUX_REAL_PLUGIN_INSTALL:-}" \
   -v "$PWD/$deb:/pkg/$(basename "$deb"):ro" -v "$PWD/test:/src/test:ro" -v "$PWD/shell/src:/src/shell/src:ro" \
   -v "$PWD/shell/ui:/src/shell/ui:ro" \
   -v "$PWD/shell/package.json:/src/shell/package.json:ro" \
@@ -30,5 +31,5 @@ exec docker run "$@" --rm --label dsh-linux.package-test=true --label "dsh-linux
     R="/opt/dsh-linux/resources"
     # The bundle-change test sets and restores timestamps as the unprivileged user.
     chown tester "$R/runtime/node_modules/@deepseek-ai/dsh-api-gateway/lib/client.browser.js"
-    su tester -c "cd /src && DSH_LINUX_APP=/usr/bin/dsh-linux DSH_LINUX_RUNTIME=\"$R/runtime\" DSH_LINUX_NODE=\"$R/node/bin/node\" DSH_LINUX_ENGRAM_BIN=\"$R/engram/engram\" DSH_LINUX_MCP_GRAFANA_BIN=\"$R/mcp-grafana/mcp-grafana\" DSH_LINUX_BIN=\"$R/bin\" DSH_LINUX_SCRATCH=/home/tester/scratch \"$R/node/bin/node\" --test --test-concurrency=1 --test-timeout=300000 test/e2e/headless.test.mjs test/e2e/app.test.mjs"
+    su tester -c "cd /src && DSH_LINUX_APP=/usr/bin/dsh-linux DSH_LINUX_RUNTIME=\"$R/runtime\" DSH_LINUX_NODE=\"$R/node/bin/node\" DSH_LINUX_ENGRAM_BIN=\"$R/engram/engram\" DSH_LINUX_MCP_GRAFANA_BIN=\"$R/mcp-grafana/mcp-grafana\" DSH_LINUX_BIN=\"$R/bin\" DSH_LINUX_SCRATCH=/home/tester/scratch DSH_LINUX_REAL_PLUGIN_INSTALL=\"$DSH_LINUX_REAL_PLUGIN_INSTALL\" \"$R/node/bin/node\" --test --test-concurrency=1 --test-timeout=300000 test/e2e/headless.test.mjs test/e2e/app.test.mjs test/e2e/plugin-install.test.mjs"
   '

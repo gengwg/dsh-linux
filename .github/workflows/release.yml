@@ -163,6 +163,7 @@ jobs:
         timeout-minutes: 30
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          DSH_LINUX_REAL_PLUGIN_INSTALL: 1
         run: |
           set -euo pipefail
           npm run build

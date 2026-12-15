@@ -58,6 +58,7 @@ test('build verifies source and packages before producing artifacts', () => {
   assert.match(run, /SHA256SUMS/)
   const packageStep = jobs.build.steps.find((step) => step.name === 'Build and verify the Debian package')
   assert.ok(packageStep['timeout-minutes'] >= 30, 'both Ubuntu package suites need time beyond the old 20-minute cap')
+  assert.equal(packageStep.env.DSH_LINUX_REAL_PLUGIN_INSTALL, 1, 'release package verification exercises real curated installs')
   assert.ok(uses('build').includes('actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02'))
 })
 
@@ -92,6 +93,8 @@ test('release workflow checks Debian RC versions and marks RC releases as prerel
 test('Ubuntu package tests install the native window driver used by restart tests', () => {
   const container = readFileSync(join(repo, 'test/container/run-in-ubuntu.sh'), 'utf8')
   assert.match(container, /apt-get install[^\n]*\bxdotool\b/)
+  assert.match(container, /--env DSH_LINUX_REAL_PLUGIN_INSTALL/)
+  assert.match(container, /test\/e2e\/plugin-install\.test\.mjs/)
 })
 
 test('desktop dependency setup installs libsecret-tools', () => {
