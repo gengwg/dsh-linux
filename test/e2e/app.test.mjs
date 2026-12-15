@@ -1901,14 +1901,22 @@ test('app: Claude Chrome opt-in wires the CLI and replacing the setting replaces
     }
     assert.equal((await heldClient.listRunning()).length, 1, 'the held session must be running before preserve-mode Quit')
     // Preserve the Host through Quit, as the recovery path requires.
-    const inspector = await app4.attachInspector()
-    await inspector.evaluate(`(async () => {
-      const { Menu, dialog } = require('electron')
-      dialog.showMessageBox = async () => ({ response: 0 })
-      Menu.getApplicationMenu().getMenuItemById('quit').click()
-      return true
-    })()`)
-    inspector.close()
+    if (appCommand) {
+      const displayEnv = { ...process.env, DISPLAY: app4.display }
+      execFileSync('xdotool', ['search', '--name', 'DSH for Linux', 'windowfocus', '--sync'], { env: displayEnv })
+      execFileSync('xdotool', ['key', 'ctrl+q'], { env: displayEnv })
+      execFileSync('xdotool', ['sleep', '1'], { env: displayEnv })
+      execFileSync('xdotool', ['key', 'Return'], { env: displayEnv })
+    } else {
+      const inspector = await app4.attachInspector()
+      await inspector.evaluate(`(async () => {
+        const { Menu, dialog } = require('electron')
+        dialog.showMessageBox = async () => ({ response: 0 })
+        Menu.getApplicationMenu().getMenuItemById('quit').click()
+        return true
+      })()`)
+      inspector.close()
+    }
     await app4.exited()
     assert.doesNotThrow(() => process.kill(reEnabledHandle.supervisor.pid, 0), 'preserve-mode Quit must leave the original Host alive')
     writeFileSync(join(h.home, 'proj/release'), 'go')
