@@ -59,7 +59,7 @@ test('supervisor publishes starting before DSH and ready with private redacted c
   const stateDir = join(f.dir, 'state')
   mkdirSync(join(stateDir, 'host'), { recursive: true, mode: 0o755 })
   const host = start(t, f, stateDir)
-  await waitFor(() => existsSync(f.marker), 'DSH spawn')
+  await waitFor(() => existsSync(f.marker) && readState(stateDir).dsh?.pid > 0, 'DSH spawn and recorded PID')
   const starting = readState(stateDir)
   assert.equal(starting.status, 'starting')
   assert.equal(starting.version, 1)
