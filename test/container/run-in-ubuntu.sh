@@ -13,10 +13,15 @@ cd "$(dirname "$0")/../.."
 image="${1:-ubuntu:26.04}"
 deb="${DEB:-$(ls dist/dsh-linux_*_amd64.deb | tail -1)}"
 deb="${deb#$PWD/}"
-exec docker run --rm --shm-size=1g --cap-add SYS_ADMIN --security-opt seccomp=unconfined --security-opt apparmor=unconfined --security-opt systempaths=unconfined \
+set --
+if [ -n "${DSH_LINUX_TEST_CIDFILE:-}" ]; then set -- --cidfile "$DSH_LINUX_TEST_CIDFILE"; fi
+exec docker run "$@" --rm --label dsh-linux.package-test=true --label "dsh-linux.worktree=$PWD" \
+  --shm-size=1g --cap-add SYS_ADMIN --security-opt seccomp=unconfined --security-opt apparmor=unconfined --security-opt systempaths=unconfined \
   -v "$PWD/$deb:/pkg/$(basename "$deb"):ro" -v "$PWD/test:/src/test:ro" -v "$PWD/shell/src:/src/shell/src:ro" \
   -v "$PWD/shell/ui:/src/shell/ui:ro" \
-  -v "$PWD/shell/node_modules/electron:/src/shell/node_modules/electron:ro" "$image" sh -euc '
+  -v "$PWD/shell/package.json:/src/shell/package.json:ro" \
+  -v "$PWD/shell/node_modules:/src/shell/node_modules:ro" \
+  -v "$PWD/plugins/src:/src/plugins/src:ro" "$image" sh -euc '
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -qq >/dev/null
     apt-get install -y -qq "/pkg/$(ls /pkg)" xvfb xauth dbus-x11 gnome-keyring xdotool >/dev/null

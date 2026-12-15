@@ -14,7 +14,7 @@ const record = (value) => { if (actions) appendFileSync(actions, `${JSON.stringi
 app.whenReady().then(async () => {
   const settings = await import(pathToFileURL(join(runtimeDir, 'node_modules/dsh-linux-plugins/src/settings.js')).href)
   openAgentAccounts({
-    env: process.env,
+    env: process.env.AGENT_ACCOUNTS_BUS_ADDRESS ? { ...process.env, DBUS_SESSION_BUS_ADDRESS: process.env.AGENT_ACCOUNTS_BUS_ADDRESS } : process.env,
     runtimeDir,
     settings,
     nodeExecutable: process.env.DSH_LINUX_NODE ?? join(root, 'vendor', process.arch === 'arm64' ? 'arm64' : 'x64', 'node/bin/node'),

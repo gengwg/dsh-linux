@@ -12,6 +12,7 @@ import { startMockLlm } from '../support/mock-llm.mjs'
 import { makeHome, mockProviderPatch, vendorEngram, approveImports, fakeClaudePlugins, fakeSsh, runtimeDir } from '../support/dsh-env.mjs'
 import { fakeZenity, clickExpr, dismissNotice, openWorkspace, UI } from '../support/app-ui.mjs'
 import { PORTAL_TIMEOUT_MESSAGE, PORTAL_TIMEOUT_MS } from '../../shell/src/external-link.js'
+import { startPortalFixture } from '../support/desktop-portal.mjs'
 import { startPluginIndex, FIXTURE_INDEX_TITLE, FIXTURE_PLUGIN } from '../support/plugin-market.mjs'
 import { DEFAULT_PLUGIN_INDEX_URL, pluginIndexUrl, statePath } from '../../plugins/src/plugin-market-default.js'
 
@@ -378,18 +379,23 @@ test('app: Agent accounts manages Cursor securely', { skip }, async () => {
   }
 })
 
-test('app: Agent accounts usage opens through the desktop portal for a Snap browser', { skip }, async () => {
+test('app: Agent accounts usage opens through the desktop portal for a Snap browser', { skip }, async (t) => {
+  const portal = await startPortalFixture()
+  t.after(() => portal.close())
   const h = makeHome({ bundles: BUNDLES })
   const actions = join(h.home, 'account-actions.jsonl')
   const cursorLog = join(h.home, 'cursor.jsonl')
   const bin = join(h.home, 'fake-cursor-bin')
   mkdirSync(bin, { recursive: true })
   writeFileSync(join(bin, 'cursor-agent'), readFileSync(resolve(import.meta.dirname, '../support/fake-cursor-agent.cjs')), { mode: 0o755 })
-  const hangPortal = join(h.home, 'hang-portal')
-  writeFileSync(join(bin, 'busctl'), `#!${process.execPath}\nconst fs = require('node:fs')\nfs.appendFileSync(${JSON.stringify(actions)}, JSON.stringify({ type: 'portal', args: process.argv.slice(2) }) + '\\n')\nif (fs.existsSync(${JSON.stringify(hangPortal)})) setInterval(() => {}, 1000)\n`, { mode: 0o755 })
   // Count attempts even when Snap would silently refuse to open the URL.
   writeFileSync(join(bin, 'xdg-open'), `#!${process.execPath}\nconst fs = require('node:fs')\nfs.appendFileSync(${JSON.stringify(actions)}, JSON.stringify({ type: 'direct', args: process.argv.slice(2) }) + '\\n')\nif (fs.readFileSync('/proc/self/status', 'utf8').includes('NoNewPrivs:\\t1')) process.exit(0)\n`, { mode: 0o755 })
-  const env = h.env({ PATH: `${bin}:${process.env.PATH}`, AGENT_ACCOUNTS_ACTIONS: actions, AGENT_ACCOUNTS_REAL_OPENER: '1', FAKE_CURSOR_LOG: cursorLog })
+  const env = h.env({
+    PATH: `${bin}:${process.env.PATH}`, AGENT_ACCOUNTS_ACTIONS: actions,
+    AGENT_ACCOUNTS_REAL_OPENER: '1', FAKE_CURSOR_LOG: cursorLog,
+    AGENT_ACCOUNTS_BUS_ADDRESS: portal.env.DBUS_SESSION_BUS_ADDRESS,
+    DBUS_SESSION_BUS_ADDRESS: 'unix:path=/nonexistent/dsh-accounts-test-bus',
+  })
   delete env.DISPLAY
   const command = [electronBin, resolve(import.meta.dirname, '../support/agent-accounts-window.mjs')]
   const app = await launchApp({ env, command, checkout: true })
@@ -397,18 +403,43 @@ test('app: Agent accounts usage opens through the desktop portal for a Snap brow
     const page = await app.attach((url) => url.startsWith('file://') && !url.includes('attacker=1'), 10_000)
     await page.waitFor('document.body.innerText.includes("Signed in")', { what: 'Cursor signed-in status' })
     await page.evaluate('document.querySelector("#usage").click()')
+    const request = await portal.nextRequest()
+    assertPortalRequest(request, 'https://cursor.com/dashboard/spending')
+    portal.reply(request)
+    await new Promise((resolve) => setTimeout(resolve, 250))
+    assert.equal(await page.evaluate('document.querySelector("#usage").disabled'), true)
+    assert.equal(await page.evaluate('document.querySelector("#result").textContent'), 'Opening usage…')
+    assert.equal(await page.evaluate('document.querySelector("#result").textContent.includes("Usage opened")'), false)
+    assert.equal(await portal.isConnected(request.sender), true)
+    portal.respond(request)
     await page.waitFor('document.querySelector("#result").textContent.includes("Usage opened")', { what: 'usage link opened' })
-    const calls = readJsonl(actions)
-    assert.deepEqual(calls.filter((entry) => entry.type === 'portal'), [{
-      type: 'portal',
-      args: ['--user', 'call', 'org.freedesktop.portal.Desktop', '/org/freedesktop/portal/desktop', 'org.freedesktop.portal.OpenURI', 'OpenURI', 'ssa{sv}', '', 'https://cursor.com/dashboard/spending', '0'],
-    }])
-    assert.equal(calls.filter((entry) => entry.type === 'direct').length, 0, 'the Snap-blocked direct opener must not be used')
+    assert.equal(await page.evaluate('document.querySelector("#usage").disabled'), false)
+    await portal.waitForDisconnect(request.sender)
+    assert.equal(portal.requests.length, 1)
+    assert.equal(readJsonl(actions).filter((entry) => entry.type === 'direct').length, 0, 'the Snap-blocked direct opener must not be used')
 
-    writeFileSync(hangPortal, '')
+    for (const [code, message] of [[1, 'Desktop portal request cancelled'], [2, 'Desktop portal did not open the link']]) {
+      await page.evaluate('document.querySelector("#usage").click()')
+      const next = await portal.nextRequest()
+      assert.equal(await page.evaluate('document.querySelector("#result").textContent'), 'Opening usage…')
+      portal.reply(next)
+      portal.respond(next, { code })
+      await page.waitFor(`document.querySelector('#result').textContent.includes(${JSON.stringify(message)})`, { what: 'portal outcome shown' })
+      assert.equal(await page.evaluate('document.querySelector("#usage").disabled'), false)
+      await portal.waitForDisconnect(next.sender)
+    }
+    portal.setMode('no-reply')
     await page.evaluate('document.querySelector("#result").textContent = ""; document.querySelector("#usage").click()')
     await page.waitFor('document.querySelector("#result").textContent.includes("Desktop portal timed out")', { what: 'usage timeout error', timeoutMs: PORTAL_TIMEOUT_MS + 3000 })
-    assert.deepEqual(readJsonl(actions).filter((entry) => entry.type === 'open-error'), [{ type: 'open-error', message: PORTAL_TIMEOUT_MESSAGE }])
+    assert.equal(await page.evaluate('document.querySelector("#usage").disabled'), false)
+    assert.deepEqual(readJsonl(actions).filter((entry) => entry.type === 'open-error'), [
+      { type: 'open-error', message: 'Desktop portal request cancelled' },
+      { type: 'open-error', message: 'Desktop portal did not open the link' },
+      { type: 'open-error', message: PORTAL_TIMEOUT_MESSAGE },
+    ])
+    assert.equal(portal.requests.length, 4, 'each usage click must send only one portal request')
+    await portal.waitForDisconnect(portal.requests.at(-1).sender)
+    assert.equal(readJsonl(actions).filter((entry) => entry.type === 'direct').length, 0)
   } finally {
     await app.kill()
     h.cleanup()
@@ -427,7 +458,7 @@ test('app: Teamwork preset enables shared tasks only for that preset', { skip },
   writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
   const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
   delete env.DISPLAY
-  const app = await launchApp({ env, command: appCommand, checkout: Boolean(appCommand) })
+  const app = await launchApp({ env, command: appCommand })
   const requests = () => existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line)) : []
   const requestFor = (prompt) => requests().find((request) => JSON.stringify(request.messages).includes(prompt) && !JSON.stringify(request.messages).includes('Generate the session title'))
   const names = (request) => request.tools.map((tool) => tool.function.name)
@@ -1267,7 +1298,7 @@ test('app: preserves a running turn across Quit cancellation and Restart', { ski
   writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
   const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
   delete env.DISPLAY
-  const app = await launchApp({ env, command: appCommand, checkout: Boolean(appCommand), inspect: !appCommand, persistentDisplay: true })
+  const app = await launchApp({ env, command: appCommand, inspect: !appCommand, persistentDisplay: true })
   const statePath = join(h.home, '.local/state/dsh-linux/host/lock/owner.json')
   let hostHandle
   try {
@@ -1500,9 +1531,12 @@ test('app: import a Claude session beside New session and reopen from the deskto
 })
 
 const chatLinkUrl = 'https://example.com/path?q=1&x=a%20b#frag'
-const chatPortalCall = {
-  opener: 'portal',
-  args: ['--user', 'call', 'org.freedesktop.portal.Desktop', '/org/freedesktop/portal/desktop', 'org.freedesktop.portal.OpenURI', 'OpenURI', 'ssa{sv}', '', chatLinkUrl, '0'],
+
+function assertPortalRequest(request, url) {
+  assert.equal(request.uri, url)
+  assert.equal(request.parentWindow, '')
+  assert.equal(request.signature, 'ssa{sv}')
+  assert.match(request.options.handle_token, /^dsh_[a-f0-9]+$/)
 }
 
 function readJsonl(path) {
@@ -1523,19 +1557,18 @@ async function waitForOpenCalls(path, count = 1, timeoutMs = 8000) {
   return readJsonl(path)
 }
 
-async function withChatLink({ portal, direct }, run) {
+async function withChatLink(t, { mode, direct }, run) {
   const url = chatLinkUrl
+  const portal = await startPortalFixture({ mode })
+  t.after(() => portal.close())
   const llm = await startMockLlm({ rules: [{ when: 'show a link', reply: { text: url } }] })
   const h = makeHome({ bundles: BUNDLES, patch: mockProviderPatch(llm.url), files: { 'proj/README.md': 'hello\n' } })
   mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
   writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
-  const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+  const env = { ...h.env(), ...portal.env, PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
   const openLog = join(h.home, 'open.jsonl')
   // Count attempts even when Snap cannot launch from the no-new-privs process tree.
   writeFileSync(join(h.home, 'bin/xdg-open'), `#!${process.execPath}\nconst fs = require('node:fs')\nfs.appendFileSync(${JSON.stringify(openLog)}, JSON.stringify({ opener: 'direct', args: process.argv.slice(2) }) + '\\n')\nif (${direct === 'snap'} && fs.readFileSync('/proc/self/status', 'utf8').includes('NoNewPrivs:\\t1')) process.exit(0)\n`, { mode: 0o755 })
-  writeFileSync(join(h.home, 'bin/busctl'), `#!${process.execPath}\nconst fs = require('node:fs')\nfs.appendFileSync(${JSON.stringify(openLog)}, JSON.stringify({ opener: 'portal', args: process.argv.slice(2) }) + '\\n')\nif (${portal === 'fail'}) process.exit(1)\nif (${portal === 'hang'}) setInterval(() => {}, 1000)\n`, { mode: 0o755 })
-  // Prevent an older implementation from reaching the host's real portal.
-  writeFileSync(join(h.home, 'bin/gdbus'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
   delete env.DISPLAY
   const app = await launchApp({ env, command: appCommand })
   const appLog = join(h.home, '.local/state/dsh-linux/dsh.log')
@@ -1548,7 +1581,7 @@ async function withChatLink({ portal, direct }, run) {
     const point = await page.evaluate(`(() => { const r = document.querySelector('a[href="${url}"]').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })()`)
     await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 })
     await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 })
-    await run({ openLog, page, appLog })
+    await run({ openLog, page, appLog, portal })
   } catch (error) {
     error.message += `\napp output: ${app.output().slice(-1000)}\napp log: ${existsSync(appLog) ? readFileSync(appLog, 'utf8').slice(-1500) : '<missing>'}`
     throw error
@@ -1559,30 +1592,43 @@ async function withChatLink({ portal, direct }, run) {
   }
 }
 
-test('app: clicking a chat URL opens it through the desktop portal for a Snap browser', { skip }, async () => {
-  await withChatLink({ portal: 'ok', direct: 'snap' }, async ({ openLog }) => {
-    assert.deepEqual(await waitForOpenCalls(openLog), [chatPortalCall])
+test('app: clicking a chat URL opens it through the desktop portal for a Snap browser', { skip }, async (t) => {
+  await withChatLink(t, { mode: 'manual', direct: 'snap' }, async ({ openLog, portal }) => {
+    const request = await portal.nextRequest()
+    assertPortalRequest(request, chatLinkUrl)
+    portal.reply(request)
+    await new Promise((resolve) => setTimeout(resolve, 250))
+    assert.equal(await portal.isConnected(request.sender), true)
+    assert.deepEqual(readJsonl(openLog), [])
+    portal.respond(request)
+    await portal.waitForDisconnect(request.sender)
+    assert.deepEqual(await waitForOpenCalls(openLog, 0), [])
+    assert.equal(portal.requests.length, 1)
   })
 })
 
-test('app: clicking a chat URL falls back to the direct opener when the portal fails', { skip }, async () => {
-  await withChatLink({ portal: 'fail', direct: 'ok' }, async ({ openLog }) => {
-    assert.deepEqual(await waitForOpenCalls(openLog, 2), [chatPortalCall, { opener: 'direct', args: [chatLinkUrl] }])
+test('app: clicking a chat URL falls back to the direct opener when the portal method is unavailable', { skip }, async (t) => {
+  await withChatLink(t, { mode: 'unknown-method', direct: 'ok' }, async ({ openLog, portal }) => {
+    assert.deepEqual(await waitForOpenCalls(openLog), [{ opener: 'direct', args: [chatLinkUrl] }])
+    assert.equal(portal.requests.length, 1)
+    assertPortalRequest(portal.requests[0], chatLinkUrl)
   })
 })
 
-test('app: clicking a chat URL does not open twice when the portal reply times out', { skip }, async () => {
-  await withChatLink({ portal: 'hang', direct: 'ok' }, async ({ openLog, appLog }) => {
-    const calls = await waitForOpenCalls(openLog)
-    assert.equal(calls[0]?.opener, 'portal')
+test('app: clicking a chat URL does not open twice when the portal reply times out', { skip }, async (t) => {
+  await withChatLink(t, { mode: 'no-reply', direct: 'ok' }, async ({ openLog, appLog, portal }) => {
+    const request = await portal.nextRequest()
+    assertPortalRequest(request, chatLinkUrl)
     let timedOut = false
     for (const deadline = Date.now() + PORTAL_TIMEOUT_MS + 3000; Date.now() < deadline && !timedOut; await new Promise((r) => setTimeout(r, 100))) {
-      if (readJsonl(openLog).length > calls.length) break
+      if (readJsonl(openLog).length) break
       timedOut = existsSync(appLog) && readFileSync(appLog, 'utf8').includes(PORTAL_TIMEOUT_MESSAGE)
     }
     assert.equal(timedOut, true, 'the portal timeout callback must run before checking for a duplicate open')
+    await portal.waitForDisconnect(request.sender)
     await new Promise((r) => setTimeout(r, 1000))
-    assert.deepEqual(await waitForOpenCalls(openLog), calls)
+    assert.deepEqual(await waitForOpenCalls(openLog, 0), [])
+    assert.equal(portal.requests.length, 1)
   })
 })
 

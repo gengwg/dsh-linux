@@ -58,11 +58,15 @@ test.addEventListener('click', async () => {
 })
 
 usage.addEventListener('click', async () => {
+  usage.disabled = true
+  show('Opening usage…')
   try {
     const answer = await window.dshAgentAccounts.openUsage()
     show(answer.ok ? 'Usage opened.' : answer.error, !answer.ok)
   } catch (error) {
     show(error.message, true)
+  } finally {
+    usage.disabled = false
   }
 })
 

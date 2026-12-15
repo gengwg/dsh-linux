@@ -1,9 +1,27 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { openInBrowser, opensInBrowser } from '../src/external-link.js'
+import { openInBrowser, opensInBrowser, PORTAL_TIMEOUT_MESSAGE } from '../src/external-link.js'
+import { startPortalFixture } from '../../test/support/desktop-portal.mjs'
+
+const url = 'https://example.com/path?q=1&x=a%20b#frag'
+const refused = ['file:///etc/passwd', 'javascript:alert(1)', 'mailto:a@b.c', 'ssh://host', 'vscode://file/x', 'data:text/html,x', 'not a url', '']
+
+async function fixture(t, mode) {
+  const portal = await startPortalFixture({ mode })
+  t.after(() => portal.close())
+  return portal
+}
+
+function options(portal) {
+  const calls = []
+  const errors = []
+  return {
+    calls, errors,
+    env: { ...process.env, ...portal.env },
+    openExternal: (url) => { calls.push(url) },
+    onError: (message) => errors.push(message),
+  }
+}
 
 test('web addresses open in the system browser, http as well as https', () => {
   assert.equal(opensInBrowser('https://example.com/a?b=1'), true)
@@ -12,76 +30,75 @@ test('web addresses open in the system browser, http as well as https', () => {
 })
 
 test('every other scheme is refused, so a link cannot start a local program', () => {
-  for (const url of ['file:///etc/passwd', 'javascript:alert(1)', 'mailto:a@b.c', 'ssh://host', 'vscode://file/x', 'data:text/html,x', 'not a url', '']) {
-    assert.equal(opensInBrowser(url), false, url)
-  }
+  for (const value of refused) assert.equal(opensInBrowser(value), false, value)
 })
 
-test('the opener rejects non-web URLs without starting either opener', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'dsh-link-test-'))
-  const marker = join(dir, 'called')
-  writeFileSync(join(dir, 'busctl'), `#!${process.execPath}\nrequire('node:fs').writeFileSync(${JSON.stringify(marker)}, 'called')\n`, { mode: 0o755 })
-  let directCalls = 0
-  try {
-    for (const url of ['file:///etc/passwd', 'javascript:alert(1)', 'mailto:a@b.c', 'ssh://host', 'vscode://file/x', 'data:text/html,x', 'not a url', '']) {
-      await assert.rejects(openInBrowser(url, { env: { ...process.env, PATH: dir }, openExternal: () => { directCalls++ } }), /unsupported URL scheme/)
-    }
-    assert.equal(existsSync(marker), false)
-    assert.equal(directCalls, 0)
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
-  }
+test('the opener rejects non-web URLs without contacting the portal or direct opener', async (t) => {
+  const portal = await fixture(t, 'success')
+  const opts = options(portal)
+  for (const value of refused) await assert.rejects(openInBrowser(value, opts), /unsupported URL scheme/)
+  assert.deepEqual(portal.requests, [])
+  assert.deepEqual(opts.calls, [])
 })
 
-function portalEnv(t, source) {
-  const dir = mkdtempSync(join(tmpdir(), 'dsh-link-test-'))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
-  if (source) writeFileSync(join(dir, 'busctl'), `#!${process.execPath}\n${source}\n`, { mode: 0o755 })
-  return { ...process.env, PATH: dir }
-}
-
-test('the portal receives the complete web URL without a direct retry', async (t) => {
-  const env = portalEnv(t, `require('node:fs').writeFileSync(require('node:path').join(process.env.PATH, 'args.json'), JSON.stringify(process.argv.slice(2)))`)
-  const url = 'https://example.com/path?q=1&x=a%20b#frag'
-  let directCalls = 0
-  await openInBrowser(url, { env, openExternal: () => { directCalls++ } })
-  assert.deepEqual(JSON.parse(readFileSync(join(env.PATH, 'args.json'), 'utf8')), [
-    '--user', 'call', 'org.freedesktop.portal.Desktop', '/org/freedesktop/portal/desktop',
-    'org.freedesktop.portal.OpenURI', 'OpenURI', 'ssa{sv}', '', url, '0',
-  ])
-  assert.equal(directCalls, 0)
+test('the portal receives the complete web URL and confirms success without a direct retry', async (t) => {
+  const portal = await fixture(t, 'success')
+  const opts = options(portal)
+  await openInBrowser(url, opts)
+  assert.equal(portal.requests.length, 1)
+  const request = portal.requests[0]
+  assert.equal(request.uri, url)
+  assert.equal(request.parentWindow, '')
+  assert.equal(request.signature, 'ssa{sv}')
+  assert.match(request.options.handle_token, /^dsh_[a-f0-9]+$/)
+  assert.deepEqual(opts.calls, [])
+  assert.deepEqual(opts.errors, [])
+  await portal.waitForDisconnect(request.sender)
 })
 
-for (const [name, source] of [['fails', 'process.exit(1)'], ['is missing', undefined]]) {
-  test(`the direct opener is tried once when busctl ${name}`, async (t) => {
-    const env = portalEnv(t, source)
-    const calls = []
-    const errors = []
-    await openInBrowser('http://example.com/', { env, openExternal: (url) => { calls.push(url) }, onError: (message) => errors.push(message) })
-    assert.deepEqual(calls, ['http://example.com/'])
-    assert.deepEqual(errors, [])
+for (const mode of ['unavailable', 'unknown-method']) {
+  test(`the direct opener is tried once when the portal is ${mode}`, async (t) => {
+    const portal = await fixture(t, mode)
+    const opts = options(portal)
+    await openInBrowser(url, opts)
+    assert.deepEqual(opts.calls, [url])
+    assert.deepEqual(opts.errors, [])
   })
 }
 
-test('a failed fallback reports both failures and rejects with the direct error', async (t) => {
-  const env = portalEnv(t, 'process.exit(1)')
-  const failure = new Error('browser unavailable')
-  const errors = []
-  await assert.rejects(openInBrowser('https://example.com/', {
-    env, openExternal: async () => { throw failure }, onError: (message) => errors.push(message),
-  }), (error) => error === failure)
-  assert.equal(errors.length, 1)
-  assert.match(errors[0], /portal failed \(1\).*direct open failed: browser unavailable/)
+test('a missing session bus allows one direct fallback', async () => {
+  const calls = []
+  await openInBrowser(url, { env: { DBUS_SESSION_BUS_ADDRESS: 'unix:path=/nonexistent/dsh-portal-test-bus' }, openExternal: (value) => calls.push(value) })
+  assert.deepEqual(calls, [url])
 })
 
+test('a failed fallback reports both failures without logging a URL and preserves the rejection', async (t) => {
+  const portal = await fixture(t, 'unavailable')
+  const privateUrl = 'https://example.com/?secret=DO-NOT-LOG'
+  const failure = new Error(`Could not open ${privateUrl}`)
+  const opts = options(portal)
+  await assert.rejects(openInBrowser(privateUrl, { ...opts, openExternal: async () => { throw failure } }), (error) => error === failure)
+  assert.equal(opts.errors.length, 1)
+  assert.match(opts.errors[0], /portal.*direct open failed/)
+  assert.doesNotMatch(opts.errors[0], /DO-NOT-LOG|https:/)
+})
+
+for (const [mode, message] of [['cancel', /cancelled/], ['failed', /did not open/], ['denied', /refused/]]) {
+  test(`a ${mode} portal interaction rejects, logs once, and never falls back`, async (t) => {
+    const portal = await fixture(t, mode)
+    const opts = options(portal)
+    await assert.rejects(openInBrowser(url, opts), message)
+    assert.deepEqual(opts.calls, [])
+    assert.equal(opts.errors.length, 1)
+    await portal.waitForDisconnect(portal.requests[0].sender)
+  })
+}
+
 test('an ambiguous portal timeout rejects and logs without a direct retry', async (t) => {
-  const env = portalEnv(t, 'setInterval(() => {}, 1000)')
-  const errors = []
-  let directCalls = 0
-  await assert.rejects(openInBrowser('https://example.com/', {
-    env, openExternal: () => { directCalls++ }, onError: (message) => errors.push(message),
-  }), /Desktop portal timed out/)
-  assert.equal(directCalls, 0)
-  assert.equal(errors.length, 1)
-  assert.match(errors[0], /desktop portal timed out/)
+  const portal = await fixture(t, 'no-reply')
+  const opts = options(portal)
+  await assert.rejects(openInBrowser(url, opts), /Desktop portal timed out/)
+  assert.deepEqual(opts.calls, [])
+  assert.deepEqual(opts.errors, [PORTAL_TIMEOUT_MESSAGE])
+  await portal.waitForDisconnect(portal.requests[0].sender)
 })
