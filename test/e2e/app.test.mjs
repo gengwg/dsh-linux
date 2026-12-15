@@ -1768,7 +1768,7 @@ test('app: Discover lists the default plugin index once; a cancelled install cha
 // launch; flipping the setting to false and relaunching through the existing
 // recovery path must replace the supervisor identity/start time with an empty
 // claudeChrome.
-test('app: Claude Chrome opt-in wires the CLI and replacing the setting replaces the host', { skip }, async () => {
+test('app: Claude Chrome opt-in wires the CLI and replacing the setting replaces the host', { skip }, async (t) => {
   const { createHostClient } = await import('../../shell/src/host-client.js')
   const { stopHost } = await import('../../shell/src/host.js')
   const chromeFixtureSrc = resolve(import.meta.dirname, '../support/claude-chrome-mcp-fixture.mjs')
@@ -1882,6 +1882,9 @@ test('app: Claude Chrome opt-in wires the CLI and replacing the setting replaces
     await killAndStop(app3)
 
     // --- Step 5: identity replacement via the existing recovery path ---
+    // Driving Quit through the menu needs the Node inspector, which the
+    // packaged app's fuses disable; the installed suite covers steps 1-4.
+    if (appCommand) { t.skip('source-only native dialog'); return }
     // Re-enable to get a fresh host with the fixture identity.
     writeSettings(h.home, { setupDone: true, claudeChrome: true })
     const app4 = await launchApp({ env: baseEnv, command: appCommand, inspect: true, persistentDisplay: true })
