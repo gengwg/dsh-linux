@@ -1768,7 +1768,7 @@ test('app: Discover lists the default plugin index once; a cancelled install cha
 // launch; flipping the setting to false and relaunching through the existing
 // recovery path must replace the supervisor identity/start time with an empty
 // claudeChrome.
-test('app: Claude Chrome opt-in wires the CLI and replacing the setting replaces the host', { skip }, async () => {
+test('app: Claude Chrome opt-in wires the CLI and replacing the setting replaces the host', { skip }, async (t) => {
   const { createHostClient } = await import('../../shell/src/host-client.js')
   const { stopHost } = await import('../../shell/src/host.js')
   const chromeFixtureSrc = resolve(import.meta.dirname, '../support/claude-chrome-mcp-fixture.mjs')
@@ -1882,6 +1882,9 @@ test('app: Claude Chrome opt-in wires the CLI and replacing the setting replaces
     await killAndStop(app3)
 
     // --- Step 5: identity replacement via the existing recovery path ---
+    // Driving Quit through the menu needs the Node inspector, which the
+    // packaged app's fuses disable; the installed suite covers steps 1-4.
+    if (appCommand) { t.skip('source-only native dialog'); return }
     // Re-enable to get a fresh host with the fixture identity.
     writeSettings(h.home, { setupDone: true, claudeChrome: true })
     const app4 = await launchApp({ env: baseEnv, command: appCommand, inspect: true, persistentDisplay: true })
@@ -1901,14 +1904,22 @@ test('app: Claude Chrome opt-in wires the CLI and replacing the setting replaces
     }
     assert.equal((await heldClient.listRunning()).length, 1, 'the held session must be running before preserve-mode Quit')
     // Preserve the Host through Quit, as the recovery path requires.
-    const inspector = await app4.attachInspector()
-    await inspector.evaluate(`(async () => {
-      const { Menu, dialog } = require('electron')
-      dialog.showMessageBox = async () => ({ response: 0 })
-      Menu.getApplicationMenu().getMenuItemById('quit').click()
-      return true
-    })()`)
-    inspector.close()
+    if (appCommand) {
+      const displayEnv = { ...process.env, DISPLAY: app4.display }
+      execFileSync('xdotool', ['search', '--name', 'DSH for Linux', 'windowfocus', '--sync'], { env: displayEnv })
+      execFileSync('xdotool', ['key', 'ctrl+q'], { env: displayEnv })
+      execFileSync('xdotool', ['sleep', '1'], { env: displayEnv })
+      execFileSync('xdotool', ['key', 'Return'], { env: displayEnv })
+    } else {
+      const inspector = await app4.attachInspector()
+      await inspector.evaluate(`(async () => {
+        const { Menu, dialog } = require('electron')
+        dialog.showMessageBox = async () => ({ response: 0 })
+        Menu.getApplicationMenu().getMenuItemById('quit').click()
+        return true
+      })()`)
+      inspector.close()
+    }
     await app4.exited()
     assert.doesNotThrow(() => process.kill(reEnabledHandle.supervisor.pid, 0), 'preserve-mode Quit must leave the original Host alive')
     writeFileSync(join(h.home, 'proj/release'), 'go')
