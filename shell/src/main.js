@@ -18,6 +18,7 @@ import { installPageKeysScript } from './page-keys.js'
 import { opensInBrowser, openInBrowser as openPortal } from './external-link.js'
 import { ensureSessionScript, onceWithin, pageReadyScript, selectRowScript, shiftTitle, wantsOncall } from './oncall-launch.js'
 import { cursorHostEnv } from './cursor.js'
+import { claudeChromeHostEnv } from './claude-chrome.js'
 import { openAgentAccounts } from './agent-accounts.js'
 import { importSessionsMenuItem, openSessionImport } from './session-import.js'
 
@@ -299,6 +300,7 @@ async function launchHost(useKeyring) {
   const settings = settingsModule.readSettings(env)
   const extra = { DSH_LINUX_CREDENTIALS: useKeyring ? 'keyring' : 'file' }
   Object.assign(extra, cursorHostEnv(env, settings.cursorDelegation === true))
+  Object.assign(extra, claudeChromeHostEnv(env, settings.claudeChrome === true))
   const engram = selectEngram(env.DSH_LINUX_ENGRAM, join(home, '.local/bin/engram'), paths.engram)
   if (engram) extra.DSH_LINUX_ENGRAM = engram
   if (existsSync(paths.grafana)) extra.DSH_LINUX_MCP_GRAFANA = paths.grafana
@@ -312,6 +314,7 @@ async function launchHost(useKeyring) {
   const identity = JSON.stringify({
     app: app.getVersion(), runtime: paths.runtime, dsh: dshVersion,
     credentials: extra.DSH_LINUX_CREDENTIALS, cursor: settings.cursorDelegation === true,
+    claudeChrome: extra.DSH_LINUX_CLAUDE_CHROME,
     remoteAccess: settings.remoteAccess, engram, grafana: extra.DSH_LINUX_MCP_GRAFANA,
   })
   let pending

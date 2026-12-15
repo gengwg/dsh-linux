@@ -3,7 +3,7 @@
 import { createServer } from 'node:net'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
@@ -1751,5 +1751,190 @@ test('app: Discover lists the default plugin index once; a cancelled install cha
     await app?.kill()
     await index?.close()
     h?.cleanup()
+  }
+})
+
+// Launch-level proof that the claudeChrome setting reaches the MCP process
+// through the real shell — not a direct DSH_LINUX_CLAUDE_CHROME test override.
+// The enabled launch places a copy of the executable MCP fixture at
+// $HOME/.local/bin/claude, starts with { claudeChrome: true }, and scripts a
+// read_page so the first model request and the fixture log both show the
+// shell started the MCP server. Disabled/inherited controls prove the setting
+// is the only gate: absent or false claudeChrome with DSH_LINUX_CLAUDE_CHROME
+// inherited must yield no Chrome tools and no fixture process.
+//
+// Identity: owner.json must carry the absolute fixture path after the enabled
+// launch; flipping the setting to false and relaunching through the existing
+// recovery path must replace the supervisor identity/start time with an empty
+// claudeChrome.
+test('app: Claude Chrome opt-in wires the CLI and replacing the setting replaces the host', { skip }, async () => {
+  const { createHostClient } = await import('../../shell/src/host-client.js')
+  const { stopHost } = await import('../../shell/src/host.js')
+  const chromeFixtureSrc = resolve(import.meta.dirname, '../support/claude-chrome-mcp-fixture.mjs')
+  const statePath = (home) => join(home, '.local/state/dsh-linux/host/lock/owner.json')
+  const chromeLogPath = (home) => join(home, 'chrome.jsonl')
+  const chromeStartLogPath = (home) => join(home, 'chrome-start.jsonl')
+  const readLog = (p) => existsSync(p) ? readFileSync(p, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []
+  const settingsFile = (home) => join(home, '.config/dsh-linux/settings.json')
+  const writeSettings = (home, s) => writeFileSync(settingsFile(home), JSON.stringify(s))
+  const llmLog = join(mkdtempSync(join(tmpdir(), 'dsh-chrome-llm-')), 'llm.jsonl')
+  const offeredToolNames = () => readFileSync(llmLog, 'utf8').trim().split('\n').filter(Boolean)
+    .flatMap((line) => JSON.parse(line).tools ?? []).map((tool) => tool.function.name)
+  const chromeToolsOffered = () => offeredToolNames().filter((name) => name.startsWith('mcp__dsh-claude-chrome__')).length
+  const waitForModelRequest = async () => {
+    for (let i = 0; i < 100; i++) {
+      if (existsSync(llmLog) && readFileSync(llmLog, 'utf8').trim()) return
+      await new Promise((r) => setTimeout(r, 100))
+    }
+    throw new Error('the mock model did not receive a request')
+  }
+
+  const llm = await startMockLlm({ log: llmLog, rules: [
+    { when: 'browse the page', reply: { tool: 'mcp__dsh-claude-chrome__read_page', args: { tabId: 1 } } },
+    { when: 'PAGE-CANARY', reply: { text: 'CHROME-LAUNCH-DONE' } },
+    { when: 'hold the turn', reply: { tool: 'bash', args: { description: 'hold', command: 'while [ ! -f release ]; do sleep 0.2; done; echo HELD-DONE' } } },
+  ] })
+  const h = makeHome({ bundles: BUNDLES, patch: mockProviderPatch(llm.url), files: { 'proj/README.md': 'hello\n' } })
+  // Place the fixture as $HOME/.local/bin/claude — the shell discovers it via findClaudeChrome.
+  mkdirSync(join(h.home, '.local/bin'), { recursive: true })
+  const fixtureBin = join(h.home, '.local/bin/claude')
+  copyFileSync(chromeFixtureSrc, fixtureBin)
+  chmodSync(fixtureBin, 0o755)
+  mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
+  writeSettings(h.home, { setupDone: true, claudeChrome: true })
+  // No direct DSH_LINUX_CLAUDE_CHROME override: the shell must discover and set it.
+  const baseEnv = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file', CLAUDE_CHROME_FIXTURE_LOG: chromeLogPath(h.home), CLAUDE_CHROME_FIXTURE_START_LOG: chromeStartLogPath(h.home) }
+  delete baseEnv.DISPLAY
+  delete baseEnv.DSH_LINUX_CLAUDE_CHROME
+
+  const apps = []
+  const hosts = []
+  const launch = async (env) => {
+    const a = await launchApp({ env, command: appCommand, persistentDisplay: true })
+    apps.push(a)
+    return a
+  }
+  const killAndStop = async (a) => {
+    await a.kill()
+    try {
+      const handle = JSON.parse(readFileSync(statePath(h.home), 'utf8'))
+      hosts.push(handle)
+      await stopHost(handle, 1000)
+    } catch {}
+    // Let the single-instance lock fully release before the next launch.
+    await new Promise((r) => setTimeout(r, 2000))
+  }
+  try {
+    // --- Step 1: enabled launch proves the shell wires the CLI ---
+    const app1 = await launch(baseEnv)
+    const page = await app1.attach((u) => u.startsWith('http://127.0.0.1'))
+    await openWorkspace(page)
+    await page.typeInto('[contenteditable=true]', 'browse the page')
+    assert.ok(await page.evaluate(clickExpr('Send message')))
+    await page.waitFor('document.body.innerText.includes("CHROME-LAUNCH-DONE")', { what: 'read_page round-trip through the real shell', timeoutMs: 60_000 })
+
+    // The fixture process actually ran: read_page reached the MCP server.
+    const calls = readLog(chromeLogPath(h.home))
+    assert.ok(calls.some((c) => c.tool === 'read_page'), 'the shell did not start the MCP fixture process (no read_page in fixture log)')
+
+    // --- Step 2: identity contains the absolute fixture path ---
+    const enabledHandle = JSON.parse(readFileSync(statePath(h.home), 'utf8'))
+    const enabledIdentity = JSON.parse(enabledHandle.identity)
+    assert.equal(enabledIdentity.claudeChrome, fixtureBin)
+    await killAndStop(app1)
+
+    // --- Step 3: disabled control — claudeChrome absent, DSH_LINUX_CLAUDE_CHROME inherited ---
+    rmSync(chromeLogPath(h.home), { force: true })
+    rmSync(chromeStartLogPath(h.home), { force: true })
+    rmSync(llmLog, { force: true })
+    writeSettings(h.home, { setupDone: true })
+    const disabledEnv = { ...baseEnv, DSH_LINUX_CLAUDE_CHROME: chromeFixtureSrc }
+    const app2 = await launch(disabledEnv)
+    const disabledPage = await app2.attach((u) => u.startsWith('http://127.0.0.1'))
+    // The workspace persists from the first launch; just wait for the composer.
+    await disabledPage.waitFor('!!document.querySelector("[contenteditable=true]")', { what: 'the composer in the disabled control', timeoutMs: 90_000 })
+    await disabledPage.typeInto('[contenteditable=true]', 'browse the page')
+    assert.ok(await disabledPage.evaluate(clickExpr('Send message')))
+    // The model has no Chrome tools; it cannot call read_page. Wait briefly.
+    await new Promise((r) => setTimeout(r, 5000))
+    assert.equal(readLog(chromeLogPath(h.home)).length, 0, 'disabled: no fixture process may start with claudeChrome absent')
+    assert.equal(existsSync(chromeStartLogPath(h.home)), false, 'disabled: no fixture process may even start')
+    await waitForModelRequest()
+    assert.equal(chromeToolsOffered(), 0, 'disabled: no Chrome tools are offered in model tool definitions')
+    await killAndStop(app2)
+
+    // --- Step 4: inherited-env control — claudeChrome false, DSH_LINUX_CLAUDE_CHROME inherited ---
+    rmSync(chromeLogPath(h.home), { force: true })
+    rmSync(chromeStartLogPath(h.home), { force: true })
+    rmSync(llmLog, { force: true })
+    writeSettings(h.home, { setupDone: true, claudeChrome: false })
+    const app3 = await launch(disabledEnv)
+    const falsePage = await app3.attach((u) => u.startsWith('http://127.0.0.1'))
+    await falsePage.waitFor('!!document.querySelector("[contenteditable=true]")', { what: 'the composer in the inherited-env control', timeoutMs: 90_000 })
+    await falsePage.typeInto('[contenteditable=true]', 'browse the page')
+    assert.ok(await falsePage.evaluate(clickExpr('Send message')))
+    await new Promise((r) => setTimeout(r, 5000))
+    assert.equal(readLog(chromeLogPath(h.home)).length, 0, 'inherited env: no fixture process may start with claudeChrome false')
+    assert.equal(existsSync(chromeStartLogPath(h.home)), false, 'inherited env: no fixture process may even start')
+    await waitForModelRequest()
+    assert.equal(chromeToolsOffered(), 0, 'inherited env: no Chrome tools are offered in model tool definitions')
+    await killAndStop(app3)
+
+    // --- Step 5: identity replacement via the existing recovery path ---
+    // Re-enable to get a fresh host with the fixture identity.
+    writeSettings(h.home, { setupDone: true, claudeChrome: true })
+    const app4 = await launchApp({ env: baseEnv, command: appCommand, inspect: true, persistentDisplay: true })
+    apps.push(app4)
+    const enablePage = await app4.attach((u) => u.startsWith('http://127.0.0.1'))
+    await enablePage.waitFor('!!document.querySelector("[contenteditable=true]")', { what: 'the composer in the re-enabled launch', timeoutMs: 90_000 })
+    const reEnabledHandle = JSON.parse(readFileSync(statePath(h.home), 'utf8'))
+    assert.equal(JSON.parse(reEnabledHandle.identity).claudeChrome, fixtureBin, 're-enabled: identity must contain the fixture path')
+    const enabledStartTime = reEnabledHandle.supervisor.startTime
+    // Hold a short task so Quit offers preserve mode, then let it finish before replacement.
+    await enablePage.typeInto('[contenteditable=true]', 'hold the turn')
+    assert.ok(await enablePage.evaluate(clickExpr('Send message')))
+    const heldClient = createHostClient(reEnabledHandle.url)
+    for (let i = 0; i < 100; i++) {
+      if ((await heldClient.listRunning()).length === 1) break
+      await new Promise((r) => setTimeout(r, 100))
+    }
+    assert.equal((await heldClient.listRunning()).length, 1, 'the held session must be running before preserve-mode Quit')
+    // Preserve the Host through Quit, as the recovery path requires.
+    const inspector = await app4.attachInspector()
+    await inspector.evaluate(`(async () => {
+      const { Menu, dialog } = require('electron')
+      dialog.showMessageBox = async () => ({ response: 0 })
+      Menu.getApplicationMenu().getMenuItemById('quit').click()
+      return true
+    })()`)
+    inspector.close()
+    await app4.exited()
+    assert.doesNotThrow(() => process.kill(reEnabledHandle.supervisor.pid, 0), 'preserve-mode Quit must leave the original Host alive')
+    writeFileSync(join(h.home, 'proj/release'), 'go')
+    for (let i = 0; i < 100; i++) {
+      if ((await heldClient.listRunning()).length === 0) break
+      await new Promise((r) => setTimeout(r, 100))
+    }
+    assert.deepEqual(await heldClient.listRunning(), [], 'the held session must finish before host replacement')
+
+    // Flip to false and relaunch: the recovery path replaces the host identity.
+    writeSettings(h.home, { setupDone: true, claudeChrome: false })
+    const app5 = await launch(baseEnv)
+    const replacePage = await app5.attach((u) => u.startsWith('http://127.0.0.1'))
+    await replacePage.waitFor('!!document.querySelector("[contenteditable=true]")', { what: 'the composer after identity replacement', timeoutMs: 90_000 })
+    const newHandle = JSON.parse(readFileSync(statePath(h.home), 'utf8'))
+    assert.notEqual(newHandle.supervisor.startTime, enabledStartTime, 'replacing the setting must produce a new supervisor start time')
+    const identity = JSON.parse(newHandle.identity)
+    assert.equal(identity.claudeChrome, '', 'after disabling claudeChrome the host identity must have an empty claudeChrome')
+    await app5.kill()
+    await stopHost(newHandle, 1000)
+  } finally {
+    for (const a of apps) await a.kill().catch(() => {})
+    for (const handle of hosts) await stopHost(handle, 1000).catch(() => {})
+    // Also try to stop whatever host is current.
+    try { await stopHost(JSON.parse(readFileSync(statePath(h.home), 'utf8')), 1000) } catch {}
+    await llm.close()
+    h.cleanup()
+    rmSync(join(llmLog, '..'), { recursive: true, force: true })
   }
 })

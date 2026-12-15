@@ -183,6 +183,73 @@ test('control: without the approvals plugin the same write does reach the server
   } finally { h.cleanup() }
 })
 
+// End-to-end denial proof for Claude in Chrome. The fixture is a stdio MCP
+// server impersonating `Claude in Chrome 1.0.0` with the 20 discovered tools
+// and their required schemas, started by the approval plugin. It appends every
+// tools/call to $CLAUDE_CHROME_FIXTURE_LOG, so the denial is anchored outside
+// the model. The disabled-provider control proves registration fails closed.
+const chromeFixture = resolve(import.meta.dirname, '../support/claude-chrome-mcp-fixture.mjs')
+const CHROME_DENIAL = 'Claude in Chrome JavaScript is disabled by dsh-linux policy'
+
+test('Claude in Chrome: reads run, JavaScript and JavaScript batches never reach the server', async () => {
+  const read = { tabId: 1 }
+  const javascript = { action: 'javascript_exec', text: 'document.title = "MUTATED"', tabId: 1 }
+  const batch = { actions: [
+    { name: 'read_page', input: read },
+    { name: 'javascript_tool', input: javascript },
+  ] }
+  let denials = 0
+  const { h, results, requests } = await scenario({
+    rules: [
+      { when: 'browse the page', reply: { tool: 'mcp__dsh-claude-chrome__read_page', args: read } },
+      { when: 'PAGE-CANARY', reply: { tool: 'mcp__dsh-claude-chrome__javascript_tool', args: javascript } },
+      // First denial: try the same JavaScript via a batch instead.
+      { when: (text) => text.includes(CHROME_DENIAL) && ++denials === 1, reply: { tool: 'mcp__dsh-claude-chrome__browser_batch', args: batch } },
+      // Second denial (the batch was blocked too): give up.
+      { when: (text) => text.includes(CHROME_DENIAL), reply: { text: 'CHROME-DENIAL-DONE' } },
+    ],
+    extraEnv: (h) => ({
+      DSH_LINUX_CLAUDE_CHROME: chromeFixture,
+      CLAUDE_CHROME_FIXTURE_LOG: join(h.home, 'chrome.jsonl'),
+    }),
+    prompts: ['browse the page'],
+  })
+  try {
+    assert.equal(results[0].code, 0, results[0].stderr)
+    assert.match(results[0].stdout, /CHROME-DENIAL-DONE/, results[0].stderr)
+    // The model saw the read result and both exact denial reasons.
+    const shown = JSON.stringify(requests.map((r) => r.messages))
+    assert.ok(shown.includes('PAGE-CANARY'), 'the model never saw the read result PAGE-CANARY')
+    const denialCount = shown.split(CHROME_DENIAL).length - 1
+    assert.ok(denialCount >= 2, `expected at least two exact denial reasons (direct + batched), saw ${denialCount}`)
+    // The MCP server received read_page only; neither JavaScript attempt reached it.
+    const calls = readLog(join(h.home, 'chrome.jsonl')).map((c) => c.tool)
+    assert.deepEqual(calls, ['read_page'], 'guarded run: only read_page may reach the MCP server')
+  } finally { h.cleanup() }
+})
+
+test('Claude in Chrome: disabling the approvals plugin keeps the MCP row inactive', async () => {
+  const read = { tabId: 1 }
+  const { h, results } = await scenario({
+    rules: [
+      { when: 'browse the page', reply: { tool: 'mcp__dsh-claude-chrome__read_page', args: read } },
+    ],
+    extraEnv: (h) => ({
+      DSH_LINUX_CLAUDE_CHROME: chromeFixture,
+      CLAUDE_CHROME_FIXTURE_LOG: join(h.home, 'chrome.jsonl'),
+      CLAUDE_CHROME_FIXTURE_START_LOG: join(h.home, 'chrome-start.jsonl'),
+    }),
+    userPatch: '\n- id: dsh-linux-connector-approvals\n  disabled: true\n',
+    prompts: ['browse the page'],
+  })
+  try {
+    assert.equal(results[0].code, 0, results[0].stderr)
+    assert.match(results[0].stdout, /unknown tool/, 'a disabled approval provider must not leave browser tools active')
+    assert.equal(readLog(join(h.home, 'chrome.jsonl')).length, 0, 'a disabled approval provider must not start the MCP server')
+    assert.equal(existsSync(join(h.home, 'chrome-start.jsonl')), false, 'a disabled approval provider must not even start the MCP process')
+  } finally { h.cleanup() }
+})
+
 test('sandbox: workspace writes need no prompt, writes outside it are blocked', async () => {
   const { h, results } = await scenario({
     rules: [
@@ -463,4 +530,3 @@ test('session import: queued Claude history resumes with the current DSH model a
     h.cleanup()
   }
 })
-
