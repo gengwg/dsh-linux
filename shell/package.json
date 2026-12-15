@@ -20,5 +20,8 @@
   "allowScripts": {
     "electron@44.12.1": true
   },
-  "desktopName": "dsh-linux.desktop"
+  "desktopName": "dsh-linux.desktop",
+  "dependencies": {
+    "dbus-native": "0.16.3"
+  }
 }
