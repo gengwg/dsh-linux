@@ -64,7 +64,10 @@ dsh is a developer preview without a security audit (see its [SAFETY.md](https:/
 
 ## Install (Ubuntu 24.04 or newer)
 
+Download both files for the same version from [GitHub Releases](https://github.com/gengwg/dsh-linux/releases), then verify and install:
+
 ```sh
+sha256sum -c SHA256SUMS
 sudo apt install ./dsh-linux_<version>_amd64.deb
 dsh-linux        # or "DSH for Linux" in the app grid
 ```
@@ -138,7 +141,9 @@ Maintainers can use **Actions → release → Run workflow** to prepare a releas
 
 Merging that PR starts a clean build from the merged commit. CI runs the full suite and the Ubuntu 24.04/26.04 package tests, generates the release notes and checksum, and uploads the exact tested artifacts to the `release-package` artifact. The `publish` job then creates or updates the GitHub release. It runs in the `release` environment, so repository settings can require an approval before publication. Beta and RC versions are marked as prereleases.
 
-A manually pushed `v<version>` tag follows the same build and publish path, provided all four version files match the tag. Preparation refuses a version whose tag already exists, and an existing tag must point at the tested commit before its release can be updated. Rerunning a release updates its notes and replaces assets only after the new checks pass; it does not create a duplicate tag or release.
+A manually pushed `v<version>` tag follows the same build and publish path, provided all four version files match the tag. Preparation refuses a version whose tag already exists. An existing tag must point at the tested commit before its release can be updated; if it points at another commit, choose a new version rather than moving the tag. Rerunning a release updates its notes and replaces assets only after the new checks pass; it does not create a duplicate tag or release.
+
+Release PRs must use the branch `release/v<version>` and the title `Prepare v<version>`. A PR whose branch or title lacks the expected prefix is skipped; if the branch and title versions differ, or the title is not exact, version verification fails. Preparation reuses an existing release branch and edits an existing PR for it instead of opening another. To retry after a merge, update the branch from current `main` and open a new PR by hand with those exact names.
 
 ## Plugins
 
