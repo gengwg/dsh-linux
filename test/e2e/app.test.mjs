@@ -14,6 +14,7 @@ import { fakeZenity, clickExpr, dismissNotice, openWorkspace, UI } from '../supp
 import { PORTAL_TIMEOUT_MESSAGE, PORTAL_TIMEOUT_MS } from '../../shell/src/external-link.js'
 import { startPortalFixture } from '../support/desktop-portal.mjs'
 import { startPluginIndex, FIXTURE_INDEX_TITLE, FIXTURE_PLUGIN } from '../support/plugin-market.mjs'
+import { assertProcessStopped } from '../support/process.mjs'
 
 const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux-bundle']
 const DEFAULT_PLUGIN_INDEX_URL = 'https://raw.githubusercontent.com/gengwg/dsh-linux/main/packaging/plugin-index.json'
@@ -1420,8 +1421,8 @@ test('app: preserves a running turn across Quit cancellation and Restart', { ski
     replacementInspector?.close()
     await app.kill()
     await stopHost(hostHandle, 1000)
-    assert.throws(() => process.kill(hostPid, 0), /ESRCH/, 'cleanup leaves no host behind')
-    assert.throws(() => process.kill(taskPid, 0), /ESRCH/, 'cleanup leaves no sandboxed tool behind')
+    assertProcessStopped(hostPid)
+    assertProcessStopped(taskPid)
   } finally {
     await app.kill()
     if (hostHandle) await stopHost(hostHandle, 1000)
