@@ -13,10 +13,10 @@ const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux
 const PRODUCTION_INDEX = 'DSH Linux Curated'
 const ROUTER_SPEC = 'github:gengwg/dsh-agent-router#17351ce7e629f3c44b6034c9a6a24adaa9ebad82'
 const PLUGINS = [
-  { name: '@deepseek-ai/dsh-notion', title: '@deepseek-ai/dsh-notion', installedTitle: 'Notion', dependency: '0.3.0-rc.1', directory: '@deepseek-ai/dsh-notion' },
-  { name: 'dsh-agent-router', title: 'Agent Router', installedTitle: 'dsh-agent-router', dependency: ROUTER_SPEC, directory: 'dsh-agent-router' },
+  { name: '@deepseek-ai/dsh-notion', title: '@deepseek-ai/dsh-notion', installedTitle: 'Notion', version: '0.3.0-rc.1', dependency: '0.3.0-rc.1', directory: '@deepseek-ai/dsh-notion' },
+  { name: 'dsh-agent-router', title: 'Agent Router', installedTitle: 'dsh-agent-router', version: '0.1.0', dependency: ROUTER_SPEC, directory: 'dsh-agent-router' },
 ]
-const appCommand = process.env.DSH_LINUX_APP || undefined
+const appCommand = process.env.DSH_LINUX_APP ? [process.env.DSH_LINUX_APP] : undefined
 const have = (binary) => spawnSync('sh', ['-c', `command -v ${binary}`]).status === 0
 const canRun = have('xvfb-run') && (!!appCommand || existsSync(resolve(import.meta.dirname, '../../shell/node_modules/electron/dist/electron')))
 const unavailable = canRun ? false : 'needs xvfb-run and the Electron binary (npm run setup)'
@@ -28,7 +28,8 @@ const viewInstalled = (title) => `document.querySelectorAll(${JSON.stringify(`[a
 const viewDetails = (title) => `document.querySelectorAll(${JSON.stringify(`[aria-label="View ${title}"]`)}).length`
 
 // This test is deliberately opt-in: it downloads the real published packages.
-test('app: Discover really installs Notion and Agent Router, preserves them on restart, and removes them', { skip: live ? unavailable : 'set DSH_LINUX_REAL_PLUGIN_INSTALL=1 for the live package smoke' }, async () => {
+test('app: Discover really installs Notion and Agent Router, preserves them on restart, and removes them', { skip: live ? false : 'set DSH_LINUX_REAL_PLUGIN_INSTALL=1 for the live package smoke' }, async () => {
+  assert.ok(canRun, unavailable || 'live install smoke requires its desktop prerequisites')
   let h
   let app
   let page
@@ -40,6 +41,8 @@ test('app: Discover really installs Notion and Agent Router, preserves them on r
     delete env.DISPLAY
     delete env.DSH_LINUX_PLUGIN_INDEX_URL
     const dependencies = () => JSON.parse(readFileSync(join(h.dir, 'package.json'), 'utf8')).dependencies ?? {}
+    const expectedDependencies = new Set(Object.keys(dependencies()))
+    const assertDependencySet = () => assert.deepEqual(Object.keys(dependencies()).sort(), [...expectedDependencies].sort())
     const packagePath = (plugin) => join(h.dir, 'node_modules', plugin.directory)
     const waitFiles = async (plugin, installed) => {
       for (let i = 0; i < 600; i++) {
@@ -60,19 +63,29 @@ test('app: Discover really installs Notion and Agent Router, preserves them on r
       }
     }
     const assertInstalled = async (plugin, tab = 'Discover') => {
+      assertDependencySet()
       assert.equal(dependencies()[plugin.name], plugin.dependency)
       assert.ok(existsSync(packagePath(plugin)), `${plugin.name} package directory exists`)
+      const installedPackage = JSON.parse(readFileSync(join(packagePath(plugin), 'package.json'), 'utf8'))
+      assert.equal(installedPackage.name, plugin.name)
+      assert.equal(installedPackage.version, plugin.version)
       const count = tab === 'Installed' ? viewDetails(plugin.installedTitle) : viewInstalled(plugin.title)
-      await page.waitFor(`${count} > 0`, { what: `${plugin.title} shown as installed` })
+      await page.waitFor(`${count} === 1`, { what: `${plugin.title} shown exactly once as installed` })
+      await sleep(500)
+      assert.equal(await page.evaluate(count), 1, `${plugin.title} remains listed exactly once`)
     }
     const install = async (plugin) => {
       await page.waitFor(clickExact(`Install ${plugin.title}`), { what: `Install action for ${plugin.title}` })
       const title = `Install "${plugin.title}"?`
       await page.waitFor(`!!${dialog(title)}`, { what: `confirmation for ${plugin.title}` })
       const confirmation = await page.evaluate(`${dialog(title)}.innerText`)
+      assert.ok(confirmation.includes(plugin.name), `confirmation names ${plugin.name}: ${confirmation}`)
       assert.ok(confirmation.includes(plugin.dependency.includes('#') ? plugin.dependency.split('#')[1] : plugin.dependency), `confirmation names the exact source: ${confirmation}`)
       assert.ok(await page.evaluate(`(() => { const b = [...${dialog(title)}.querySelectorAll('button')].find((b) => b.innerText.trim() === 'Install'); if (!b) return false; b.click(); return true })()`))
       await waitFiles(plugin, true)
+      expectedDependencies.add(plugin.name)
+      assertDependencySet()
+      await page.waitFor(`${viewInstalled(plugin.title)} === 1`, { what: `${plugin.title} installed in Discover before restart` })
     }
     const uninstall = async (plugin) => {
       await page.waitFor(clickExact(`View ${plugin.installedTitle}`), { what: `details for ${plugin.installedTitle}` })
@@ -81,6 +94,8 @@ test('app: Discover really installs Notion and Agent Router, preserves them on r
       await page.waitFor(`!!${dialog(title)}`, { what: `uninstall confirmation for ${plugin.title}` })
       assert.ok(await page.evaluate(`(() => { const b = [...${dialog(title)}.querySelectorAll('button')].find((b) => b.innerText.trim() === 'Uninstall'); if (!b) return false; b.click(); return true })()`))
       await waitFiles(plugin, false)
+      expectedDependencies.delete(plugin.name)
+      assertDependencySet()
     }
 
     for (const [index, plugin] of PLUGINS.entries()) {
@@ -92,12 +107,19 @@ test('app: Discover really installs Notion and Agent Router, preserves them on r
       await app.kill()
     }
 
-    for (const plugin of PLUGINS) {
+    for (const [index, plugin] of PLUGINS.entries()) {
       await launch('Installed')
       await assertInstalled(plugin, 'Installed')
       await uninstall(plugin)
       await app.kill()
       await launch('Installed')
+      const remaining = PLUGINS[index + 1]
+      if (remaining) {
+        await page.waitFor(`${viewDetails(remaining.installedTitle)} > 0`, { what: `${remaining.installedTitle} still present as the positive removal anchor` })
+      } else {
+        await page.waitFor(`document.body.innerText.includes('Built-in plugin settings')`, { what: 'the settled Installed page after the last removal' })
+      }
+      await sleep(500)
       assert.ok(!Object.hasOwn(dependencies(), plugin.name), `${plugin.name} dependency stays removed`)
       assert.ok(!existsSync(packagePath(plugin)), `${plugin.name} package directory stays removed`)
       await page.waitFor(`${viewDetails(plugin.installedTitle)} === 0`, { what: `${plugin.installedTitle} absent after removal` })
