@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 export function assertProcessStopped(pid) {
   let stat
   try { stat = readFileSync(`/proc/${pid}/stat`, 'utf8') } catch (error) {
-    if (error.code !== 'ENOENT') throw error
+    if (error.code !== 'ENOENT' && error.code !== 'ESRCH') throw error
     assert.throws(() => process.kill(pid, 0), /ESRCH/)
     return
   }
