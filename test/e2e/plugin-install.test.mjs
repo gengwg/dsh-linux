@@ -14,7 +14,7 @@ const PRODUCTION_INDEX = 'DSH Linux Curated'
 const ROUTER_SPEC = 'github:gengwg/dsh-agent-router#17351ce7e629f3c44b6034c9a6a24adaa9ebad82'
 const PLUGINS = [
   { name: '@deepseek-ai/dsh-notion', title: '@deepseek-ai/dsh-notion', installedTitle: 'Notion', version: '0.3.0-rc.1', dependency: '0.3.0-rc.1', directory: '@deepseek-ai/dsh-notion' },
-  { name: 'dsh-agent-router', title: 'Agent Router', installedTitle: 'dsh-agent-router', version: '0.1.0', dependency: ROUTER_SPEC, directory: 'dsh-agent-router' },
+  { name: 'dsh-agent-router', title: 'Agent Router', installedTitle: 'dsh-agent-router', version: '0.1.0', source: 'https://github.com/gengwg/dsh-agent-router', dependency: ROUTER_SPEC, directory: 'dsh-agent-router' },
 ]
 const appCommand = process.env.DSH_LINUX_APP ? [process.env.DSH_LINUX_APP] : undefined
 const have = (binary) => spawnSync('sh', ['-c', `command -v ${binary}`]).status === 0
@@ -80,6 +80,7 @@ test('app: Discover really installs Notion and Agent Router, preserves them on r
       await page.waitFor(`!!${dialog(title)}`, { what: `confirmation for ${plugin.title}` })
       const confirmation = await page.evaluate(`${dialog(title)}.innerText`)
       assert.ok(confirmation.includes(plugin.name), `confirmation names ${plugin.name}: ${confirmation}`)
+      if (plugin.source) assert.ok(confirmation.includes(plugin.source), `confirmation names ${plugin.source}: ${confirmation}`)
       assert.ok(confirmation.includes(plugin.dependency.includes('#') ? plugin.dependency.split('#')[1] : plugin.dependency), `confirmation names the exact source: ${confirmation}`)
       assert.ok(await page.evaluate(`(() => { const b = [...${dialog(title)}.querySelectorAll('button')].find((b) => b.innerText.trim() === 'Install'); if (!b) return false; b.click(); return true })()`))
       await waitFiles(plugin, true)
