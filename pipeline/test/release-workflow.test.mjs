@@ -42,6 +42,8 @@ test('prepare creates a tested release PR with scoped credentials', () => {
   assert.match(run, /gh pr edit "\$PR_URL"/, 'the exact open PR returned by the lookup is edited')
   assert.match(run, /gh pr list/, 'only an open release PR is edited')
   assert.match(run, /--state open/)
+  assert.match(run, /--base main/, 'the release PR targets main')
+  assert.match(run, /--head "\$REPO:release\/v\$VERSION"/, 'the release PR belongs to this repository, not a fork')
   assert.match(run, /release-version\.mjs set/)
   assert.match(run, /gh pr create/)
   assert.match(run, /statuses\//)

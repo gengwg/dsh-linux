@@ -98,7 +98,7 @@ jobs:
         run: |
           set -euo pipefail
           RELEASE_SHA="$(git rev-parse HEAD)"
-          PR_URL="$(gh pr list --head "release/v$VERSION" --state open --json url --jq '.[0].url // empty' 2>/dev/null || true)"
+          PR_URL="$(gh pr list --repo "$REPO" --base main --head "$REPO:release/v$VERSION" --state open --json url --jq '.[0].url // empty' 2>/dev/null || true)"
           if [ -n "$PR_URL" ]; then
             gh pr edit "$PR_URL" --body-file dist/PR.md
           else
