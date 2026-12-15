@@ -143,7 +143,7 @@ Merging that PR starts a clean build from the merged commit. CI runs the full su
 
 A manually pushed `v<version>` tag follows the same build and publish path, provided all four version files match the tag. Preparation refuses a version whose tag already exists. An existing tag must point at the tested commit before its release can be updated; if it points at another commit, choose a new version rather than moving the tag. Rerunning a release updates its notes and replaces assets only after the new checks pass; it does not create a duplicate tag or release.
 
-Release PRs must use the branch `release/v<version>` and the title `Prepare v<version>`. A PR whose branch or title lacks the expected prefix is skipped; if the branch and title versions differ, or the title is not exact, version verification fails. Preparation reuses an existing release branch and edits an existing PR for it instead of opening another. To retry after a merge, update the branch from current `main` and open a new PR by hand with those exact names.
+Release PRs must use the branch `release/v<version>` and the title `Prepare v<version>`. A PR whose branch or title lacks the expected prefix is skipped; if the branch and title versions differ, or the title is not exact, version verification fails. Preparation reuses an existing release branch, merges current `main` into it, edits an open PR for it, or opens a fresh PR when none is open. A retry with no version changes gets an empty `Prepare` commit when the branch would otherwise match `main`.
 
 ## Plugins
 

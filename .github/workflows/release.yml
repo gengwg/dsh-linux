@@ -57,6 +57,9 @@ jobs:
           else
             git switch -c "release/v$VERSION"
           fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git merge --no-edit origin/main
           node scripts/release-version.mjs set "$VERSION"
           mkdir -p dist
           node scripts/release-version.mjs notes "$VERSION" > dist/RELEASE.md
@@ -78,11 +81,13 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add shell/package.json shell/package-lock.json bundle/package.json plugins/package.json
           git diff --cached --check
-          if ! git diff --cached --quiet; then git commit -m "Prepare v$VERSION"; fi
+          if ! git diff --cached --quiet; then
+            git commit -m "Prepare v$VERSION"
+          elif [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ]; then
+            git commit --allow-empty -m "Prepare v$VERSION"
+          fi
           git push -u origin "release/v$VERSION"
       - name: Open the release PR and record verification
         env:
@@ -93,9 +98,9 @@ jobs:
         run: |
           set -euo pipefail
           RELEASE_SHA="$(git rev-parse HEAD)"
-          PR_URL="$(gh pr view "release/v$VERSION" --json url -q .url 2>/dev/null || true)"
+          PR_URL="$(gh pr list --repo "$REPO" --base main --head "release/v$VERSION" --state open --json url,isCrossRepository --jq '.[] | select(.isCrossRepository | not) | .url' 2>/dev/null || true)"
           if [ -n "$PR_URL" ]; then
-            gh pr edit "release/v$VERSION" --body-file dist/PR.md
+            gh pr edit "$PR_URL" --body-file dist/PR.md
           else
             gh pr create --title "Prepare v$VERSION" --body-file dist/PR.md --base main --head "release/v$VERSION"
           fi
