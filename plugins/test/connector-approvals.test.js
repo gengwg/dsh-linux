@@ -52,7 +52,7 @@ test('apply: the pre-execute hook asks for writes and shows the payload', async 
     on: (event, fn) => { assert.equal(event, 'tools/pre-execute'); hook = fn },
     tools: { guard: () => {} },
   }
-  apply(ctx, config)
+  await apply(ctx, config)
   const passed = await hook({ name: 'mcp__gmail__list_labels', arguments: {} }, () => 'next')
   assert.equal(passed, 'next')
   const asked = await hook({ name: 'mcp__gmail__send_message', arguments: { to: 'a@example.com', body: 'hi' } }, () => 'next')
@@ -392,7 +392,7 @@ test('apply: with approval prompts off, a write is refused with the real reason'
     tools: { guard: () => {} },
     approval: { effectivePolicy: (s) => policies.get(s) ?? 'ask' },
   }
-  apply(ctx, config)
+  await apply(ctx, config)
   const refused = await hook({ name: 'mcp__notion__notion-create-pages', arguments: {}, agent: { session } }, () => 'next')
   assert.equal(refused.kind, 'deny')
   assert.match(refused.reason, /notion-create-pages/)
