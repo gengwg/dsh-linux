@@ -9,10 +9,35 @@ const repo = resolve(import.meta.dirname, '../..')
 const PACKAGE = 'node_modules/@deepseek-ai/dsh-session-title-all-prompts-llm'
 let importSeq = 0
 
+const PRISTINE_OUTPUT = {
+  'src/index.ts': `function titleFromOutput(text: string): string {
+  const line = text.split(/\\r?\\n/u).map(item => item.trim()).find(item => item.length > 0) ?? ''
+  const groups = EMPHASIS_WRAPPER.exec(line)?.groups
+  const marker = groups?.['marker']
+  const inner = groups?.['inner']
+  return marker === undefined || inner === undefined || inner.includes(marker) ? line : inner
+}`,
+  'lib/index.js': `function titleFromOutput(text) {
+\tconst line = text.split(/\\r?\\n/u).map((item) => item.trim()).find((item) => item.length > 0) ?? ""
+\tconst groups = EMPHASIS_WRAPPER.exec(line)?.groups
+\tconst marker = groups?.["marker"]
+\tconst inner = groups?.["inner"]
+\treturn marker === void 0 || inner === void 0 || inner.includes(marker) ? line : inner
+}`,
+}
+
 function stage(t) {
   const runtime = mkdtempSync(join(repo, 'runtime', '.title-patch-'))
   t.after(() => { rmSync(runtime, { recursive: true, force: true }) })
   cpSync(join(repo, 'runtime', PACKAGE), join(runtime, PACKAGE), { recursive: true })
+  for (const [file, pristine] of Object.entries(PRISTINE_OUTPUT)) {
+    const path = join(runtime, PACKAGE, file)
+    const text = readFileSync(path, 'utf8')
+    const start = text.indexOf('function titleFromOutput(')
+    const end = text.indexOf('\n}\n', start)
+    assert.ok(start >= 0 && end > start, `cannot restore pristine title parser in ${file}`)
+    writeFileSync(path, `${text.slice(0, start)}${pristine}${text.slice(end + 3)}`)
+  }
   return runtime
 }
 
