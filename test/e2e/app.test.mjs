@@ -262,6 +262,8 @@ test('app: in Build mode, two subagents each work in their own worktree; agent t
   let waits = 0
   const log = join(h.home, 'llm.jsonl')
   const llm = await startMockLlm({ log, rules: [
+    { when: 'Update the session title', reply: { text: '{"currentTitle":"Build mode teamwork"}' } },
+    { when: 'Generate the session title', reply: { text: 'Initial build title' } },
     { when: 'team check', reply: { text: 'TEAM-CHECKED' } },
     ...part('a'), ...part('b'),
     { when: 'split the work', reply: { tool: 'subagent', args: { name: 'part-a', description: 'part a', prompt: 'PART-a-TASK' } } },
@@ -283,7 +285,7 @@ test('app: in Build mode, two subagents each work in their own worktree; agent t
     await page.waitFor(`[...document.querySelectorAll('button')].some((b) => b.innerText.trim() === 'Build')`, { what: 'Build as the current mode' })
     await page.typeInto('[contenteditable=true]', 'split the work')
     assert.ok(await page.evaluate(clickExpr('Send message')))
-    const isFirst = (r) => seen(r, 'split the work') && !seen(r, 'Generate the session title')
+    const isFirst = (r) => seen(r, 'split the work') && Array.isArray(r.tools)
     for (let i = 0; i < 300 && !(existsSync(log) && requests().some(isFirst)); i++) await new Promise((r) => setTimeout(r, 100))
     const first = requests().find(isFirst)
     assert.ok(first, 'the model never got the first turn')
@@ -316,8 +318,10 @@ test('app: in Build mode, two subagents each work in their own worktree; agent t
     await page.typeInto('[contenteditable=true]', 'team check')
     assert.ok(await page.evaluate(clickExpr('Send message')))
     await page.waitFor('document.body.innerText.includes("TEAM-CHECKED")', { what: 'the reply with teamwork on' })
-    const later = requests().findLast((r) => seen(r, 'team check'))
+    const later = requests().findLast((r) => seen(r, 'team check') && Array.isArray(r.tools))
     assert.ok(toolNames(later).includes('team_task_create'), 'turning on agent teamwork did not add the task board')
+    await page.waitFor('document.body.innerText.includes("Build mode teamwork")', { what: 'the revised session title' })
+    assert.ok(!(await page.evaluate('document.body.innerText')).includes('{"currentTitle"'), 'title provider leaked raw JSON into the UI')
   } finally {
     await app.kill()
     await llm.close()
@@ -462,7 +466,7 @@ test('app: Teamwork preset enables shared tasks only for that preset', { skip },
   delete env.DISPLAY
   const app = await launchApp({ env, command: appCommand })
   const requests = () => existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line)) : []
-  const requestFor = (prompt) => requests().find((request) => JSON.stringify(request.messages).includes(prompt) && !JSON.stringify(request.messages).includes('Generate the session title'))
+  const requestFor = (prompt) => requests().find((request) => JSON.stringify(request.messages).includes(prompt) && Array.isArray(request.tools))
   const names = (request) => request.tools.map((tool) => tool.function.name)
   const chooseMode = async (current, next) => {
     await new Promise((resolve) => setTimeout(resolve, 300))
@@ -612,7 +616,7 @@ test('app: Cursor delegation uses Ask ACP and rejects permission', { skip }, asy
     await page.typeInto('[contenteditable=true]', 'delegate to Cursor')
     assert.ok(await page.evaluate(clickExpr('Send message')))
     await page.waitFor('document.body.innerText.includes("CURSOR-DELEGATION-DONE")', { what: 'Cursor ACP delegation to finish', timeoutMs: 90_000 })
-    const first = readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line)).find((request) => JSON.stringify(request.messages).includes('delegate to Cursor'))
+    const first = readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line)).find((request) => JSON.stringify(request.messages).includes('delegate to Cursor') && Array.isArray(request.tools))
     assert.ok(first.tools.some((tool) => tool.function.name === 'subagent_cursor'), 'Build did not offer subagent_cursor')
     assert.match(JSON.stringify(first.messages), /Cursor delegation uses read-only Ask mode/, 'the model was not told Cursor is read-only')
     const calls = readFileSync(cursorLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
@@ -668,7 +672,7 @@ test('app: Debug mode reads the user\'s own services through user_services, with
     await page.waitFor(`[...document.querySelectorAll('button')].some((b) => b.innerText.trim() === 'Debug')`, { what: 'Debug as the current mode' })
     await page.typeInto('[contenteditable=true]', 'why did my backup not run')
     assert.ok(await page.evaluate(clickExpr('Send message')))
-    const isFirst = (r) => JSON.stringify(r.messages).includes('why did my backup not run')
+    const isFirst = (r) => JSON.stringify(r.messages).includes('why did my backup not run') && Array.isArray(r.tools)
     const requests = () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [])
     for (let i = 0; i < 300 && !requests().some(isFirst); i++) await new Promise((r) => setTimeout(r, 100))
     const first = requests().find(isFirst)
@@ -703,7 +707,7 @@ test('app: Research mode carries the research method and says when web search is
     await page.typeInto('[contenteditable=true]', 'which release added this flag')
     assert.ok(await page.evaluate(clickExpr('Send message')))
     await page.waitFor('document.body.innerText.includes("RESEARCH-DONE")', { what: 'the answer' })
-    const first = readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).find((r) => JSON.stringify(r.messages).includes('which release added'))
+    const first = readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).find((r) => JSON.stringify(r.messages).includes('which release added') && Array.isArray(r.tools))
     const tools = first.tools.map((t) => t.function.name)
     assert.ok(tools.includes('web_fetch'), 'Research mode did not offer web_fetch')
     // The mock provider is not DeepSeek and there is no DeepSeek key, so dsh
