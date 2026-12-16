@@ -4,6 +4,22 @@
     { "package": "@deepseek-ai/dsh-notion", "version": "match-dsh", "kind": "connector", "publisher": "DeepSeek", "license": "MIT", "required": false, "why": "Notion's hosted MCP server with OAuth sign-in." },
     { "package": "@deepseek-ai/dsh-linear", "version": "match-dsh", "kind": "connector", "publisher": "DeepSeek", "license": "MIT", "required": false, "why": "Linear's hosted MCP server with OAuth sign-in." },
     {
+      "package": "dsh-slack-connector",
+      "version": "0.1.0",
+      "kind": "connector",
+      "publisher": "gengwg (https://github.com/gengwg)",
+      "license": "MIT",
+      "required": false,
+      "why": "Optional Slack connector using Slack's official remote MCP server and OAuth, with no workspace-specific app identity or browser-session credentials bundled.",
+      "path": "connectors/slack",
+      "title": "Slack connector",
+      "description": "Read Slack channels and threads, prepare drafts, and send or schedule messages with explicit approval through Slack's official MCP server, using your own Slack app with OAuth.",
+      "author": "gengwg (https://github.com/gengwg)",
+      "homepage": "https://github.com/gengwg/dsh-linux#readme",
+      "repository": "https://github.com/gengwg/dsh-linux",
+      "engines": { "dsh": ">=0.3.0-rc.1 <0.4.0-0" }
+    },
+    {
       "package": "dsh-agent-router",
       "version": "0.1.0",
       "kind": "bundle",

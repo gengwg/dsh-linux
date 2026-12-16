@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Slack connector",
+    "description": "Read Slack channels and threads, prepare drafts, and send or schedule messages with explicit approval through Slack's official MCP server. Install and enable, then open Plugins > Connectors > Custom MCP servers > Slack, enter your Slack app's Client ID, and choose Connect. Requires an internal or Marketplace Slack app with user-token scopes and PKCE; see the README for setup."
+  }
+}

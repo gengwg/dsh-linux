@@ -1,0 +1,33 @@
+{
+  "name": "dsh-slack-connector",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Slack connector: read channels and threads, prepare drafts, and send or schedule messages with explicit approval through Slack's official MCP server",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gengwg/dsh-linux.git",
+    "directory": "connectors/slack"
+  },
+  "type": "module",
+  "exports": {
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md"
+  ],
+  "engines": {
+    "dsh": ">=0.3.0-rc.1 <0.4.0-0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

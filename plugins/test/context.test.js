@@ -173,3 +173,16 @@ test('an installed official connector keeps its server name; the import of the s
     assert.deepEqual([...installedConnectorServers('')], [])
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
+
+test('an installed curated Slack connector reserves its server name', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ctx-slack-profile-'))
+  try {
+    const pkg = join(dir, 'package.json')
+    writeFileSync(pkg, JSON.stringify({ dsh: { profile: { bundles: ['dsh-slack-connector'] } } }))
+    const reserved = installedConnectorServers(pkg)
+    assert.deepEqual([...reserved], ['slack'])
+    const slack = { name: 'slack', source: 'opencode/opencode.jsonc', config: { transport: 'streamable-http', url: 'https://mcp.slack.com/mcp' } }
+    const approve = (s) => ({ name: s.name, fingerprint: fingerprint(s) })
+    assert.deepEqual(selectImports([slack], [approve(slack)], reserved), [])
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})

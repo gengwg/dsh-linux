@@ -1,0 +1,15 @@
+- insert:
+  - id: mcp-server-slack
+    name: '@deepseek-ai/dsh-mcp-manager/server'
+    config:
+      serverName: slack
+      transport: streamable-http
+      url: https://mcp.slack.com/mcp
+      toolLoading: on-demand
+      oauth:
+        credentialKey: mcp-client/slack
+        scope: >-
+          channels:history groups:history mpim:history im:history
+          channels:read groups:read mpim:read im:read
+          search:read.public search:read.private search:read.mpim search:read.im
+          search:read.users users:read files:read chat:write
