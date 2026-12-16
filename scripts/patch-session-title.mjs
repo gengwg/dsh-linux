@@ -34,7 +34,7 @@ export function patchSessionTitle(runtimeRoot) {
   }
   if (trimmed.startsWith('[')) {
     try { JSON.parse(trimmed); return '' } catch (error) {
-      if (!/^\[[A-Za-z][A-Za-z0-9 _-]*\\]\\s+\\S/u.test(trimmed)) return ''
+      if (!/^\\[[A-Za-z][A-Za-z0-9 _-]*\\]\\s+\\S/u.test(trimmed)) return ''
     }
   }
   const line = text.split(/\\r?\\n/u)`, file))
@@ -53,7 +53,7 @@ export function patchSessionTitle(runtimeRoot) {
 \t}
 \tif (trimmed.startsWith('[')) {
 \t\ttry { JSON.parse(trimmed); return "" } catch (error) {
-\t\t\tif (!/^\[[A-Za-z][A-Za-z0-9 _-]*\\]\\s+\\S/u.test(trimmed)) return ""
+\t\t\tif (!/^\\[[A-Za-z][A-Za-z0-9 _-]*\\]\\s+\\S/u.test(trimmed)) return ""
 \t\t}
 \t}
 \tconst line = text.split(/\\r?\\n/u)`, file))
