@@ -8,7 +8,8 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
+import { liveChecks, reviewedCheckout, summary } from './live-check.mjs'
 
 const CHANNELS = ['stable', 'edge', 'next']
 // You install from stable only; edge and next failures still warn of what stable will get.
@@ -44,10 +45,29 @@ export function notices(prev, now, host) {
       out.push({ urgency: 'critical', title: `DSH for Linux: ${channel} pipeline failed`, body: `${what}. ssh ${host} journalctl --user -u dsh-linux-upgrade@${channel}` })
     }
     if (build && BUILD_NOTICES.includes(channel) && built !== before.built) {
-      out.push({ urgency: 'normal', title: `DSH for Linux: dsh ${report.candidate} passed (${channel})`, body: `Tested package ready: scp '${host}:projects/dsh-linux/${build.detail}' ~/Downloads/` })
+      out.push({ urgency: 'normal', title: `DSH for Linux: dsh ${report.candidate} passed (${channel})`, body: `Tested package ready: scp '${host}:projects/dsh-linux/${build.detail}' ~/Downloads/`, candidate: report.candidate })
     }
   }
   return { out, seen }
+}
+
+// A newly tested stable build gets the real-account check, run here and never
+// on the build host. It reads your keyring, so it runs only from reviewed main.
+export async function liveCheckNotices(out, { checkout, check }) {
+  const result = []
+  for (const { candidate } of out.filter((n) => n.candidate)) {
+    const reviewed = checkout()
+    if (!reviewed.ok) {
+      result.push({ urgency: 'normal', title: `DSH for Linux: real-account check for dsh ${candidate} skipped`, body: reviewed.detail })
+      continue
+    }
+    try {
+      result.push(summary(candidate, await check(candidate)))
+    } catch (error) {
+      result.push({ urgency: 'critical', title: `DSH for Linux: real-account check for dsh ${candidate} could not run`, body: plain(error.message) })
+    }
+  }
+  return result
 }
 
 // Lines starting with '@' separate channels; a report is JSON, whose lines never start with '@'.
@@ -82,6 +102,7 @@ if (import.meta.main) {
   const prev = existsSync(statePath) ? JSON.parse(readFileSync(statePath, 'utf8')) : undefined
   const now = parseRemote(text)
   const { out, seen } = notices(prev, now, host)
+  out.push(...await liveCheckNotices(out, { checkout: () => reviewedCheckout(resolve(import.meta.dirname, '..')), check: (version) => liveChecks({ version }) }))
   for (const n of out) execFileSync('notify-send', ['--app-name=DSH for Linux', '-u', n.urgency, n.title, n.body])
   mkdirSync(dirname(statePath), { recursive: true })
   writeFileSync(statePath, `${JSON.stringify(seen, null, 2)}\n`)

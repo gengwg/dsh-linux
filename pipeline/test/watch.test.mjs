@@ -1,7 +1,7 @@
 // The laptop-side watcher: which pipeline results become desktop notices.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { notices, parseRemote } from '../watch.mjs'
+import { liveCheckNotices, notices, parseRemote } from '../watch.mjs'
 
 const host = 'dshbuild@buildhost'
 const built = (candidate, finishedAt) => ({ result: 'success', report: { candidate, ok: true, finishedAt, checks: [{ name: 'build .deb', ok: true, detail: `dist/stable/dsh-linux_0.1.0_amd64+dsh${candidate}.deb` }] } })
@@ -105,4 +105,28 @@ test('the remote script succeeds when a channel has no report yet', async () => 
     assert.equal(r.status, 0, r.stderr)
     assert.deepEqual(Object.keys(parseRemote(r.stdout)), ['stable', 'edge', 'next'])
   } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('a new stable build, and only that, gets the real-account check', async () => {
+  const { out } = notices({ stable: {}, edge: {} }, { stable: built('1.1.0', 't2'), edge: failedCheck('2.0.0-alpha.1') }, host)
+  const checked = []
+  const result = await liveCheckNotices(out, { checkout: () => ({ ok: true }), check: async (v) => { checked.push(v); return [{ name: 'GitHub', status: 'pass', detail: 'o/r main: 0 open pull requests' }, { name: 'Model', status: 'fail', detail: 'openrouter m: HTTP 401' }] } })
+  assert.deepEqual(checked, ['1.1.0'])
+  assert.deepEqual(result, [{ urgency: 'critical', title: 'DSH for Linux: real-account check for dsh 1.1.0 failed', body: 'pass: GitHub: o/r main: 0 open pull requests\nfail: Model: openrouter m: HTTP 401' }])
+})
+
+test('the real-account check does not run from an unreviewed checkout, and says why', async () => {
+  const { out } = notices({ stable: {} }, { stable: built('1.1.0', 't2') }, host)
+  let ran = false
+  const result = await liveCheckNotices(out, { checkout: () => ({ ok: false, detail: 'the checkout is on agent-work, not main' }), check: async () => { ran = true; return [] } })
+  assert.equal(ran, false)
+  assert.deepEqual(result, [{ urgency: 'normal', title: 'DSH for Linux: real-account check for dsh 1.1.0 skipped', body: 'the checkout is on agent-work, not main' }])
+})
+
+test('a real-account check that throws still notifies', async () => {
+  const { out } = notices({ stable: {} }, { stable: built('1.1.0', 't2') }, host)
+  const [n] = await liveCheckNotices(out, { checkout: () => ({ ok: true }), check: async () => { throw new Error('secret-tool failed: <b>locked</b>') } })
+  assert.equal(n.urgency, 'critical')
+  assert.match(n.body, /^secret-tool failed: /)
+  assert.doesNotMatch(n.body, /[<>]/)
 })

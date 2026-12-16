@@ -136,6 +136,14 @@ systemctl --user daemon-reload
 systemctl --user enable --now dsh-linux-watch@<host>.timer
 ```
 
+When stable has a new tested package, the watcher also runs the real-account check on your machine, where your logins are, and shows its result as a second notice. The end-to-end suites answer GitHub, GitLab, the model and Grafana from fakes; this check asks the real services the same questions. It runs your `gh` against the candidate's own pull request lookup, which it reads from the npm tarball as text, without running it. It runs your `glab` against the GitLab provider's merge request lookup and checks the version is at least 1.122. It sends one short prompt to your default model, costing a fraction of a cent (OpenAI-compatible providers such as OpenRouter; others show as skipped), and reads one Grafana search with the stored token. Nothing else changes. It reads your keyring, so it runs only when `~/projects/dsh-linux` is on a clean `main` that `origin/main` contains; otherwise the notice says it was skipped. GitLab needs a project to look at, kept out of this repository in `~/.config/dsh-linux/live-check.json`:
+
+```json
+{ "gitlab": { "host": "gitlab.example.com", "project": "group/app", "branch": "main" } }
+```
+
+A `github` entry of the same shape replaces the default, this repository's `main`. To run the check by hand, against the pinned release or another one: `node pipeline/live-check.mjs [--candidate <version>]`.
+
 Also keep your ssh config from forwarding your agent to the build user; it runs unreviewed upstream code. Before any `Host <host>` block that sets `ForwardAgent yes`, add `Match originalhost <host> user dshbuild` with `ForwardAgent no`. Then close any shared connection that is still open with `ssh -O exit dshbuild@<host>`.
 
 ## Release automation
