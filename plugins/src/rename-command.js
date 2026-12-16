@@ -1,6 +1,7 @@
 // `/rename <title>` names the current session; a bare `/rename` regenerates
-// the automatic title. Both run on the host without a model turn, so renaming
-// costs no tokens and works mid-task. The title service owns normalization,
+// the automatic title. Both run on the host without a model turn and work
+// mid-task; only the bare form makes one small title-model request. The title
+// service owns normalization,
 // pinning (a user title stops automatic revisions) and the durable event.
 
 export const name = 'dsh-linux-rename-command'
