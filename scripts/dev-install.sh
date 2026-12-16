@@ -2,6 +2,10 @@
 # Copy the bundle and local plugins into runtime/, then regenerate presets from
 # that installed runtime. Run after changing bundle/, plugins/ or session-nav/.
 set -eu
+# Run as `npm run build`'s prebuild, npm passes a user .npmrc allow-scripts on
+# as npm_config_allow_scripts, which npm 11 rejects in the nested install below
+# (EALLOWSCRIPTS). setup.sh drops it for the same reason.
+unset npm_config_allow_scripts
 cd "$(dirname "$0")/.."
 cd runtime
 # npm treats an unchanged version as up to date; drop the copies to refresh them.
