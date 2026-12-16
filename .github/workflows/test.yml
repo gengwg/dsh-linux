@@ -1,0 +1,42 @@
+name: test
+
+# npm test on every pull request and on main, the same steps the release
+# build runs, so a merge no longer rests on each author's own machine.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - name: Install desktop test dependencies
+        run: sudo apt-get update && sudo apt-get install -y xvfb dbus-x11 gnome-keyring libsecret-tools bubblewrap
+      - name: Allow unprivileged user namespaces for the test sandbox
+        run: |
+          # Ubuntu 24.04 blocks bwrap's uid map through AppArmor. This is an ephemeral CI VM.
+          sudo sysctl -w kernel.unprivileged_userns_clone=1
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Install and test
+        run: |
+          set -euo pipefail
+          npm --prefix runtime install --install-links --ignore-scripts --no-audit --no-fund
+          npm run setup
+          if [ ! -x shell/node_modules/electron/dist/electron ]; then vendor/x64/node/bin/node shell/node_modules/electron/install.js; fi
+          if [ ! -e plugins/node_modules ]; then ln -s ../runtime/node_modules plugins/node_modules; fi
+          npm test
