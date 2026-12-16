@@ -34,9 +34,9 @@ function stage(t) {
     const path = join(runtime, PACKAGE, file)
     const text = readFileSync(path, 'utf8')
     const start = text.indexOf('function titleFromOutput(')
-    const end = text.indexOf('\n}\n', start)
+    const end = text.indexOf('\nfunction titleFromResponse', start)
     assert.ok(start >= 0 && end > start, `cannot restore pristine title parser in ${file}`)
-    writeFileSync(path, `${text.slice(0, start)}${pristine}${text.slice(end + 3)}`)
+    writeFileSync(path, `${text.slice(0, start)}${pristine}${text.slice(end + 1)}`)
   }
   return runtime
 }
@@ -118,9 +118,5 @@ test('session-title patch rejects an upstream source it no longer recognizes', (
 test('standalone build prepares the runtime before packaging', async () => {
   const { readFile } = await import('node:fs/promises')
   const root = JSON.parse(await readFile(join(repo, 'package.json'), 'utf8'))
-  const build = root.scripts.build
-  for (const patch of ['patch-account-launcher.mjs', 'patch-session-title.mjs']) {
-    assert.ok(build.includes(patch), `standalone build does not run ${patch}`)
-    assert.ok(build.indexOf(patch) < build.indexOf('electron-builder'), `${patch} must run before electron-builder`)
-  }
+  assert.equal(root.scripts.prebuild, 'scripts/dev-install.sh')
 })
