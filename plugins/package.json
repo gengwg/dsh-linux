@@ -6,7 +6,7 @@
   "type": "module",
   "license": "MIT",
   "dependencies": {
-    "@deepseek-ai/dsh-client-ui-primitives": "0.3.0-rc.1"
+    "@deepseek-ai/dsh-client-ui-primitives": "0.3.0-rc.3"
   },
   "exports": {
     ".": "./src/agent-session-import/index.js",
