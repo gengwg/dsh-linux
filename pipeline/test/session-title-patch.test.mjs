@@ -75,8 +75,11 @@ test('title provider keeps plain text and unwraps the observed currentTitle obje
   const runtime = stage(t)
   patchSessionTitle(runtime)
   assert.equal((await generate(runtime, '**Worker node rejoin**')).title, 'Worker node rejoin')
+  assert.equal((await generate(runtime, '[Draft] Migrate DB')).title, '[Draft] Migrate DB')
   assert.equal((await generate(runtime, '{"currentTitle":"Worker node rejoin"}')).title, 'Worker node rejoin')
   assert.equal((await generate(runtime, '{\n  "currentTitle": "Worker node rejoin"\n}')).title, 'Worker node rejoin')
+  assert.equal((await generate(runtime, '{"currentTitle":"**Worker node rejoin**"}')).title, 'Worker node rejoin')
+  assert.equal((await generate(runtime, '{"currentTitle":"Worker node rejoin\\nextra commentary"}')).title, 'Worker node rejoin')
 })
 
 test('title provider rejects malformed and unrecognized JSON-shaped output', async (t) => {
@@ -106,4 +109,14 @@ test('session-title patch rejects an upstream source it no longer recognizes', (
   const source = join(runtime, PACKAGE, 'src/index.ts')
   writeFileSync(source, readFileSync(source, 'utf8').replace('function titleFromOutput', 'function changedTitleFromOutput'))
   assert.throws(() => patchSessionTitle(runtime), /title output anchor/)
+})
+
+test('standalone build prepares the runtime before packaging', async () => {
+  const { readFile } = await import('node:fs/promises')
+  const root = JSON.parse(await readFile(join(repo, 'package.json'), 'utf8'))
+  const build = root.scripts.build
+  for (const patch of ['patch-account-launcher.mjs', 'patch-session-title.mjs']) {
+    assert.ok(build.includes(patch), `standalone build does not run ${patch}`)
+    assert.ok(build.indexOf(patch) < build.indexOf('electron-builder'), `${patch} must run before electron-builder`)
+  }
 })

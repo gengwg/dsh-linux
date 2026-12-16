@@ -16,7 +16,7 @@ import { startPortalFixture } from '../support/desktop-portal.mjs'
 import { startPluginIndex, FIXTURE_INDEX_TITLE, FIXTURE_PLUGIN } from '../support/plugin-market.mjs'
 import { assertProcessStopped } from '../support/process.mjs'
 
-const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux-bundle']
+const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux-bundle', '@deepseek-ai/dsh-experimental-session-titles-bundle']
 const DEFAULT_PLUGIN_INDEX_URL = 'https://raw.githubusercontent.com/gengwg/dsh-linux/main/packaging/plugin-index.json'
 const offerRecordPath = (dir) => join(dir, '.plugin-market-default.json')
 const fixture = resolve(import.meta.dirname, '../support/mcp-fixture.mjs')

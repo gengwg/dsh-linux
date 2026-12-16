@@ -10,7 +10,7 @@
     "test:e2e": "node --test --test-concurrency=1 --test-timeout=300000 test/e2e/*.test.mjs",
     "test:ubuntu": "test/container/run-in-ubuntu.sh ubuntu:26.04 && test/container/run-in-ubuntu.sh ubuntu:24.04",
     "start": "shell/node_modules/.bin/electron shell --no-sandbox",
-    "build": "cd shell && npx electron-builder --config electron-builder.config.cjs --linux deb",
+    "build": "node scripts/patch-account-launcher.mjs runtime && node scripts/patch-session-title.mjs runtime && cd shell && npx electron-builder --config electron-builder.config.cjs --linux deb",
     "upgrade:stable": "node pipeline/upgrade.mjs --channel stable --build",
     "upgrade:edge": "node pipeline/upgrade.mjs --channel edge --build"
   }

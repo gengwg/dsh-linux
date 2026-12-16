@@ -149,6 +149,8 @@ Release PRs must use the branch `release/v<version>` and the title `Prepare v<ve
 
 Built in: dsh's official bundles plus this repo's bundle and plugins. Every third-party binary is pinned with its owner's checksum in `packaging/sources.json`.
 
+Conversation-following titles is on for new profiles. Existing profiles keep the selection they already have: an enabled bundle stays on, while a disabled or never-enabled one stays off. Disabling a default in Plugins is recorded and is not reversed by an upgrade. To stop all-prompts title requests on a downgrade, disable Conversation-following titles in Plugins too; downgrading the app alone does not change the profile's selection.
+
 ### Discover and DSH Linux Curated
 
 dsh's experimental Custom plugin indexes bundle is on by default and adds a **Discover** tab to the Plugins page. On first start the app adds one index source to it, **DSH Linux Curated** (`https://raw.githubusercontent.com/gengwg/dsh-linux/main/packaging/plugin-index.json`). It is a community catalog kept by this project, not a DeepSeek product. Being listed means this project admitted the plugin; it is not a security audit and does not mean the plugin is safe. An installed plugin's host code runs with your permissions, outside the command sandbox. Every install is your choice: Discover asks first and shows the exact package, or Git repository and commit, then dsh checks compatibility, and dependency build scripts need their own approval. Nothing installs or updates by itself.
