@@ -138,7 +138,9 @@ test('the real-account check does not run from unreviewed files, and says why', 
 
 test('a real-account check that throws still notifies', async () => {
   const { out } = notices({ stable: {} }, { stable: built('1.1.0', 't2') }, host)
-  const { notices: [n] } = await liveCheckNotices(out, { checkout: () => ({ ok: true }), check: async () => { throw new Error('secret-tool failed: <b>locked</b>') } })
+  const result = await liveCheckNotices(out, { checkout: () => ({ ok: true }), check: async () => { throw new Error('secret-tool failed: <b>locked</b>') } })
+  const [n] = result.notices
+  assert.equal(result.checked, undefined, 'a run that never completed is retried with the next build notice')
   assert.equal(n.urgency, 'critical')
   assert.match(n.body, /^secret-tool failed: /)
   assert.doesNotMatch(n.body, /[<>]/)

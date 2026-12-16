@@ -106,9 +106,10 @@ export async function checkGitLab({ run, gitlab }) {
   return pass('GitLab', `${project} ${branch}: ${plural(listing.length, 'open merge request')}`)
 }
 
-export async function checkModel({ fetch, model, key, baseUrl }) {
+export async function checkModel({ fetch, model, key, keyError, baseUrl }) {
   const credential = PROVIDERS.find((p) => p.defaultModel.provider === model?.provider)?.credential
   if (!baseUrl) return skip('Model', `${model?.provider ?? 'no default model'}: only ${Object.keys(CHAT_COMPLETIONS).join(', ')} is checked`)
+  if (keyError) return fail('Model', `keyring lookup of ${credential ?? 'the API key'} failed (locked or unavailable)`)
   if (!key) return fail('Model', `no ${credential ?? 'API key'} in the keyring`)
   if (!headerSafe(key)) return fail('Model', `the stored ${credential ?? 'API key'} has characters a request header cannot carry`)
   const label = `${model.provider} ${model.model}`
@@ -128,8 +129,9 @@ export async function checkModel({ fetch, model, key, baseUrl }) {
   }
 }
 
-export async function checkGrafana({ fetch, url, token }) {
+export async function checkGrafana({ fetch, url, token, tokenError }) {
   if (!url) return skip('Grafana', 'no grafanaUrl in settings')
+  if (tokenError) return fail('Grafana', 'keyring lookup of GRAFANA_MCP_TOKEN failed (locked or unavailable)')
   if (!token) return fail('Grafana', 'no GRAFANA_MCP_TOKEN in the keyring')
   if (!headerSafe(token)) return fail('Grafana', 'the stored GRAFANA_MCP_TOKEN has characters a request header cannot carry')
   const host = new URL(url).host
@@ -163,16 +165,22 @@ export async function liveChecks({ version }) {
   const configPath = join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'dsh-linux/live-check.json')
   const config = existsSync(configPath) ? JSON.parse(readFileSync(configPath, 'utf8')) : {}
   const keyring = new SecretTool()
-  const secret = async (name) => (name ? (await keyring.lookup('ref', name).catch(() => undefined))?.trim() : undefined)
+  // A lookup that fails (locked keyring, no service) is reported as such, not as a missing key.
+  const secret = async (name) => {
+    if (!name) return {}
+    try { return { value: (await keyring.lookup('ref', name))?.trim() } } catch { return { error: true } }
+  }
   const model = settings.defaultModel
   const credential = PROVIDERS.find((p) => p.defaultModel.provider === model?.provider)?.credential
+  const key = await secret(credential)
+  const token = await secret('GRAFANA_MCP_TOKEN')
   let query
   try { query = candidateQuery(version) } catch (error) { query = error }
   return [
     query instanceof Error ? fail('GitHub', firstLine(query.message)) : await checkGitHub({ run, query, repo: config.github ?? { owner: 'gengwg', name: 'dsh-linux', branch: 'main' } }),
     await checkGitLab({ run, gitlab: config.gitlab }),
-    await checkModel({ fetch, model, key: await secret(credential), baseUrl: CHAT_COMPLETIONS[model?.provider] }),
-    await checkGrafana({ fetch, url: grafanaUrl(settings.grafanaUrl), token: await secret('GRAFANA_MCP_TOKEN') }),
+    await checkModel({ fetch, model, key: key.value, keyError: key.error, baseUrl: CHAT_COMPLETIONS[model?.provider] }),
+    await checkGrafana({ fetch, url: grafanaUrl(settings.grafanaUrl), token: token.value, tokenError: token.error }),
   ]
 }
 

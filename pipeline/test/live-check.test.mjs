@@ -122,3 +122,10 @@ test('a request that throws is reported by kind, without its message', async () 
   const grafana = await checkGrafana({ fetch, url: 'https://grafana.example.com', token: 'glsa_secret' })
   assert.deepEqual([model.detail, grafana.detail], ['openrouter m: ENOTFOUND', 'grafana.example.com search: ENOTFOUND'])
 })
+
+test('a keyring lookup that fails is reported as such, not as a missing key', async () => {
+  const fetch = async () => { throw new Error('unreachable') }
+  const model = await checkModel({ fetch, model: { provider: 'openrouter', model: 'm' }, keyError: true, baseUrl: 'https://openrouter.ai/api/v1' })
+  const grafana = await checkGrafana({ fetch, url: 'https://grafana.example.com', tokenError: true })
+  assert.deepEqual([model.detail, grafana.detail], ['keyring lookup of OPENROUTER_API_KEY failed (locked or unavailable)', 'keyring lookup of GRAFANA_MCP_TOKEN failed (locked or unavailable)'])
+})

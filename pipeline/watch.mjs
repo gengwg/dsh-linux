@@ -90,11 +90,13 @@ export async function liveCheckNotices(out, { checked, checkout, check }) {
       notices.push({ urgency: 'normal', title: `DSH for Linux: real-account check for dsh ${candidate} skipped`, body: noMarkup(reviewed.detail) })
       continue
     }
-    checked = candidate
+    // Recorded only once a run completes; a skipped or failed start is retried
+    // with the next build notice.
     try {
       notices.push(summary(candidate, await check(candidate)))
+      checked = candidate
     } catch (error) {
-      notices.push({ urgency: 'critical', title: `DSH for Linux: real-account check for dsh ${candidate} could not run`, body: plain(error.message) })
+      notices.push({ urgency: 'critical', title: `DSH for Linux: real-account check for dsh ${candidate} could not run`, body: noMarkup(error.message) })
     }
   }
   return { notices, checked }

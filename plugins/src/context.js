@@ -139,8 +139,6 @@ function grafanaAreas(value) {
   return chosen.length ? [...new Set(chosen)] : GRAFANA_DEFAULT_AREAS
 }
 
-/** A Grafana base URL: https, or plain http only for this machine. */
-
 function validHost(host) {
   return typeof host === 'string' && /^[a-z0-9.-]+(:\d+)?$/i.test(host) ? host : undefined
 }
