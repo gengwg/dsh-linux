@@ -203,7 +203,9 @@ check('regenerate presets from upstream', () => {
   const p = sh(process.execPath, [join(work, 'scripts/patch-account-launcher.mjs'), join(work, 'runtime')], { cwd: work })
   if (p.status !== 0) return { ok: false, detail: p.stderr.slice(-300) }
   const t = sh(process.execPath, [join(work, 'scripts/patch-session-title.mjs'), join(work, 'runtime')], { cwd: work })
-  return { ok: t.status === 0, detail: t.status === 0 ? undefined : t.stderr.slice(-300) }
+  if (t.status !== 0) return { ok: false, detail: t.stderr.slice(-300) }
+  const w = sh(process.execPath, [join(work, 'scripts/patch-workspace-activity-order.mjs'), join(work, 'runtime')], { cwd: work })
+  return { ok: w.status === 0, detail: w.status === 0 ? undefined : w.stderr.slice(-300) }
 })
 
 // Our plugins import upstream packages by name from the runtime's top level.
