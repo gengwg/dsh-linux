@@ -114,6 +114,29 @@ test('connectors: official endpoints, token by reference, GitHub read-only', () 
   assert.deepEqual(connectorServers({}), [])
 })
 
+test('connectors: GitLab can reuse the host glab MCP server without a token', () => {
+  const [server] = connectorServers({ connectors: ['gitlab'], gitlabTransport: 'glab', gitlabHost: 'gitlab.example.com' }, { DSH_LINUX_GLAB: '/opt/glab' })
+  assert.equal(server.name, 'gitlab')
+  assert.deepEqual(server.config, {
+    transport: 'stdio',
+    command: '/opt/glab',
+    args: ['mcp', 'serve'],
+    env: { GITLAB_HOST: 'gitlab.example.com', GLAB_CHECK_UPDATE: 'false', GLAB_SHOW_WHATS_NEW: 'false', GLAB_SEND_TELEMETRY: 'false' },
+    toolLoading: 'on-demand',
+  })
+  assert.ok(!JSON.stringify(server.config).includes('GITLAB_MCP_TOKEN'))
+
+  const [defaultGlab] = connectorServers({ connectors: ['gitlab'], gitlabTransport: 'glab', gitlabHost: 'evil.com/x?' }, {})
+  assert.equal(defaultGlab.config.command, 'glab')
+  assert.deepEqual(defaultGlab.config.env, { GLAB_CHECK_UPDATE: 'false', GLAB_SHOW_WHATS_NEW: 'false', GLAB_SEND_TELEMETRY: 'false' })
+
+  for (const gitlabTransport of ['remote', 'GLAB', '', null, 42]) {
+    const [remote] = connectorServers({ connectors: ['gitlab'], gitlabTransport }, {})
+    assert.equal(remote.config.transport, 'streamable-http', String(gitlabTransport))
+    assert.equal(remote.config.url, 'https://gitlab.com/api/v4/mcp')
+  }
+})
+
 test('connectors: Grafana runs the bundled server, token by reference, guardrails on', () => {
   const env = { DSH_LINUX_MCP_GRAFANA: '/opt/dsh-linux/resources/mcp-grafana/mcp-grafana' }
   const [grafana] = connectorServers({ connectors: ['grafana'], grafanaUrl: 'https://acme.grafana.net/' }, env)

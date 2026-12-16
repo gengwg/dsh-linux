@@ -354,6 +354,7 @@ test('app: Agent accounts manages Cursor securely', { skip }, async () => {
     assert.equal(saved(), true)
     assert.deepEqual(readJsonl(actions).filter((entry) => entry.type === 'restart'), [{ type: 'restart', enabled: true }])
 
+    await page.waitFor('!document.querySelector("#enabled").disabled', { what: 'delegation control ready after enabling' })
     await page.evaluate('document.querySelector("#result").textContent = ""; document.querySelector("#enabled").click()')
     await page.waitFor('document.querySelector("#result").textContent.includes("Delegation setting saved")', { what: 'delegation disabled' })
     assert.equal(saved(), false)
@@ -1114,6 +1115,12 @@ test('app: first run, one pasted OpenRouter key, keyring, ready to chat', { skip
     assert.match(text, /~\/\.claude\/CLAUDE\.md/)
     assert.match(text, /grafana/, 'MCP servers from other tools are offered')
     assert.equal(await setup.evaluate('document.querySelector("#mcp input").checked'), false, 'imports must be opt-in')
+    assert.equal(await setup.evaluate('document.getElementById("gitlab-transport").value'), 'remote')
+    await setup.evaluate('(() => { const select = document.getElementById("gitlab-transport"); select.value = "glab"; select.dispatchEvent(new Event("change")); return true })()')
+    assert.equal(await setup.evaluate('document.getElementById("gitlab").hidden'), true)
+    assert.equal(await setup.evaluate('document.getElementById("gitlab-glab-hint").hidden'), false)
+    await setup.evaluate('(() => { const select = document.getElementById("gitlab-transport"); select.value = "remote"; select.dispatchEvent(new Event("change")); return true })()')
+    assert.equal(await setup.evaluate('document.getElementById("gitlab").hidden'), false)
     // Upstream's thin scrollbar, and a bottom bar as wide as the window, not the column.
     assert.equal(await setup.evaluate('innerWidth - document.documentElement.clientWidth'), 5, 'the page scrollbar is not upstream\'s')
     const bar = JSON.parse(await setup.evaluate('JSON.stringify((({ left, right }) => ({ left, right, width: document.documentElement.clientWidth }))(document.querySelector(".actions").parentElement.getBoundingClientRect()))'))

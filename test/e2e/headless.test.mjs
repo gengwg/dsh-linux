@@ -13,6 +13,7 @@ import { makeHome, runDsh, mockProviderPatch, vendorEngram, approveImports, runt
 
 const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-headless', 'dsh-linux-bundle', '@deepseek-ai/dsh-experimental-forge-bundle']
 const fixture = resolve(import.meta.dirname, '../support/mcp-fixture.mjs')
+const glabFixture = resolve(import.meta.dirname, '../support/glab-mcp-fixture.mjs')
 const readLog = (path) => (existsSync(path) ? readFileSync(path, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse) : [])
 
 async function scenario({ rules, files = {}, settings, extraEnv = {}, wrap, prompts, userPatch = '', setup }) {
@@ -140,6 +141,31 @@ test('connectors: imported MCP server, reads run, writes are held for approval',
     assert.match(results[0].stdout, /WRITE-HELD/)
     const calls = readLog(join(h.home, 'fixture.jsonl')).map((c) => c.tool)
     assert.deepEqual(calls, ['list_items'], 'the read should run and the unapproved write must never reach the server')
+  } finally { h.cleanup() }
+})
+
+test('connectors: glab transport loads tools on demand, runs reads and holds writes', async () => {
+  const { h, results, requests } = await scenario({
+    rules: [
+      { when: 'check merge requests', reply: { tool: 'mcp__gitlab__load_tools', args: { tools: ['glab_mr_list', 'glab_mr_update'] } } },
+      { when: 'Loaded:', reply: { tool: 'mcp__gitlab__glab_mr_list', args: { flags: { repo: 'group/project' } } } },
+      { when: 'MR-CANARY', reply: { tool: 'mcp__gitlab__glab_mr_update', args: { flags: { repo: 'group/project' } } } },
+      { when: (text) => /approv/i.test(text), reply: { text: 'WRITE-HELD' } },
+    ],
+    settings: { connectors: ['gitlab'], gitlabTransport: 'glab', gitlabHost: 'gitlab.example.com' },
+    extraEnv: (h) => ({ DSH_LINUX_GLAB: glabFixture, FIXTURE_LOG: join(h.home, 'glab.jsonl') }),
+    prompts: ['check merge requests'],
+  })
+  try {
+    assert.equal(results[0].code, 0, results[0].stderr)
+    assert.match(results[0].stdout, /WRITE-HELD/, `${results[0].stderr}\nfixture: ${JSON.stringify(readLog(join(h.home, 'glab.jsonl')))}`)
+    const eager = requests[0].tools.map((t) => t.function.name).filter((name) => name.startsWith('mcp__gitlab__'))
+    assert.deepEqual(eager, ['mcp__gitlab__load_tools'])
+    const calls = readLog(join(h.home, 'glab.jsonl'))
+    assert.deepEqual(calls.filter((call) => call.tool).map((call) => call.tool), ['glab_mr_list'], 'the unapproved update must never reach glab')
+    assert.equal(calls[0].event, 'initialize', 'the fixture must start through DSH')
+    assert.ok(calls.every((call) => call.host === 'gitlab.example.com'))
+    assert.deepEqual(calls.find((call) => call.tool)?.args, { flags: { repo: 'group/project' } })
   } finally { h.cleanup() }
 })
 

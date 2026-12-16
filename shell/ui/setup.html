@@ -42,11 +42,17 @@
       <ul id="mcp"></ul>
     </div>
     <h3>Connectors (optional)</h3>
-    <p class="hint">Official servers, signed in with your own token. Reads run freely; anything that writes asks you first.</p>
+    <p class="hint">Official servers, using your own login or token. Reads run freely; anything that writes asks you first.</p>
     <label for="github">GitHub token <span class="src">read-only to start</span></label>
     <input id="github" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_…">
-    <label for="gitlab" class="spaced">GitLab token <span class="src">fine-grained, with MCP access</span></label>
+    <label for="gitlab-transport" class="spaced">GitLab connection</label>
+    <select id="gitlab-transport">
+      <option value="remote">Remote MCP (token)</option>
+      <option value="glab">Existing glab login (1.130 or earlier)</option>
+    </select>
+    <label for="gitlab" id="gitlab-token-label" class="spaced">GitLab token <span class="src">fine-grained, with MCP access</span></label>
     <input id="gitlab" type="password" autocomplete="off" spellcheck="false" placeholder="glpat-…">
+    <p id="gitlab-glab-hint" class="hint" hidden>Uses <code>glab mcp serve</code> and your existing login; no second token. GitLab removed this experimental server in glab 1.131, so remote MCP is the supported option for newer versions.</p>
     <label for="grafana-url" class="spaced">Grafana URL <span class="src">Cloud or self-hosted</span></label>
     <input id="grafana-url" type="url" autocomplete="off" spellcheck="false" placeholder="https://yours.grafana.net">
     <label for="grafana" class="spaced">Grafana service account token <span class="src">Viewer to read, Editor to change</span></label>

@@ -102,6 +102,10 @@ function countSkills(dir) {
   try { return readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory() && existsSync(join(dir, d.name, 'SKILL.md'))).length } catch { return 0 }
 }
 
+export function glabMcpAvailable(env = process.env) {
+  return spawnSync(env.DSH_LINUX_GLAB || 'glab', ['mcp', 'serve', '--help'], { timeout: 5000, stdio: 'ignore' }).status === 0
+}
+
 export async function setupState({ runtimeDir, env = process.env, useKeyring, dshHome }) {
   const home = env.HOME || homedir()
   const context = await loadContextModule(runtimeDir)
@@ -123,6 +127,7 @@ export async function setupState({ runtimeDir, env = process.env, useKeyring, ds
     sessionErrors: discovery.errors,
     mcpImports: (current.mcpImports ?? []).map((e) => (typeof e === 'string' ? e : e?.name)).filter(Boolean),
     connectors: current.connectors ?? [],
+    gitlabTransport: current.gitlabTransport === 'glab' ? 'glab' : 'remote',
     grafanaUrl: typeof current.grafanaUrl === 'string' ? current.grafanaUrl : '',
     keyring: useKeyring,
     ollamaModels: await detectOllama(),
@@ -168,9 +173,16 @@ export async function checkConnectorToken({ url, token, label, scopeHint, timeou
  *   { kind: 'ollama', model, mcpImports, copyLegacy }
  *   { kind: 'skip', mcpImports, copyLegacy }
  */
-export async function applySetup(choice, { runtimeDir, env = process.env, useKeyring, dshHome, checkToken = checkConnectorToken }) {
+export async function applySetup(choice, { runtimeDir, env = process.env, useKeyring, dshHome, checkToken = checkConnectorToken, checkGlab = glabMcpAvailable }) {
   const settings = await loadSettingsModule(runtimeDir)
   const context = await loadContextModule(runtimeDir)
+  const current = settings.readSettings(env)
+  const gitlabTransport = choice.gitlabTransport === undefined
+    ? (current.gitlabTransport === 'glab' ? 'glab' : 'remote')
+    : (choice.gitlabTransport === 'glab' ? 'glab' : 'remote')
+  if (choice.gitlabTransport === 'glab' && !await checkGlab(env)) {
+    throw new Error('This needs glab 1.130 or earlier with `glab mcp serve`. Choose remote MCP instead, or install a compatible glab.')
+  }
   // Consent covers the server as it is configured right now (its fingerprint).
   const picked = new Set(Array.isArray(choice.mcpImports) ? choice.mcpImports.filter((n) => typeof n === 'string') : [])
   const mcpImports = context.discoverMcpServers(env, env.HOME || homedir()).filter((s) => picked.has(s.name) && !s.unsupported)
@@ -182,11 +194,10 @@ export async function applySetup(choice, { runtimeDir, env = process.env, useKey
     const selected = await sources.resolveSelections({ env, selections: choice.sessionImports })
     sessionImportQueue = store.mergeImportQueue(store.readImportStore(env).queue, selected)
   }
-  const change = { setupDone: true, mcpImports }
+  const change = { setupDone: true, mcpImports, gitlabTransport }
   if (sessionImportQueue) change.sessionImportQueue = sessionImportQueue
   if (choice.copyLegacy && useKeyring) await copyLegacyToKeyring(await legacyCredentials({ dshHome, runtimeDir }))
   // Connector tokens: stored like provider keys, enabled by name.
-  const current = settings.readSettings(env)
   const connectors = new Set(current.connectors ?? [])
   // Grafana needs its URL too; a blank field keeps the saved one.
   const typedUrl = typeof choice.grafanaUrl === 'string' ? choice.grafanaUrl.trim() : ''
@@ -198,6 +209,7 @@ export async function applySetup(choice, { runtimeDir, env = process.env, useKey
   // Check every token before storing any, so a refused one leaves nothing half-saved.
   const tokens = []
   for (const [id, field] of [['github', 'githubToken'], ['gitlab', 'gitlabToken'], ['grafana', 'grafanaToken']]) {
+    if (id === 'gitlab' && gitlabTransport === 'glab') continue
     const token = typeof choice[field] === 'string' ? choice[field].trim() : ''
     if (!token) continue
     const connector = context.CONNECTORS[id]
@@ -215,6 +227,7 @@ export async function applySetup(choice, { runtimeDir, env = process.env, useKey
     await storeCredential({ name: credential, value: token, useKeyring, dshHome, runtimeDir })
     connectors.add(id)
   }
+  if (choice.gitlabTransport === 'glab') connectors.add('gitlab')
   change.connectors = [...connectors]
   // Only the first provider, or a new model of the same one, sets the default:
   // a key added later (DeepSeek for web search, say) must not move every new session.

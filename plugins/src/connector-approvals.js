@@ -25,10 +25,51 @@ export const GRAFANA_READ_TOOLS = [
 export const GITLAB_READ_TOOLS = ['list_merge_requests', 'get_merge_request', 'get_commit', 'validate_ci_file']
   .map((tool) => `mcp__gitlab__${tool}`)
 
+// glab's MCP server does not set readOnlyHint. Keep this list bounded to
+// commands that only read remote data. auth_status can print tokens, CI lint
+// can read and upload Host files, and generic API/download commands are not
+// reads. Unknown commands and arguments ask.
+export const GLAB_READ_TOOLS = [
+  'load_tools',
+  'glab_mr_list', 'glab_mr_view', 'glab_mr_diff', 'glab_issue_list', 'glab_issue_view',
+  'glab_ci_list', 'glab_ci_get', 'glab_ci_status', 'glab_ci_trace',
+  'glab_mr_approvers', 'glab_mr_issues', 'glab_incident_list', 'glab_incident_view', 'glab_issue_board_view',
+  'glab_iteration_list', 'glab_label_get', 'glab_label_list', 'glab_milestone_get', 'glab_milestone_list',
+  'glab_release_list', 'glab_release_view', 'glab_repo_contributors', 'glab_repo_list', 'glab_repo_search', 'glab_repo_view',
+  'glab_schedule_list', 'glab_search_semantic', 'glab_todo_list', 'glab_user_events', 'glab_version',
+].map((tool) => `mcp__gitlab__${tool}`)
+
+// Positional args cannot smuggle flags, and only flags whose meaning is
+// read-only across these commands are allowed. Everything else asks instead
+// of trusting a safe command name (for example, --show-token or --web).
+const GLAB_READ_FLAGS = new Set([
+  'repo', 'output', 'page', 'per-page', 'limit', 'offset', 'all', 'state', 'status', 'ref',
+  'search', 'sort', 'order', 'author', 'assignee', 'label', 'milestone', 'draft', 'group',
+  'id', 'iid', 'job-id', 'pipeline-id', 'format', 'fields', 'filter', 'type', 'scope',
+  'since', 'until', 'before', 'after', 'branch', 'tag', 'sha', 'namespace', 'project',
+  'comments', 'include', 'exclude', 'archived', 'visibility', 'owned', 'starred', 'simple', 'statistics',
+])
+
+function glabArgumentsAreReads(args) {
+  if (args === undefined) return true
+  if (!args || typeof args !== 'object' || Array.isArray(args)) return false
+  for (const [key, value] of Object.entries(args)) {
+    if (key === 'limit' || key === 'offset') {
+      if (typeof value !== 'number' || !Number.isFinite(value)) return false
+    } else if (key === 'args') {
+      if (!Array.isArray(value) || value.some((arg) => typeof arg !== 'string' || arg.startsWith('-'))) return false
+    } else if (key === 'flags') {
+      if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+      if (Object.keys(value).some((flag) => !GLAB_READ_FLAGS.has(flag.replaceAll('_', '-')))) return false
+    } else return false
+  }
+  return true
+}
+
 export const Config = z.object({
   trustedServers: z.array(z.string()).default(['memory'])
     .description('MCP server names whose tools never ask, such as the local memory store.'),
-  readTools: z.array(z.string()).default([...GRAFANA_READ_TOOLS, ...GITLAB_READ_TOOLS])
+  readTools: z.array(z.string()).default([...GRAFANA_READ_TOOLS, ...GITLAB_READ_TOOLS, ...GLAB_READ_TOOLS])
     .description('Full tool names (mcp__server__tool) to treat as reads regardless of their name.'),
   askTools: z.array(z.string()).default([])
     .description('Full tool names that always ask, even when their name looks like a read.'),
@@ -158,7 +199,14 @@ export function decide(exec, config) {
   }
   if (config.trustedServers.some((server) => matchesServer(exec.name, server))) return { action: 'pass' }
   if (config.askTools.includes(exec.name)) return { action: 'ask', parsed }
-  if (config.readTools.includes(exec.name) || parsed.tool === LOADER) return { action: 'pass' }
+  if (parsed.tool === LOADER) return { action: 'pass' }
+  if (config.readTools.includes(exec.name)) {
+    if (parsed.tool.startsWith('glab_') && !glabArgumentsAreReads(exec.arguments)) return { action: 'ask', parsed }
+    return { action: 'pass' }
+  }
+  // glab prefixes every command with glab_, so a later "get", "list" or
+  // "read" is not proof of safety. Only the reviewed full names above pass.
+  if (parsed.tool.startsWith('glab_')) return { action: 'ask', parsed }
   return classify(parsed.tool) === 'read' ? { action: 'pass' } : { action: 'ask', parsed }
 }
 
