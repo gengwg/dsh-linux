@@ -22,9 +22,11 @@ function fixture(t) {
   const dir = mkdtempSync(join(tmpdir(), 'host-process-'))
   const fake = join(dir, 'fake-dsh.mjs')
   const marker = join(dir, 'started')
+  const execArgv = join(dir, 'exec-argv.json')
   writeFileSync(fake, `
     import { appendFileSync } from 'node:fs'
     appendFileSync(${JSON.stringify(marker)}, (process.env.DSH_LINUX_HOST_OWNER || 'missing') + '\\n')
+    appendFileSync(${JSON.stringify(execArgv)}, JSON.stringify(process.execArgv))
     setTimeout(() => {
       process.stdout.write('dsh web: http://127.0.0.1:4567/?token=${TOKEN.slice(0, 20)}')
       setTimeout(() => process.stdout.write('${TOKEN.slice(20)}\\n'), 20)
@@ -32,7 +34,7 @@ function fixture(t) {
     setInterval(() => {}, 1000)
   `)
   t.after(() => rmSync(dir, { recursive: true, force: true }))
-  return { dir, fake, marker }
+  return { dir, fake, marker, execArgv }
 }
 
 function start(t, f, stateDir = join(f.dir, 'state')) {
@@ -80,6 +82,15 @@ test('supervisor publishes starting before DSH and ready with private redacted c
   try { process.kill(-host.child.pid, 'SIGTERM') } catch {}
   assert.equal((await host.done).signal, null)
   await waitFor(() => !existsSync(join(stateDir, 'host/lock')), 'owned lock cleanup')
+})
+
+test('supervisor starts DSH with system CA support', async (t) => {
+  const f = fixture(t)
+  const host = start(t, f)
+  const execArgv = await waitFor(() => JSON.parse(readFileSync(f.execArgv, 'utf8')), 'DSH exec argv')
+  assert.ok(execArgv.includes('--use-system-ca'))
+  try { process.kill(-host.child.pid, 'SIGTERM') } catch {}
+  await host.done
 })
 
 test('a second supervisor cannot claim a live lifetime lock or start another DSH', async (t) => {
