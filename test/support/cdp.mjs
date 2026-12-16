@@ -160,9 +160,11 @@ async function connect(wsUrl, url) {
   await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej })
   let id = 0
   const pending = new Map()
+  const events = []
   ws.onmessage = (ev) => {
     const msg = JSON.parse(ev.data)
     if (msg.id && pending.has(msg.id)) { pending.get(msg.id)(msg); pending.delete(msg.id) }
+    else events.push(msg)
   }
   // A renderer that stops answering, or a page that goes away, must fail the
   // call that waited on it: an unanswered call otherwise hangs the whole run.
@@ -211,5 +213,5 @@ async function connect(wsUrl, url) {
       await send('Input.dispatchKeyEvent', { type: 'keyUp', key: ch, code, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode })
     }
   }
-  return { url, send, evaluate, waitFor, typeInto, press, typeKeys, close: () => ws.close() }
+  return { url, send, evaluate, waitFor, typeInto, press, typeKeys, events, close: () => ws.close() }
 }
