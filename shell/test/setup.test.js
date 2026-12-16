@@ -132,13 +132,15 @@ test('an unusable glab rejects setup before settings or other credentials are wr
   } finally { rmSync(home, { recursive: true, force: true }) }
 })
 
-test('glab availability probes the MCP capability without authenticating', () => {
+test('glab availability probes the MCP capability without authenticating', async () => {
   const home = mkdtempSync(join(tmpdir(), 'setup-glab-probe-'))
   const glab = join(home, 'glab')
   try {
     writeFileSync(glab, '#!/bin/sh\n[ "$1 $2 $3" = "mcp serve --help" ]\n', { mode: 0o755 })
-    assert.equal(glabMcpAvailable({ DSH_LINUX_GLAB: glab }), true)
-    assert.equal(glabMcpAvailable({ DSH_LINUX_GLAB: join(home, 'missing') }), false)
+    const pending = glabMcpAvailable({ DSH_LINUX_GLAB: glab })
+    assert.equal(typeof pending.then, 'function')
+    assert.equal(await pending, true)
+    assert.equal(await glabMcpAvailable({ DSH_LINUX_GLAB: join(home, 'missing') }), false)
   } finally { rmSync(home, { recursive: true, force: true }) }
 })
 

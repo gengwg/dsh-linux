@@ -103,7 +103,9 @@ function countSkills(dir) {
 }
 
 export function glabMcpAvailable(env = process.env) {
-  return spawnSync(env.DSH_LINUX_GLAB || 'glab', ['mcp', 'serve', '--help'], { timeout: 5000, stdio: 'ignore' }).status === 0
+  return new Promise((resolve) => {
+    execFile(env.DSH_LINUX_GLAB || 'glab', ['mcp', 'serve', '--help'], { timeout: 5000, stdio: 'ignore' }, (error) => resolve(!error))
+  })
 }
 
 export async function setupState({ runtimeDir, env = process.env, useKeyring, dshHome }) {

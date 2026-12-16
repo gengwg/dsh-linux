@@ -31,12 +31,9 @@ export const GITLAB_READ_TOOLS = ['list_merge_requests', 'get_merge_request', 'g
 // reads. Unknown commands and arguments ask.
 export const GLAB_READ_TOOLS = [
   'load_tools',
-  'glab_mr_list', 'glab_mr_view', 'glab_mr_diff', 'glab_issue_list', 'glab_issue_view',
-  'glab_ci_list', 'glab_ci_get', 'glab_ci_status', 'glab_ci_trace',
-  'glab_mr_approvers', 'glab_mr_issues', 'glab_incident_list', 'glab_incident_view', 'glab_issue_board_view',
-  'glab_iteration_list', 'glab_label_get', 'glab_label_list', 'glab_milestone_get', 'glab_milestone_list',
-  'glab_release_list', 'glab_release_view', 'glab_repo_contributors', 'glab_repo_list', 'glab_repo_search', 'glab_repo_view',
-  'glab_schedule_list', 'glab_search_semantic', 'glab_todo_list', 'glab_user_events', 'glab_version',
+  'glab_mr_list', 'glab_mr_view', 'glab_mr_diff', 'glab_mr_approvers', 'glab_mr_issues',
+  'glab_issue_list', 'glab_issue_view', 'glab_ci_list', 'glab_ci_get', 'glab_ci_status',
+  'glab_repo_list', 'glab_repo_search', 'glab_repo_view', 'glab_version',
 ].map((tool) => `mcp__gitlab__${tool}`)
 
 // Positionals are accepted only for commands that need an ID, repository or
@@ -50,10 +47,34 @@ const GLAB_EXTRA_READ_FLAGS = {
 }
 const GLAB_POSITIONAL_READ_TOOLS = new Set([
   'glab_mr_view', 'glab_mr_diff', 'glab_mr_approvers', 'glab_mr_issues', 'glab_issue_view',
-  'glab_ci_get', 'glab_ci_status', 'glab_ci_trace', 'glab_incident_view', 'glab_issue_board_view',
-  'glab_label_get', 'glab_milestone_get', 'glab_release_view', 'glab_repo_contributors',
-  'glab_repo_search', 'glab_repo_view', 'glab_search_semantic', 'glab_user_events',
+  'glab_ci_get', 'glab_ci_status', 'glab_repo_search', 'glab_repo_view',
 ])
+const GLAB_ID_POSITIONALS = new Set(['glab_mr_view', 'glab_mr_diff', 'glab_mr_approvers', 'glab_mr_issues', 'glab_issue_view', 'glab_ci_get'])
+const GLAB_REPO = /^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)+$/
+const GLAB_UNSAFE_TEXT = /[\u0000-\u001f\u007f]/
+
+function glabSafeText(value) {
+  return typeof value === 'string' && value.trim() !== '' && !value.startsWith('-') && !GLAB_UNSAFE_TEXT.test(value)
+}
+
+function glabFlagValueIsRead(flag, value) {
+  if (flag === 'output') return value === 'json' || value === 'text'
+  if (flag === 'repo') return typeof value === 'string' && GLAB_REPO.test(value)
+  if (['page', 'per_page', 'limit', 'offset'].includes(flag)) return Number.isInteger(value) && value >= 0
+  if (flag === 'draft') return typeof value === 'boolean'
+  if (['state', 'search', 'sort', 'order', 'author', 'assignee', 'label', 'milestone', 'source_branch', 'target_branch', 'status', 'ref'].includes(flag)) {
+    return Array.isArray(value) ? value.every(glabSafeText) : glabSafeText(value)
+  }
+  return false
+}
+
+function glabPositionalsAreReads(tool, args) {
+  if (args.length === 0) return true
+  if (args.length > 1 || !GLAB_POSITIONAL_READ_TOOLS.has(tool) || args.some((arg) => !glabSafeText(arg))) return false
+  if (GLAB_ID_POSITIONALS.has(tool)) return /^\d+$/.test(args[0])
+  if (tool === 'glab_repo_view') return GLAB_REPO.test(args[0])
+  return true
+}
 
 function glabArgumentsAreReads(exec, tool) {
   const args = exec.arguments
@@ -62,14 +83,12 @@ function glabArgumentsAreReads(exec, tool) {
   const allowedFlags = new Set([...GLAB_READ_FLAGS, ...(GLAB_EXTRA_READ_FLAGS[tool] ?? [])])
   for (const [key, value] of Object.entries(args)) {
     if (key === 'limit' || key === 'offset') {
-      if (typeof value !== 'number' || !Number.isFinite(value)) return false
+      if (!Number.isInteger(value) || value < 0) return false
     } else if (key === 'args') {
-      if (!Array.isArray(value)) return false
-      if (value.length > 0 && (!GLAB_POSITIONAL_READ_TOOLS.has(tool) || value.length > 1)) return false
-      if (value.some((arg) => typeof arg !== 'string' || arg.startsWith('-'))) return false
+      if (!Array.isArray(value) || !glabPositionalsAreReads(tool, value)) return false
     } else if (key === 'flags') {
       if (!value || typeof value !== 'object' || Array.isArray(value)) return false
-      if (Object.keys(value).some((flag) => flag.includes('-') || !allowedFlags.has(flag))) return false
+      if (Object.entries(value).some(([flag, flagValue]) => flag.includes('-') || !allowedFlags.has(flag) || !glabFlagValueIsRead(flag, flagValue))) return false
     } else return false
   }
   return true

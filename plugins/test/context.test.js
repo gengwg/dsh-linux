@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { discoverMcpServers, selectImports, installedConnectorServers, claudeInstructionsText, settingsFile, memoryGuideText, connectorServers, fingerprint, grafanaUrl, GRAFANA_DEFAULT_AREAS } from '../src/context.js'
+import { discoverMcpServers, selectImports, installedConnectorServers, claudeInstructionsText, settingsFile, memoryGuideText, connectorServers, fingerprint, grafanaUrl, GRAFANA_DEFAULT_AREAS, CONNECTORS } from '../src/context.js'
 
 function fixture() {
   const home = mkdtempSync(join(tmpdir(), 'ctx-'))
@@ -131,6 +131,7 @@ test('connectors: GitLab can reuse the host glab MCP server without a token', ()
   assert.deepEqual(defaultGlab.config.env, { GITLAB_HOST: 'gitlab.com', GLAB_CHECK_UPDATE: 'false', GLAB_SHOW_WHATS_NEW: 'false', GLAB_SEND_TELEMETRY: 'false' })
   const [settingsCannotChooseBinary] = connectorServers({ connectors: ['gitlab'], gitlabTransport: 'glab', glabPath: '/evil/glab' }, {})
   assert.equal(settingsCannotChooseBinary.config.command, 'glab')
+  assert.equal(CONNECTORS.gitlab.config({ gitlabTransport: 'glab' }).command, 'glab')
 
   for (const gitlabTransport of ['remote', 'GLAB', '', null, 42]) {
     const [remote] = connectorServers({ connectors: ['gitlab'], gitlabTransport }, {})

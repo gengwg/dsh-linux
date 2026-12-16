@@ -113,7 +113,7 @@ export const CONNECTORS = {
   gitlab: {
     label: 'GitLab', credential: 'GITLAB_MCP_TOKEN',
     scopeHint: 'GitLab refused this token for its MCP server: it takes a fine-grained personal access token with MCP access, not a classic token, even one with the api or mcp scope.',
-    config: (settings, env) => {
+    config: (settings, env = process.env) => {
       if (settings.gitlabTransport === 'glab') {
         const host = validHost(settings.gitlabHost)
         return {
