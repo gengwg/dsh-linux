@@ -451,7 +451,10 @@ test('app: Agent accounts manages Cursor securely', { skip }, async () => {
     assert.equal(saved(), true)
     assert.deepEqual(readJsonl(actions).filter((entry) => entry.type === 'restart'), [{ type: 'restart', enabled: true }])
 
-    await page.evaluate('document.querySelector("#result").textContent = ""; document.querySelector("#enabled").click()')
+    // The saved message appears before the status refresh re-enables the checkbox;
+    // a click while it is disabled is dropped.
+    await page.evaluate('document.querySelector("#result").textContent = ""')
+    await page.waitFor('(() => { const box = document.querySelector("#enabled"); if (box.disabled) return false; box.click(); return true })()', { what: 'the delegation checkbox to re-enable' })
     await page.waitFor('document.querySelector("#result").textContent.includes("Delegation setting saved")', { what: 'delegation disabled' })
     assert.equal(saved(), false)
     assert.deepEqual(readJsonl(actions).filter((entry) => entry.type === 'restart'), [{ type: 'restart', enabled: true }, { type: 'restart', enabled: false }])
