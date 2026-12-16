@@ -165,7 +165,7 @@ jobs:
           if [ ! -e plugins/node_modules ]; then ln -s ../runtime/node_modules plugins/node_modules; fi
           npm test
       - name: Build and verify the Debian package
-        timeout-minutes: 30
+        timeout-minutes: 45
         env:
           VERSION: ${{ steps.version.outputs.version }}
           DSH_LINUX_REAL_PLUGIN_INSTALL: 1
