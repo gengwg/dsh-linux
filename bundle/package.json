@@ -14,7 +14,7 @@
     "test": "node --test test/*.test.js"
   },
   "dependencies": {
-    "@deepseek-ai/dsh-subagent-acp": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-subagent-acp": "0.3.0-rc.3",
     "dsh-linux-plugins": "file:../plugins",
     "dsh-session-nav": "file:../session-nav"
   },
