@@ -5,8 +5,11 @@
 // fakes; this checks that the real services still answer the same way.
 // Read-only apart from the prompt, which costs a fraction of a cent.
 //   node pipeline/live-check.mjs [--candidate <version>]
-// The candidate's code never runs here: the GitHub query is read from its npm
-// tarball as text. Optional ~/.config/dsh-linux/live-check.json:
+// It loads nothing from node_modules: it reads your keyring, and the watcher
+// runs it only after checking these files match origin/main (LIVE_CHECK_FILES
+// in watch.mjs). The candidate's GitHub query is read from its npm tarball as
+// text and sent only if it is the read-only lookup this check expects.
+// Optional ~/.config/dsh-linux/live-check.json:
 //   { "github": { "owner": "o", "name": "r", "branch": "main" },
 //     "gitlab": { "host": "gitlab.example.com", "project": "group/app", "branch": "main" } }
 import { execFile, spawnSync } from 'node:child_process'
@@ -15,22 +18,25 @@ import { createRequire } from 'node:module'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
+import { SecretTool } from '../plugins/src/secret-tool.js'
 
 const repo = resolve(import.meta.dirname, '..')
-const require = createRequire(import.meta.url)
-const { PROVIDERS, readSettings } = require('../plugins/src/settings.cjs')
+const { PROVIDERS, grafanaUrl, readSettings } = createRequire(import.meta.url)('../plugins/src/settings.cjs')
 
 export const VERSION = /^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/
 // README: the GitLab provider serves hosts glab 1.122 or later is signed in to.
 export const MIN_GLAB = '1.122.0'
 // Upstream's head-branch lookup asks for this many merge requests.
 const HEAD_LOOKUP = 20
+// Kept here, not read from node_modules, so nothing outside reviewed code can
+// redirect your key. Other providers are reported as skipped.
+const CHAT_COMPLETIONS = { openrouter: 'https://openrouter.ai/api/v1' }
 const TIMEOUT = 30_000
 
 const pass = (name, detail) => ({ name, status: 'pass', detail })
 const fail = (name, detail) => ({ name, status: 'fail', detail })
 const skip = (name, detail) => ({ name, status: 'skip', detail })
-const firstLine = (text) => String(text ?? '').trim().split('\n')[0].slice(0, 160)
+const firstLine = (text) => String(text ?? '').trim().split(/[\r\n]/)[0].slice(0, 160)
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
 const older = (a, b) => {
   const [x, y] = [a, b].map((v) => v.split('.').map(Number))
@@ -38,6 +44,10 @@ const older = (a, b) => {
   return false
 }
 const parse = (stdout) => { try { return JSON.parse(stdout) } catch { return undefined } }
+// A header value: printable ASCII, no spaces or line breaks.
+const headerSafe = (value) => /^[\x21-\x7e]+$/.test(value)
+// An error thrown before or during a request may quote the header; name the kind only.
+const requestError = (error) => error?.cause?.code ?? error?.name ?? 'request failed'
 
 export function run(cmd, args) {
   return new Promise((done) => {
@@ -48,10 +58,15 @@ export function run(cmd, args) {
   })
 }
 
+// Only upstream's read-only lookup, with its three variables, is ever sent with your gh login.
 export function headQuery(source) {
   const m = /const HEAD_QUERY = `([^`]*)`/.exec(source)
   if (!m) throw new Error('HEAD_QUERY not found in the GitHub provider')
-  return m[1]
+  const query = m[1]
+  if (!/^\s*query\s*\(\s*\$owner:\s*String!,\s*\$name:\s*String!,\s*\$branch:\s*String!\s*\)\s*\{/.test(query) || /\b(mutation|subscription)\b/.test(query)) {
+    throw new Error('the candidate\'s HEAD_QUERY is not the read-only lookup this check sends')
+  }
+  return query
 }
 
 export async function checkGitHub({ run, query, repo: { owner, name, branch }, host = 'github.com' }) {
@@ -84,17 +99,19 @@ export async function checkGitLab({ run, gitlab }) {
   }
   const [settings, listing] = await Promise.all([api(`projects/${p}`), api(`projects/${p}/merge_requests?state=opened&source_branch=${encodeURIComponent(branch)}&order_by=created_at&sort=desc&per_page=${HEAD_LOOKUP}`)])
   for (const r of [settings, listing]) if (r?.failed) return fail('GitLab', r.failed)
+  // The fields upstream's findByHead parses.
   const shaped = settings && (settings.default_branch === null || typeof settings.default_branch === 'string')
-    && Array.isArray(listing) && listing.every((m) => Number.isInteger(m?.iid) && typeof m.web_url === 'string' && typeof m.source_branch === 'string' && typeof m.sha === 'string')
+    && Array.isArray(listing) && listing.every((m) => Number.isInteger(m?.iid) && Number.isInteger(m.source_project_id) && Number.isInteger(m.target_project_id))
   if (!shaped) return fail('GitLab', 'the head-branch lookup answered in a shape the provider does not parse')
   return pass('GitLab', `${project} ${branch}: ${plural(listing.length, 'open merge request')}`)
 }
 
 export async function checkModel({ fetch, model, key, baseUrl }) {
   const credential = PROVIDERS.find((p) => p.defaultModel.provider === model?.provider)?.credential
-  if (!baseUrl) return skip('Model', `${model?.provider ?? 'no default model'}: only OpenAI-compatible providers in pi-ai's catalog are checked`)
+  if (!baseUrl) return skip('Model', `${model?.provider ?? 'no default model'}: only ${Object.keys(CHAT_COMPLETIONS).join(', ')} is checked`)
   if (!key) return fail('Model', `no ${credential ?? 'API key'} in the keyring`)
-  const scrub = (text) => String(text ?? '').replaceAll(key, '[key]').slice(0, 160)
+  if (!headerSafe(key)) return fail('Model', `the stored ${credential ?? 'API key'} has characters a request header cannot carry`)
+  const label = `${model.provider} ${model.model}`
   try {
     const res = await fetch(`${baseUrl}/chat/completions`, {
       method: 'POST',
@@ -103,17 +120,18 @@ export async function checkModel({ fetch, model, key, baseUrl }) {
       signal: AbortSignal.timeout(TIMEOUT),
     })
     const body = await res.json().catch(() => undefined)
-    if (!res.ok) return fail('Model', `${model.provider} ${model.model}: HTTP ${res.status}${body?.error?.message ? ` ${scrub(body.error.message)}` : ''}`)
-    if (!Array.isArray(body?.choices) || !body.choices.length) return fail('Model', `${model.provider} ${model.model}: no choices in the reply`)
-    return pass('Model', `${model.provider} ${model.model} answered`)
+    if (!res.ok) return fail('Model', `${label}: HTTP ${res.status}${body?.error?.message ? ` ${firstLine(String(body.error.message).replaceAll(key, '[key]'))}` : ''}`)
+    if (!Array.isArray(body?.choices) || !body.choices.length) return fail('Model', `${label}: no choices in the reply`)
+    return pass('Model', `${label} answered`)
   } catch (error) {
-    return fail('Model', `${model.provider} ${model.model}: ${scrub(error.message)}`)
+    return fail('Model', `${label}: ${requestError(error)}`)
   }
 }
 
 export async function checkGrafana({ fetch, url, token }) {
   if (!url) return skip('Grafana', 'no grafanaUrl in settings')
   if (!token) return fail('Grafana', 'no GRAFANA_MCP_TOKEN in the keyring')
+  if (!headerSafe(token)) return fail('Grafana', 'the stored GRAFANA_MCP_TOKEN has characters a request header cannot carry')
   const host = new URL(url).host
   try {
     const res = await fetch(`${url}/api/search?limit=1`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' }, signal: AbortSignal.timeout(TIMEOUT) })
@@ -121,19 +139,8 @@ export async function checkGrafana({ fetch, url, token }) {
     const body = await res.json().catch(() => undefined)
     return Array.isArray(body) ? pass('Grafana', `${host} search answered`) : fail('Grafana', `${host} search: not a list`)
   } catch (error) {
-    return fail('Grafana', `${host} search: ${firstLine(error.message)}`)
+    return fail('Grafana', `${host} search: ${requestError(error)}`)
   }
-}
-
-// The watcher runs from a checkout other sessions may switch to unreviewed
-// branches; code that reads your keyring runs only from reviewed main.
-export function reviewedCheckout(dir) {
-  const git = (...args) => spawnSync('git', args, { cwd: dir, encoding: 'utf8' })
-  const branch = git('rev-parse', '--abbrev-ref', 'HEAD').stdout.trim()
-  if (branch !== 'main') return { ok: false, detail: `the checkout is on ${branch || 'no branch'}, not main` }
-  if (git('status', '--porcelain', '--untracked-files=no').stdout.trim()) return { ok: false, detail: 'the checkout has uncommitted changes' }
-  if (git('merge-base', '--is-ancestor', 'HEAD', 'origin/main').status !== 0) return { ok: false, detail: 'the checkout HEAD is not on origin/main' }
-  return { ok: true }
 }
 
 // The candidate's GitHub provider, unpacked from npm without running anything.
@@ -141,38 +148,22 @@ function candidateQuery(version) {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-live-check-'))
   try {
     const npmCli = join(repo, 'vendor', process.arch === 'arm64' ? 'arm64' : 'x64', 'node/lib/node_modules/npm/bin/npm-cli.js')
-    const packed = spawnSync(process.execPath, [npmCli, 'pack', `@deepseek-ai/dsh-experimental-forge-github@${version}`, '--pack-destination', dir, '--silent', '--ignore-scripts'], { encoding: 'utf8', timeout: 120_000 })
+    const packed = spawnSync(process.execPath, [npmCli, 'pack', `@deepseek-ai/dsh-experimental-forge-github@${version}`, '--pack-destination', dir, '--loglevel=error', '--ignore-scripts'], { encoding: 'utf8', timeout: 120_000 })
     const file = packed.stdout.trim().split('\n').at(-1)
-    if (packed.status !== 0 || !file) throw new Error(`npm pack failed: ${firstLine(packed.stderr)}`)
+    if (packed.status !== 0 || !file) throw new Error(`npm pack failed: ${firstLine(packed.stderr) || `exit ${packed.status ?? packed.signal}`}`)
     const untar = spawnSync('tar', ['-xzf', join(dir, file), '-C', dir, 'package/lib/index.js'])
     if (untar.status !== 0) throw new Error('the GitHub provider tarball has no lib/index.js')
     return headQuery(readFileSync(join(dir, 'package/lib/index.js'), 'utf8'))
   } finally { rmSync(dir, { recursive: true, force: true }) }
 }
 
-// The base URL pi-ai uses for this model, when it speaks the OpenAI API.
-function modelBaseUrl(model) {
-  const file = join(repo, 'runtime/node_modules/@earendil-works/pi-ai/dist/providers/data', `${model?.provider}.json`)
-  if (!model?.provider || !/^[a-z0-9-]+$/.test(model.provider) || !existsSync(file)) return undefined
-  const find = (node) => {
-    if (!node || typeof node !== 'object') return undefined
-    if (node.id === model.model && typeof node.baseUrl === 'string') return node
-    for (const v of Object.values(node)) { const f = find(v); if (f) return f }
-    return undefined
-  }
-  const entry = find(JSON.parse(readFileSync(file, 'utf8')))
-  return entry?.api === 'openai-completions' ? entry.baseUrl.replace(/\/+$/, '') : undefined
-}
-
 export async function liveChecks({ version }) {
   if (!VERSION.test(version ?? '')) throw new Error(`unexpected dsh version ${JSON.stringify(version)}`)
-  const { SecretTool } = await import('../plugins/src/keyring.js')
-  const { grafanaUrl } = await import('../plugins/src/context.js')
   const settings = readSettings()
   const configPath = join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'dsh-linux/live-check.json')
   const config = existsSync(configPath) ? JSON.parse(readFileSync(configPath, 'utf8')) : {}
   const keyring = new SecretTool()
-  const secret = (name) => (name ? keyring.lookup('ref', name).catch(() => undefined) : undefined)
+  const secret = async (name) => (name ? (await keyring.lookup('ref', name).catch(() => undefined))?.trim() : undefined)
   const model = settings.defaultModel
   const credential = PROVIDERS.find((p) => p.defaultModel.provider === model?.provider)?.credential
   let query
@@ -180,18 +171,9 @@ export async function liveChecks({ version }) {
   return [
     query instanceof Error ? fail('GitHub', firstLine(query.message)) : await checkGitHub({ run, query, repo: config.github ?? { owner: 'gengwg', name: 'dsh-linux', branch: 'main' } }),
     await checkGitLab({ run, gitlab: config.gitlab }),
-    await checkModel({ fetch, model, key: await secret(credential), baseUrl: modelBaseUrl(model) }),
+    await checkModel({ fetch, model, key: await secret(credential), baseUrl: CHAT_COMPLETIONS[model?.provider] }),
     await checkGrafana({ fetch, url: grafanaUrl(settings.grafanaUrl), token: await secret('GRAFANA_MCP_TOKEN') }),
   ]
-}
-
-export function summary(version, results) {
-  const failed = results.filter((r) => r.status === 'fail')
-  return {
-    urgency: failed.length ? 'critical' : 'normal',
-    title: `DSH for Linux: real-account check for dsh ${version} ${failed.length ? 'failed' : 'passed'}`,
-    body: results.map((r) => `${r.status}: ${r.name}: ${r.detail}`).join('\n'),
-  }
 }
 
 if (import.meta.main) {

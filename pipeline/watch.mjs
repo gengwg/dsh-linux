@@ -5,11 +5,10 @@
 // tested package. Nothing runs on the host but reads, and no credential lives
 // there for this.
 //   node pipeline/watch.mjs dshbuild@<host>
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { liveChecks, reviewedCheckout, summary } from './live-check.mjs'
 
 const CHANNELS = ['stable', 'edge', 'next']
 // You install from stable only; edge and next failures still warn of what stable will get.
@@ -51,23 +50,54 @@ export function notices(prev, now, host) {
   return { out, seen }
 }
 
+// The real-account check reads your keyring. It runs these files, and nothing
+// from node_modules; the shared checkout may hold another session's branch or
+// edits, so each must match origin/main byte for byte before it is loaded.
+export const LIVE_CHECK_FILES = ['pipeline/live-check.mjs', 'plugins/src/settings.cjs', 'plugins/src/secret-tool.js']
+
+// hash-object --no-filters and rev-parse run no filter, hook or fsmonitor from
+// .git/config, and refs/remotes/ cannot be shadowed by a local branch or tag.
+export function reviewedFiles(dir, files = LIVE_CHECK_FILES) {
+  const git = (...args) => spawnSync('git', ['-c', 'core.fsmonitor=false', ...args], { cwd: dir, encoding: 'utf8' })
+  for (const file of files) {
+    const reviewed = git('rev-parse', '--verify', '--quiet', `refs/remotes/origin/main:${file}`).stdout.trim()
+    const local = git('hash-object', '--no-filters', '--', file).stdout.trim()
+    if (!reviewed || local !== reviewed) return { ok: false, detail: `${file} differs from origin/main` }
+  }
+  return { ok: true }
+}
+
+// Text from GitHub, GitLab or a provider must not become notice markup.
+const noMarkup = (text) => String(text).replace(/[<>&]/g, '')
+
+export function summary(version, results) {
+  const failed = results.filter((r) => r.status === 'fail')
+  return {
+    urgency: failed.length ? 'critical' : 'normal',
+    title: `DSH for Linux: real-account check for dsh ${version} ${failed.length ? 'failed' : 'passed'}`,
+    body: results.map((r) => noMarkup(`${r.status}: ${r.name}: ${r.detail}`)).join('\n'),
+  }
+}
+
 // A newly tested stable build gets the real-account check, run here and never
-// on the build host. It reads your keyring, so it runs only from reviewed main.
-export async function liveCheckNotices(out, { checkout, check }) {
-  const result = []
-  for (const { candidate } of out.filter((n) => n.candidate)) {
+// on the build host, once per version: the host could otherwise repeat the
+// paid prompt hourly by rewriting finishedAt.
+export async function liveCheckNotices(out, { checked, checkout, check }) {
+  const notices = []
+  for (const { candidate } of out.filter((n) => n.candidate && n.candidate !== checked)) {
     const reviewed = checkout()
     if (!reviewed.ok) {
-      result.push({ urgency: 'normal', title: `DSH for Linux: real-account check for dsh ${candidate} skipped`, body: reviewed.detail })
+      notices.push({ urgency: 'normal', title: `DSH for Linux: real-account check for dsh ${candidate} skipped`, body: noMarkup(reviewed.detail) })
       continue
     }
+    checked = candidate
     try {
-      result.push(summary(candidate, await check(candidate)))
+      notices.push(summary(candidate, await check(candidate)))
     } catch (error) {
-      result.push({ urgency: 'critical', title: `DSH for Linux: real-account check for dsh ${candidate} could not run`, body: plain(error.message) })
+      notices.push({ urgency: 'critical', title: `DSH for Linux: real-account check for dsh ${candidate} could not run`, body: plain(error.message) })
     }
   }
-  return result
+  return { notices, checked }
 }
 
 // Lines starting with '@' separate channels; a report is JSON, whose lines never start with '@'.
@@ -102,10 +132,16 @@ if (import.meta.main) {
   const prev = existsSync(statePath) ? JSON.parse(readFileSync(statePath, 'utf8')) : undefined
   const now = parseRemote(text)
   const { out, seen } = notices(prev, now, host)
-  out.push(...await liveCheckNotices(out, { checkout: () => reviewedCheckout(resolve(import.meta.dirname, '..')), check: (version) => liveChecks({ version }) }))
+  const live = await liveCheckNotices(out, {
+    checked: prev?.liveChecked,
+    checkout: () => reviewedFiles(resolve(import.meta.dirname, '..')),
+    // Loaded only now, after its files matched origin/main.
+    check: async (version) => (await import('./live-check.mjs')).liveChecks({ version }),
+  })
+  out.push(...live.notices)
   for (const n of out) execFileSync('notify-send', ['--app-name=DSH for Linux', '-u', n.urgency, n.title, n.body])
   mkdirSync(dirname(statePath), { recursive: true })
-  writeFileSync(statePath, `${JSON.stringify(seen, null, 2)}\n`)
+  writeFileSync(statePath, `${JSON.stringify({ ...seen, liveChecked: live.checked }, null, 2)}\n`)
   for (const [c, { result, report }] of Object.entries(now)) console.log(plain(`${c}: ${result}, last report ${report ? `${report.candidate} ok=${report.ok} at ${report.finishedAt}` : 'none'}`))
   console.log(out.length ? `notified: ${out.map((n) => n.title).join('; ')}` : 'nothing new')
 }

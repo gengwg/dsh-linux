@@ -1,10 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { spawnSync } from 'node:child_process'
-import { headQuery, checkGitHub, checkGitLab, checkModel, checkGrafana, reviewedCheckout } from '../live-check.mjs'
+import { headQuery, checkGitHub, checkGitLab, checkModel, checkGrafana } from '../live-check.mjs'
 
 const QUERY = 'query($owner: String!, $name: String!, $branch: String!) {\n  repository(owner: $owner, name: $name) {\n    defaultBranchRef { name }\n    pullRequests(headRefName: $branch, states: OPEN, first: 20) { nodes { number isCrossRepository } }\n  }\n}'
 const SECRET = 'sk-or-v1-0123456789abcdef0123456789abcdef'
@@ -57,7 +53,7 @@ test('GitLab passes when both of the provider\'s REST reads answer as it expects
   const calls = []
   const paths = {
     'projects/group%2Fapp': { default_branch: 'main' },
-    'projects/group%2Fapp/merge_requests?state=opened&source_branch=main&order_by=created_at&sort=desc&per_page=20': [{ iid: 3, title: 't', state: 'opened', web_url: 'https://x', source_branch: 'main', sha: 'a'.repeat(40) }],
+    'projects/group%2Fapp/merge_requests?state=opened&source_branch=main&order_by=created_at&sort=desc&per_page=20': [{ iid: 3, source_project_id: 1, target_project_id: 1 }],
   }
   const run = runner({
     'glab --version': ok('glab 1.122.0 (abc)\n'),
@@ -96,18 +92,33 @@ test('the Grafana check reads one search result with the stored token', async ()
   assert.equal((await checkGrafana({ fetch, url: undefined, token: 'glsa_x' })).status, 'skip')
 })
 
-test('credentialed checks run only from a clean main that origin/main contains', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'dsh-live-guard-'))
-  const git = (...args) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: dir, encoding: 'utf8' })
-  try {
-    git('init', '-q', '-b', 'main'); writeFileSync(join(dir, 'a'), '1'); git('add', '.'); git('commit', '-q', '-m', 'one')
-    git('update-ref', 'refs/remotes/origin/main', 'HEAD')
-    assert.deepEqual(reviewedCheckout(dir), { ok: true })
-    writeFileSync(join(dir, 'a'), '2')
-    assert.match(reviewedCheckout(dir).detail, /uncommitted changes/)
-    git('checkout', '-q', '--', 'a'); git('checkout', '-q', '-b', 'agent-work')
-    assert.match(reviewedCheckout(dir).detail, /on agent-work, not main/)
-    git('checkout', '-q', 'main'); writeFileSync(join(dir, 'b'), '1'); git('add', '.'); git('commit', '-q', '-m', 'local')
-    assert.match(reviewedCheckout(dir).detail, /not on origin\/main/)
-  } finally { rmSync(dir, { recursive: true, force: true }) }
+test('a candidate query that is not the read-only lookup is never sent', () => {
+  assert.throws(() => headQuery('const HEAD_QUERY = `mutation { deleteRef(input: {refId: "x"}) { clientMutationId } }`;'), /not the read-only lookup/)
+  assert.throws(() => headQuery(`const HEAD_QUERY = \`${QUERY}\nmutation M { deleteRef(input: {refId: "x"}) { clientMutationId } }\`;`), /not the read-only lookup/)
+  assert.throws(() => headQuery('const HEAD_QUERY = `query($login: String!) { user(login: $login) { email } }`;'), /not the read-only lookup/)
+})
+
+test('GitLab fails when a merge request lacks a field the provider parses', async () => {
+  const run = runner({
+    'glab --version': ok('glab 1.122.0'),
+    'glab auth': ok(''),
+    'glab api': (args) => ok(args.at(-1).includes('merge_requests') ? [{ iid: 3, target_project_id: 1 }] : { default_branch: 'main' }),
+  })
+  assert.equal((await checkGitLab({ run, gitlab: { host: 'gitlab.example.com', project: 'group/app' } })).status, 'fail')
+})
+
+test('a stored secret with a line break is refused before any request, and never reported', async () => {
+  let called = false
+  const fetch = async () => { called = true; throw new Error('unreachable') }
+  const model = await checkModel({ fetch, model: { provider: 'openrouter', model: 'm' }, key: 'sk-or-v1-abc\rdef', baseUrl: 'https://openrouter.ai/api/v1' })
+  const grafana = await checkGrafana({ fetch, url: 'https://grafana.example.com', token: 'glsa_abc\ndef' })
+  assert.equal(called, false)
+  assert.deepEqual([model.detail, grafana.detail], ['the stored OPENROUTER_API_KEY has characters a request header cannot carry', 'the stored GRAFANA_MCP_TOKEN has characters a request header cannot carry'])
+})
+
+test('a request that throws is reported by kind, without its message', async () => {
+  const fetch = async (url, init) => { throw new TypeError(`fetch failed for ${init.headers.Authorization}`, { cause: { code: 'ENOTFOUND' } }) }
+  const model = await checkModel({ fetch, model: { provider: 'openrouter', model: 'm' }, key: SECRET, baseUrl: 'https://openrouter.ai/api/v1' })
+  const grafana = await checkGrafana({ fetch, url: 'https://grafana.example.com', token: 'glsa_secret' })
+  assert.deepEqual([model.detail, grafana.detail], ['openrouter m: ENOTFOUND', 'grafana.example.com search: ENOTFOUND'])
 })

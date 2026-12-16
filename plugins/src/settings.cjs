@@ -102,4 +102,16 @@ function oncallWorkspace(value, env) {
   return isAbsolute(path) ? path : undefined
 }
 
-module.exports = { isHostName, oncallSettings, PROVIDERS, DEFAULT_MODEL, detectProvider, settingsPath, readSettings, writeSettings, ollamaRoute, llmProviders, defaultModel }
+// Grafana's address as the connector uses it: https, or http on this machine;
+// no credentials, query or fragment.
+function grafanaUrl(value) {
+  if (typeof value !== 'string') return undefined
+  let url
+  try { url = new URL(value.trim()) } catch { return undefined }
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) return undefined
+  if (url.username || url.password || url.search || url.hash) return undefined
+  return url.href.replace(/\/+$/, '')
+}
+
+module.exports = { grafanaUrl, isHostName, oncallSettings, PROVIDERS, DEFAULT_MODEL, detectProvider, settingsPath, readSettings, writeSettings, ollamaRoute, llmProviders, defaultModel }

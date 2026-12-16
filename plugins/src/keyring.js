@@ -3,12 +3,13 @@
 // grants then live encrypted in the user's keyring instead of a plaintext file
 // that sync tools and backups copy around. The bundle mounts this provider only
 // when a Secret Service answers; otherwise dsh's own file store stays in place.
-import { execFile, spawnSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import { Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { CredentialProvider, parseCredentialKey } from '@deepseek-ai/dsh-credentials'
+import { APP, SecretTool } from './secret-tool.js'
 
-const APP = 'dsh-linux'
+export { SecretTool }
 
 /** True when a Secret Service is reachable; used by the bundle to pick a provider. */
 export function keyringAvailable(bin = 'secret-tool') {
@@ -20,56 +21,6 @@ export function maskCredential(value) {
   const chars = Array.from(value)
   if (chars.length < 16) return '•'.repeat(chars.length)
   return `${chars.slice(0, 4).join('')}${'•'.repeat(chars.length - 8)}${chars.slice(-4).join('')}`
-}
-
-/** Thin async wrapper over secret-tool. Values travel over stdin/stdout only, never argv. */
-export class SecretTool {
-  constructor({ bin = 'secret-tool', collectionApp = APP } = {}) {
-    this.bin = bin
-    this.app = collectionApp
-  }
-
-  run(args, input) {
-    return new Promise((resolve, reject) => {
-      const child = execFile(this.bin, args, { timeout: 15000, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => {
-        if (error && typeof error.code !== 'number') reject(new Error(`secret-tool failed: ${stderr || error.message}`))
-        else resolve({ code: error ? error.code : 0, stdout, stderr })
-      })
-      child.stdin.end(input ?? '')
-    })
-  }
-
-  attrs(kind, name) { return ['app', this.app, 'kind', kind, 'name', name] }
-
-  // Exit 1 with no output is "no such item"; anything else (locked keyring,
-  // dismissed prompt, no service) is an error, not a missing key.
-  async lookup(kind, name) {
-    const r = await this.run(['lookup', ...this.attrs(kind, name)])
-    if (r.code === 0) return r.stdout
-    if (r.code === 1 && !r.stderr.trim()) return undefined
-    throw new Error(`keyring lookup of ${kind} ${name} failed: ${r.stderr.trim() || `exit ${r.code}`}`)
-  }
-
-  async store(kind, name, value) {
-    const r = await this.run(['store', `--label=dsh ${kind} ${name}`, ...this.attrs(kind, name)], value)
-    if (r.code !== 0) throw new Error(`secret-tool could not store ${kind} ${name}: ${r.stderr.trim()}`)
-  }
-
-  async clear(kind, name) {
-    await this.run(['clear', ...this.attrs(kind, name)])
-  }
-
-  /** Names of every item of one kind. The secret values in the output are discarded. */
-  async names(kind) {
-    const r = await this.run(['search', '--all', 'app', this.app, 'kind', kind])
-    if (r.code !== 0) return []
-    const out = []
-    for (const line of `${r.stdout}\n${r.stderr}`.split('\n')) {
-      const m = /^attribute\.name = (.+)$/.exec(line.trim())
-      if (m) out.push(m[1])
-    }
-    return [...new Set(out)]
-  }
 }
 
 function validRecord(record) {
