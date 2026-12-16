@@ -16,6 +16,13 @@ concurrency:
 
 jobs:
   test:
+    # npm test's slow halves run side by side: the desktop suites under Xvfb,
+    # and the pipeline tests, which install real npm packages.
+    name: test (${{ matrix.suite }})
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [desktop, pipeline]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -32,11 +39,17 @@ jobs:
           # Ubuntu 24.04 blocks bwrap's uid map through AppArmor. This is an ephemeral CI VM.
           sudo sysctl -w kernel.unprivileged_userns_clone=1
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - name: Install and test
+      - name: Install
         run: |
           set -euo pipefail
           npm --prefix runtime install --install-links --ignore-scripts --no-audit --no-fund
           npm run setup
           if [ ! -x shell/node_modules/electron/dist/electron ]; then vendor/x64/node/bin/node shell/node_modules/electron/install.js; fi
           if [ ! -e plugins/node_modules ]; then ln -s ../runtime/node_modules plugins/node_modules; fi
-          npm test
+      # Together these are `npm test`.
+      - name: Test (unit and desktop)
+        if: matrix.suite == 'desktop'
+        run: npm run test:unit && npm run test:e2e
+      - name: Test (pipeline)
+        if: matrix.suite == 'pipeline'
+        run: npm run test:pipeline
