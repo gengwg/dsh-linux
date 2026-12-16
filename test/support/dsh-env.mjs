@@ -44,9 +44,9 @@ export function mockProviderPatch(baseURL) {
 `
 }
 
-// A profile patch row that marks dsh's one-time Preview Notice as seen, the row
-// dsh itself writes on Continue. The notice can open seconds after launch, over
-// whatever a test is clicking; a test that must not race it starts with this.
+// A patch row that marks dsh's one-time Preview Notice as seen, the row dsh
+// itself writes on Continue. The notice can open seconds after launch, over
+// whatever a test is clicking, so makeHome starts every app home with it.
 // The version is read from the installed client, so an upgrade that renames it
 // fails here instead of letting the notice back in.
 export function previewNoticeSeenPatch() {
@@ -69,6 +69,10 @@ export function makeHome({ profile = 'linux', bundles, patch = '[]', files = {} 
   }, null, 2))
   writeFileSync(join(dir, 'cordis.yml'), '[]\n')
   writeFileSync(join(dir, 'cordis.patch.yml'), `${patch}\n`)
+  // dsh applies $DSH_HOME/cordis.patch.yml after the profile's, so tests that
+  // rewrite the profile patch keep it. Only the web app has the notice's row;
+  // elsewhere the patch would log "entry not found".
+  if (bundles?.includes('@deepseek-ai/dsh-web-app')) writeFileSync(join(dshHome, 'cordis.patch.yml'), `${previewNoticeSeenPatch()}\n`)
   for (const [rel, content] of Object.entries(files)) {
     const p = join(home, rel)
     mkdirSync(join(p, '..'), { recursive: true })
