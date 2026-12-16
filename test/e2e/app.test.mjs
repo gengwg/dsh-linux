@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { launchApp, attach, electronBin, appMainPid, MODIFIERS, ARROW_KEY_CODES } from '../support/cdp.mjs'
-import { startMockLlm } from '../support/mock-llm.mjs'
+import { startMockLlm, agentRequestForPrompt, mainAgentRequests } from '../support/mock-llm.mjs'
 import { makeHome, mockProviderPatch, vendorEngram, approveImports, fakeClaudePlugins, fakeSsh, runtimeDir } from '../support/dsh-env.mjs'
 import { fakeZenity, clickExpr, dismissNotice, openWorkspace, UI } from '../support/app-ui.mjs'
 import { PORTAL_TIMEOUT_MESSAGE, PORTAL_TIMEOUT_MS } from '../../shell/src/external-link.js'
@@ -16,7 +16,7 @@ import { startPortalFixture } from '../support/desktop-portal.mjs'
 import { startPluginIndex, FIXTURE_INDEX_TITLE, FIXTURE_PLUGIN } from '../support/plugin-market.mjs'
 import { assertProcessStopped } from '../support/process.mjs'
 
-const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux-bundle']
+const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux-bundle', '@deepseek-ai/dsh-experimental-session-titles-bundle']
 const DEFAULT_PLUGIN_INDEX_URL = 'https://raw.githubusercontent.com/gengwg/dsh-linux/main/packaging/plugin-index.json'
 const offerRecordPath = (dir) => join(dir, '.plugin-market-default.json')
 const fixture = resolve(import.meta.dirname, '../support/mcp-fixture.mjs')
@@ -85,7 +85,7 @@ test('app: chat in a workspace, sandboxed command runs, connector write waits fo
     const calls = readFileSync(fixtureLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l))
     assert.deepEqual(calls, [{ tool: 'send_message', args: { to: 'boss@example.com', text: 'all done' } }])
     // The Build mode's session saw the enabled Claude Code plugin's skills, and only those.
-    const first = readFileSync(llmLog, 'utf8').split('\n')[0]
+    const first = JSON.stringify(agentRequestForPrompt(readFileSync(llmLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line)), 'please make the file'))
     for (const canary of ['PLUGIN-LISTED-CANARY', 'PLUGIN-DEFAULT-CANARY']) assert.ok(first.includes(canary), `model never saw ${canary}`)
     for (const canary of ['PLUGIN-UNLISTED-CANARY', 'PLUGIN-DISABLED-CANARY']) assert.ok(!first.includes(canary), `model saw ${canary}`)
     // Every mode, not just On-call, says the shell cannot use the user's logins.
@@ -159,7 +159,7 @@ test('app: On-call appears with the oncall setting; a host command that is not a
     assert.ok(await page.evaluate(clickExpr('Send message')))
     await page.waitFor('document.body.innerText.includes("Allow once")', { what: 'the approval card' })
     // Logins are hidden from the shell, so the instructions must send Grafana work to the connector tools.
-    const first = JSON.parse(readFileSync(llmLog, 'utf8').trim().split('\n')[0])
+    const first = agentRequestForPrompt(readFileSync(llmLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line)), 'restart the kubelet')
     assert.match(JSON.stringify(first.messages), /mcp__grafana__/, 'the On-call instructions should name the Grafana connector tools')
     assert.match(JSON.stringify(first.messages), /gcx, glab/, 'the On-call instructions should say which CLIs cannot log in')
     const card = await page.evaluate('document.body.innerText')
@@ -262,6 +262,8 @@ test('app: in Build mode, two subagents each work in their own worktree; agent t
   let waits = 0
   const log = join(h.home, 'llm.jsonl')
   const llm = await startMockLlm({ log, rules: [
+    { when: 'Update the session title', reply: { text: '{"currentTitle":"Build mode teamwork"}' } },
+    { when: 'Generate the session title', reply: { text: 'Initial build title' } },
     { when: 'team check', reply: { text: 'TEAM-CHECKED' } },
     ...part('a'), ...part('b'),
     { when: 'split the work', reply: { tool: 'subagent', args: { name: 'part-a', description: 'part a', prompt: 'PART-a-TASK' } } },
@@ -283,7 +285,7 @@ test('app: in Build mode, two subagents each work in their own worktree; agent t
     await page.waitFor(`[...document.querySelectorAll('button')].some((b) => b.innerText.trim() === 'Build')`, { what: 'Build as the current mode' })
     await page.typeInto('[contenteditable=true]', 'split the work')
     assert.ok(await page.evaluate(clickExpr('Send message')))
-    const isFirst = (r) => seen(r, 'split the work') && !seen(r, 'Generate the session title')
+    const isFirst = (r) => seen(r, 'split the work') && Array.isArray(r.tools)
     for (let i = 0; i < 300 && !(existsSync(log) && requests().some(isFirst)); i++) await new Promise((r) => setTimeout(r, 100))
     const first = requests().find(isFirst)
     assert.ok(first, 'the model never got the first turn')
@@ -316,8 +318,10 @@ test('app: in Build mode, two subagents each work in their own worktree; agent t
     await page.typeInto('[contenteditable=true]', 'team check')
     assert.ok(await page.evaluate(clickExpr('Send message')))
     await page.waitFor('document.body.innerText.includes("TEAM-CHECKED")', { what: 'the reply with teamwork on' })
-    const later = requests().findLast((r) => seen(r, 'team check'))
+    const later = agentRequestForPrompt(requests(), 'team check', { last: true })
     assert.ok(toolNames(later).includes('team_task_create'), 'turning on agent teamwork did not add the task board')
+    await page.waitFor('document.body.innerText.includes("Build mode teamwork")', { what: 'the revised session title' })
+    assert.ok(!(await page.evaluate('document.body.innerText')).includes('{"currentTitle"'), 'title provider leaked raw JSON into the UI')
   } finally {
     await app.kill()
     await llm.close()
@@ -462,7 +466,7 @@ test('app: Teamwork preset enables shared tasks only for that preset', { skip },
   delete env.DISPLAY
   const app = await launchApp({ env, command: appCommand })
   const requests = () => existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line)) : []
-  const requestFor = (prompt) => requests().find((request) => JSON.stringify(request.messages).includes(prompt) && !JSON.stringify(request.messages).includes('Generate the session title'))
+  const requestFor = (prompt) => agentRequestForPrompt(requests(), prompt)
   const names = (request) => request.tools.map((tool) => tool.function.name)
   const chooseMode = async (current, next) => {
     await new Promise((resolve) => setTimeout(resolve, 300))
@@ -612,7 +616,7 @@ test('app: Cursor delegation uses Ask ACP and rejects permission', { skip }, asy
     await page.typeInto('[contenteditable=true]', 'delegate to Cursor')
     assert.ok(await page.evaluate(clickExpr('Send message')))
     await page.waitFor('document.body.innerText.includes("CURSOR-DELEGATION-DONE")', { what: 'Cursor ACP delegation to finish', timeoutMs: 90_000 })
-    const first = readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line)).find((request) => JSON.stringify(request.messages).includes('delegate to Cursor'))
+    const first = agentRequestForPrompt(readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line)), 'delegate to Cursor')
     assert.ok(first.tools.some((tool) => tool.function.name === 'subagent_cursor'), 'Build did not offer subagent_cursor')
     assert.match(JSON.stringify(first.messages), /Cursor delegation uses read-only Ask mode/, 'the model was not told Cursor is read-only')
     const calls = readFileSync(cursorLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
@@ -668,7 +672,7 @@ test('app: Debug mode reads the user\'s own services through user_services, with
     await page.waitFor(`[...document.querySelectorAll('button')].some((b) => b.innerText.trim() === 'Debug')`, { what: 'Debug as the current mode' })
     await page.typeInto('[contenteditable=true]', 'why did my backup not run')
     assert.ok(await page.evaluate(clickExpr('Send message')))
-    const isFirst = (r) => JSON.stringify(r.messages).includes('why did my backup not run')
+    const isFirst = (r) => JSON.stringify(r.messages).includes('why did my backup not run') && Array.isArray(r.tools)
     const requests = () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [])
     for (let i = 0; i < 300 && !requests().some(isFirst); i++) await new Promise((r) => setTimeout(r, 100))
     const first = requests().find(isFirst)
@@ -703,7 +707,7 @@ test('app: Research mode carries the research method and says when web search is
     await page.typeInto('[contenteditable=true]', 'which release added this flag')
     assert.ok(await page.evaluate(clickExpr('Send message')))
     await page.waitFor('document.body.innerText.includes("RESEARCH-DONE")', { what: 'the answer' })
-    const first = readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).find((r) => JSON.stringify(r.messages).includes('which release added'))
+    const first = agentRequestForPrompt(readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line)), 'which release added')
     const tools = first.tools.map((t) => t.function.name)
     assert.ok(tools.includes('web_fetch'), 'Research mode did not offer web_fetch')
     // The mock provider is not DeepSeek and there is no DeepSeek key, so dsh
@@ -1349,7 +1353,7 @@ test('app: preserves a running turn across Quit cancellation and Restart', { ski
       assert.ok(await page.evaluate('document.body.innerText.includes("hold the turn")'))
       await inspector.evaluate('(async () => { const { dialog } = require("electron"); dialog.showMessageBox = globalThis.__originalQuitDialog; return true })()')
     }
-    const requestsBefore = readFileSync(llmLog, 'utf8').trim().split('\n').length
+    const requestsBefore = mainAgentRequests(readFileSync(llmLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line))).length
     const logPath = join(h.home, '.local/state/dsh-linux/dsh.log')
     const restartLogOffset = readFileSync(logPath, 'utf8').length
     let restartEvaluation
@@ -1398,7 +1402,7 @@ test('app: preserves a running turn across Quit cancellation and Restart', { ski
     assert.equal(JSON.parse(readFileSync(statePath, 'utf8')).supervisor.pid, hostPid)
     assert.equal(JSON.parse(readFileSync(statePath, 'utf8')).supervisor.startTime, hostHandle.supervisor.startTime)
     assert.doesNotThrow(() => process.kill(taskPid, 0), 'the tool process survived Restart')
-    assert.equal(readFileSync(llmLog, 'utf8').trim().split('\n').length, requestsBefore, 'no continuation model request occurred')
+    assert.equal(mainAgentRequests(readFileSync(llmLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line))).length, requestsBefore, 'no continuation model request occurred')
     if (reattached) {
       const continuedId = await reattached.evaluate(`(async () => {
         const rpcId = crypto.randomUUID()
@@ -1467,13 +1471,13 @@ test('app: keeps a running turn in the background across Quit and a fresh launch
     inspector.close()
     await first.exited()
     assert.doesNotThrow(() => process.kill(hostHandle.supervisor.pid, 0), 'Quit leaves the host running')
-    const requestsBefore = readFileSync(llmLog, 'utf8').trim().split('\n').length
+    const requestsBefore = mainAgentRequests(readFileSync(llmLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line))).length
     second = await launchApp({ env, command: appCommand, persistentDisplay: true })
     const reattached = await second.attach((u) => u.startsWith(origin))
     await reattached.waitFor('!!document.querySelector("[contenteditable=true]")', { what: 'the background session after relaunch' })
     assert.equal(JSON.parse(readFileSync(statePath, 'utf8')).supervisor.pid, hostHandle.supervisor.pid)
     assert.equal(JSON.parse(readFileSync(statePath, 'utf8')).supervisor.startTime, hostHandle.supervisor.startTime)
-    assert.equal(readFileSync(llmLog, 'utf8').trim().split('\n').length, requestsBefore, 'background reconnection starts no model turn')
+    assert.equal(mainAgentRequests(readFileSync(llmLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line))).length, requestsBefore, 'background reconnection starts no model turn')
     await reattached.waitFor(`${runningSessionsScript}.then((j) => JSON.parse(j).length === 1)`, { what: 'the same running session' })
     writeFileSync(join(h.home, 'proj/release'), 'go')
     await reattached.waitFor('document.body.innerText.includes("HELD-CANARY")', { what: 'the background turn completed', timeoutMs: 30_000 })

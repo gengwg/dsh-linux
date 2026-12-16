@@ -12,3 +12,4 @@ node bundle/scripts/gen-presets.mjs runtime bundle/generated/presets.patch.yml
 # npm copied the bundle before generation; keep its runtime preset copy in sync.
 cp bundle/generated/presets.patch.yml runtime/node_modules/dsh-linux-bundle/generated/presets.patch.yml
 node scripts/patch-account-launcher.mjs runtime
+node scripts/patch-session-title.mjs runtime

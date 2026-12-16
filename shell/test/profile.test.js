@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { ensureProfile, BUNDLES, DEFAULT_BUNDLES } from '../src/profile.js'
+import { ensureProfile, BUNDLES, DEFAULT_BUNDLES, UPGRADE_BUNDLES } from '../src/profile.js'
 
 test('creates the profile, then repairs only the bundle list and keeps the user layer', () => {
   const home = mkdtempSync(join(tmpdir(), 'profile-'))
@@ -12,6 +12,7 @@ test('creates the profile, then repairs only the bundle list and keeps the user 
     assert.equal(ensureProfile(env).action, 'created')
     const dir = join(home, '.dsh/profiles/linux')
     assert.deepEqual(JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).dsh.profile.bundles, [...BUNDLES, ...DEFAULT_BUNDLES])
+    assert.ok(JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).dsh.profile.bundles.includes('@deepseek-ai/dsh-experimental-session-titles-bundle'))
     writeFileSync(join(dir, 'cordis.patch.yml'), '- id: mine\n  disabled: true\n')
     const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
     pkg.dsh.profile.bundles = ['my-extra-bundle', '@deepseek-ai/dsh-base']
@@ -62,7 +63,7 @@ test('the plugin-market bundle is offered as a default once and disabling it sti
   } finally { rmSync(home, { recursive: true, force: true }) }
 })
 
-test('a profile from before a default existed gets it once, after the user\'s own bundles', () => {
+test('an existing profile gets upgrade bundles only, so a prior opt-out stays off', () => {
   const home = mkdtempSync(join(tmpdir(), 'profile-'))
   const env = { HOME: home }
   const dir = join(home, '.dsh/profiles/linux')
@@ -70,7 +71,8 @@ test('a profile from before a default existed gets it once, after the user\'s ow
     mkdirSync(dir, { recursive: true })
     writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'dsh-profile-linux', private: true, dependencies: {}, dsh: { profile: { bundles: [...BUNDLES, 'my-extra-bundle'] } } }))
     assert.equal(ensureProfile(env).action, 'repaired')
-    assert.deepEqual(JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).dsh.profile.bundles, [...BUNDLES, 'my-extra-bundle', ...DEFAULT_BUNDLES])
+    assert.deepEqual(JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).dsh.profile.bundles, [...BUNDLES, 'my-extra-bundle', ...UPGRADE_BUNDLES])
+    assert.ok(!JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).dsh.profile.bundles.includes('@deepseek-ai/dsh-experimental-session-titles-bundle'))
     assert.equal(ensureProfile(env).action, 'unchanged')
   } finally { rmSync(home, { recursive: true, force: true }) }
 })
