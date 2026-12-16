@@ -162,7 +162,7 @@ Built in: dsh's official bundles plus this repo's bundle and plugins. Every thir
 
 Conversation-following titles and Session search are on for new profiles. Existing profiles keep the selection they already have: an enabled bundle stays on, while a disabled or never-enabled one stays off. Disabling a default in Plugins is recorded and is not reversed by an upgrade. To stop all-prompts title requests on a downgrade, disable Conversation-following titles in Plugins too; downgrading the app alone does not change the profile's selection.
 
-To rename a session, type `/rename <title>` in the composer. A bare `/rename` asks the title model for a new title from your prompts (all of them when Conversation-following titles is on, otherwise the first); it fails once those prompts pass about 4 KB, the title model's input limit. Neither form starts a model turn.
+To rename a session, type `/rename <title>` in the composer. A bare `/rename` asks the title model for a new title. With Conversation-following titles on, it reads your newest prompts that fit in the title model's 4 KB input, as automatic titles do; otherwise it reads your first prompt, and fails if that prompt is over 4 KB. Neither form starts a model turn.
 
 ### Discover and DSH Linux Curated
 
