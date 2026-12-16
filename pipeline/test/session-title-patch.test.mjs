@@ -34,9 +34,9 @@ function stage(t) {
     const path = join(runtime, PACKAGE, file)
     const text = readFileSync(path, 'utf8')
     const start = text.indexOf('function titleFromOutput(')
-    const end = text.indexOf('\n}\n', start)
+    const end = text.indexOf('\nfunction titleFromResponse', start)
     assert.ok(start >= 0 && end > start, `cannot restore pristine title parser in ${file}`)
-    writeFileSync(path, `${text.slice(0, start)}${pristine}${text.slice(end + 3)}`)
+    writeFileSync(path, `${text.slice(0, start)}${pristine}${text.slice(end + 1)}`)
   }
   return runtime
 }
@@ -75,8 +75,11 @@ test('title provider keeps plain text and unwraps the observed currentTitle obje
   const runtime = stage(t)
   patchSessionTitle(runtime)
   assert.equal((await generate(runtime, '**Worker node rejoin**')).title, 'Worker node rejoin')
+  assert.equal((await generate(runtime, '[Draft] Migrate DB')).title, '[Draft] Migrate DB')
   assert.equal((await generate(runtime, '{"currentTitle":"Worker node rejoin"}')).title, 'Worker node rejoin')
   assert.equal((await generate(runtime, '{\n  "currentTitle": "Worker node rejoin"\n}')).title, 'Worker node rejoin')
+  assert.equal((await generate(runtime, '{"currentTitle":"**Worker node rejoin**"}')).title, 'Worker node rejoin')
+  assert.equal((await generate(runtime, '{"currentTitle":"Worker node rejoin\\nextra commentary"}')).title, 'Worker node rejoin')
 })
 
 test('title provider rejects malformed and unrecognized JSON-shaped output', async (t) => {
@@ -87,6 +90,10 @@ test('title provider rejects malformed and unrecognized JSON-shaped output', asy
     '{"title":"Worker node rejoin"}',
     '{"currentTitle":42}',
     '["Worker node rejoin"]',
+    '[1,',
+    '[ "unterminated"',
+    '[1] Migrate DB',
+    '[] Migrate DB',
   ]) {
     await assert.rejects(generate(runtime, raw), /title model produced no text/, raw)
   }
@@ -106,4 +113,10 @@ test('session-title patch rejects an upstream source it no longer recognizes', (
   const source = join(runtime, PACKAGE, 'src/index.ts')
   writeFileSync(source, readFileSync(source, 'utf8').replace('function titleFromOutput', 'function changedTitleFromOutput'))
   assert.throws(() => patchSessionTitle(runtime), /title output anchor/)
+})
+
+test('standalone build prepares the runtime before packaging', async () => {
+  const { readFile } = await import('node:fs/promises')
+  const root = JSON.parse(await readFile(join(repo, 'package.json'), 'utf8'))
+  assert.equal(root.scripts.prebuild, 'scripts/dev-install.sh')
 })

@@ -36,6 +36,23 @@
       "repository": "https://github.com/xmanrui/dsh-im",
       "engines": { "dsh": ">=0.3.0-rc.1 <0.4.0-0" },
       "publishTimestamp": 1797266014
+    },
+    {
+      "package": "dsh-cost-meter",
+      "version": "1.9.117",
+      "kind": "bundle",
+      "publisher": "Han-1413141 (https://github.com/Han-1413141)",
+      "license": "MIT",
+      "required": false,
+      "why": "Shows what a conversation costs, under the composer and per turn; dsh has no cost display. The most active of the standalone dsh cost plugins on npm by stars, contributors and closed issues. Reviewed at 1.9.117, pinned to its tag commit, whose files match the npm 1.9.117 tarball (three license files differ only in line endings): no telemetry, no self-update or code download, no install scripts, keys in the host credential store. On by default it reads OpenCode's auth.json for an OpenCode Go key and queries opencode.ai with it, checks the DeepSeek balance with the user's key, and fetches OpenRouter's public prices hourly and a Frankfurter (ECB) exchange rate daily. It wraps the host's spawn, fetch and undici diagnostics to meter DeepSeek web search and the third-party billion-context proxy, whose code it rewrites in memory when that plugin is installed (upstream Han-1413141/dsh-cost-meter#706). Remove when DeepSeek ships a cost display.",
+      "description": "See what each conversation costs: a cost line under the composer, today's spend in the sidebar, and a cost on each turn. Shows CNY until you pick another currency in its settings. Community plugin; it runs with your full user rights, outside the sandbox. By default it also reads OpenCode's login file and sends its OpenCode Go key to opencode.ai to show quota, checks your DeepSeek balance, fetches public OpenRouter prices and a Frankfurter exchange rate, and hooks the app's process launches and network calls to meter web search and the billion-context plugin, whose code it rewrites in memory when that plugin is installed.",
+      "source": { "url": "https://github.com/Han-1413141/dsh-cost-meter", "commit": "9e3b766a822a9f82cba0c7776f8c4f5b8981331b" },
+      "title": "Cost Meter",
+      "author": "Han-1413141 (https://github.com/Han-1413141)",
+      "homepage": "https://github.com/Han-1413141/dsh-cost-meter#readme",
+      "repository": "https://github.com/Han-1413141/dsh-cost-meter",
+      "engines": { "dsh": ">=0.3.0-rc.1 <0.4.0-0" },
+      "publishTimestamp": 1797325268
     }
   ]
 }

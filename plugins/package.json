@@ -20,6 +20,7 @@
     "./opencode-skills": "./src/opencode-skills.js",
     "./oncall-hosts": "./src/oncall-hosts.js",
     "./teamwork": "./src/teamwork.js",
+    "./network-retry": "./src/network-retry.js",
     "./cursor-ask-acp": "./src/cursor-ask-acp.cjs",
     "./agent-session-import": "./src/agent-session-import/index.js",
     "./client": "./src/client.js",
@@ -36,10 +37,13 @@
     "client": {
       "platform": "web",
       "inject": [
+        "@deepseek-ai/dsh-api-remotes",
+        "@deepseek-ai/dsh-api-workspace-files",
         "@deepseek-ai/dsh-api-session-controller",
         "@deepseek-ai/dsh-client-locale",
         "@deepseek-ai/dsh-client-ui-renderer",
-        "@deepseek-ai/dsh-client-ui-sidebar"
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-sidebar-documentpreview"
       ]
     }
   },

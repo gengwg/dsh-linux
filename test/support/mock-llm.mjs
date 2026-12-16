@@ -7,6 +7,15 @@ import { appendFileSync } from 'node:fs'
 
 const contentText = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((p) => p.text ?? '').join('\n') : '')
 
+export function mainAgentRequests(requests) {
+  return requests.filter((request) => Array.isArray(request.tools))
+}
+
+export function agentRequestForPrompt(requests, prompt, { last = false } = {}) {
+  const matches = mainAgentRequests(requests).filter((request) => JSON.stringify(request.messages).includes(prompt))
+  return last ? matches.at(-1) : matches[0]
+}
+
 // Everything the model received since its own last turn: the user prompt plus
 // any reminders the harness appended, or the tool results it is answering.
 function lastTurnText(messages) {

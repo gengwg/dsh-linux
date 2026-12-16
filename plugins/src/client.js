@@ -2,10 +2,19 @@ window.__ModuleLoader__.load({
   id: 'dsh-linux-plugins',
   factory(require) {
     const React = require('react')
-    const { Button, IconUploadOutlineMedium, IconUploadOutlineRegular, Modal, Tooltip } = require('@deepseek-ai/dsh-client-ui-primitives')
+    const {
+      Button, IconCheckOutlineRegular, IconCopyOutlineRegular, IconUploadOutlineMedium, IconUploadOutlineRegular,
+      Modal, Tooltip, writeClipboard,
+    } = require('@deepseek-ai/dsh-client-ui-primitives')
     const h = React.createElement
     const NS = 'dshLinuxImport'
+    const DOCUMENT_NS = 'dshLinuxDocumentCopy'
+    const MARKDOWN_BODY_ID = '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/markdown'
     const PATH = '/api/dsh-linux-session-import'
+    // Upstream hides the copy/rate/read-aloud row under every message but the
+    // latest until hover. data-clock marks only that row; its class names are
+    // hashed per release. !important outranks upstream's (0,3,0) user-row rule.
+    const MESSAGE_ACTIONS_CSS = '[data-clock] { opacity: 1 !important; }'
     const key = (entry) => `${entry.source}\0${entry.id}`
 
     const en = {
@@ -25,6 +34,101 @@ window.__ModuleLoader__.load({
       'dialog.imported': '已导入', 'dialog.done': '完成', 'dialog.retry': '返回会话列表',
       'result.summary': '已导入 {imported}；已恢复 {recovered}；已存在 {duplicates}；失败 {failed}。',
       'result.warnings': '{count} 个导入警告', 'source.claude-code': 'Claude Code', 'source.opencode': 'OpenCode',
+    }
+    const documentEn = {
+      copy: 'Copy Markdown source', copied: 'Markdown source copied', copyFailed: 'Copy failed',
+      incomplete: 'Copy available after the full file loads',
+    }
+    const documentZh = {
+      copy: '复制 Markdown 源文本', copied: '已复制 Markdown 源文本', copyFailed: '复制失败',
+      incomplete: '完整文件加载后即可复制',
+    }
+
+    function sessionFileOf(address) {
+      const prefix = 'dsh-resource://file/session/'
+      if (!address.startsWith(prefix)) throw new Error('Markdown copy requires a Session file')
+      const remainder = address.slice(prefix.length)
+      const separator = remainder.indexOf('/')
+      if (separator <= 0 || separator === remainder.length - 1) throw new Error('Markdown copy requires a Session file')
+      return {
+        sessionId: decodeURIComponent(remainder.slice(0, separator)),
+        path: decodeURIComponent(remainder.slice(separator + 1)),
+      }
+    }
+
+    function createDocumentSourceReader(remote) {
+      return async (address, signal) => {
+        const file = sessionFileOf(address)
+        signal.throwIfAborted()
+        const result = await remote.workspaceFiles.readBytes(file.sessionId, file.path, {}, signal)
+        signal.throwIfAborted()
+        if (!result.ok) throw new Error(result.error.message)
+        return new TextDecoder('utf-8', { fatal: true }).decode(result.value.data)
+      }
+    }
+
+    async function copyDocumentText(content, read, write) {
+      if (content.kind !== 'text' || !content.eof) return 'unavailable'
+      try {
+        const text = await read()
+        return await write(text) ? 'copied' : 'copyFailed'
+      } catch (error) {
+        console.error('Markdown source copy failed', error)
+        return 'copyFailed'
+      }
+    }
+
+    const documentToolStyle = {
+      display: 'inline-flex', flex: 'none', alignItems: 'center', justifyContent: 'center',
+      width: 28, height: 28, padding: 6, color: 'var(--dsw-alias-label-secondary)', lineHeight: 1,
+      background: 'transparent', border: 'none', borderRadius: 'var(--dsw-radius-sm)',
+    }
+    const documentStatusStyle = {
+      position: 'absolute', width: 1, height: 1, padding: 0, margin: -1,
+      overflow: 'hidden', clip: 'rect(0, 0, 0, 0)', whiteSpace: 'nowrap', border: 0,
+    }
+
+    function CopyMarkdownAction({ content, t, useTabInfo, readSource }) {
+      const [status, setStatus] = React.useState('copy')
+      const pending = React.useRef(false)
+      const epoch = React.useRef(0)
+      const { tab } = useTabInfo()
+      const text = content.kind === 'text' ? content.text : undefined
+      const address = tab.contentId
+      React.useEffect(() => () => { epoch.current += 1 }, [])
+      React.useEffect(() => {
+        epoch.current += 1
+        pending.current = false
+        setStatus('copy')
+      }, [text, address])
+      React.useEffect(() => {
+        if (status !== 'copied') return
+        const timer = window.setTimeout(() => { setStatus('copy') }, 1000)
+        return () => { window.clearTimeout(timer) }
+      }, [status])
+      if (content.kind !== 'text') return null
+      const label = content.eof ? t(status) : t('incomplete')
+      const copy = () => {
+        if (pending.current || status === 'copied') return
+        const current = epoch.current
+        pending.current = true
+        void copyDocumentText(content, () => readSource(address, tab.signal), writeClipboard).then((result) => {
+          if (current !== epoch.current) return
+          pending.current = false
+          if (result !== 'unavailable') setStatus(result)
+        })
+      }
+      return h(Tooltip, { label, side: 'bottom', delayMs: 500 },
+        h('span', { style: { display: 'inline-flex', alignItems: 'center' } },
+          h('button', {
+            type: 'button', 'aria-label': label, disabled: !content.eof,
+            onClick: content.eof ? copy : undefined,
+            style: {
+              ...documentToolStyle, color: status === 'copyFailed' ? 'var(--dsw-alias-state-error-primary)' : documentToolStyle.color,
+              cursor: content.eof ? 'pointer' : 'default', opacity: content.eof ? 1 : 0.45,
+            },
+          }, status === 'copied' ? h(IconCheckOutlineRegular, { size: 15 }) : h(IconCopyOutlineRegular, { size: 15 })),
+          status === 'copyFailed' ? h('span', { role: 'status', style: documentStatusStyle }, t('copyFailed')) : null))
     }
 
     function createImportApi(ctx) {
@@ -68,7 +172,7 @@ window.__ModuleLoader__.load({
       row: { display: 'grid', gridTemplateColumns: '20px minmax(0, 1fr)', gap: 10, padding: '10px 8px', borderRadius: 6, alignItems: 'start' },
       title: { display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
       meta: { display: 'block', color: 'var(--dsw-alias-foreground-l3)', fontSize: 12, marginTop: 3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
-      error: { color: 'var(--dsw-alias-error)', whiteSpace: 'pre-wrap', marginTop: 12 },
+      error: { color: 'var(--dsw-alias-state-error-primary)', whiteSpace: 'pre-wrap', marginTop: 12 },
       muted: { color: 'var(--dsw-alias-foreground-l3)', marginTop: 16 },
       toolbar: { display: 'flex', alignItems: 'center', gap: 12, marginTop: 12 },
     }
@@ -179,16 +283,29 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['slots', 'locale', 'sessions'],
+      inject: ['slots', 'locale', 'sessions', 'remote', 'remote.workspaceFiles'],
       apply(ctx) {
         const api = createImportApi(ctx)
+        const readSource = createDocumentSourceReader(ctx.remote)
         ctx.locale.register(NS, { en, zh })
-        return ctx.slots.inject('sidebar.session.action', () => ctx.slots.register({
+        ctx.locale.register(DOCUMENT_NS, { en: documentEn, zh: documentZh })
+        const disposeImport = ctx.slots.inject('sidebar.session.action', () => ctx.slots.register({
           name: 'sidebar.session.action', id: 'dsh-linux-agent-session-import', locale: NS, inject: () => ({ api }),
         }, ImportSessionsAction))
+        const disposeDocumentCopy = ctx.slots.inject('sidebar.right.tab.document.action', () => ctx.slots.register({
+          name: 'sidebar.right.tab.document.action', key: MARKDOWN_BODY_ID, locale: DOCUMENT_NS, inject: () => ({ readSource }),
+        }, CopyMarkdownAction))
+        const messageActions = document.createElement('style')
+        messageActions.dataset.dshLinux = 'message-actions'
+        messageActions.textContent = MESSAGE_ACTIONS_CSS
+        document.head.append(messageActions)
+        return () => { messageActions.remove(); disposeDocumentCopy(); disposeImport() }
       },
+      _messageActionsCss: MESSAGE_ACTIONS_CSS,
       _createImportApi: createImportApi,
       _selectRecent: selectRecent,
+      _copyDocumentText: copyDocumentText,
+      _createDocumentSourceReader: createDocumentSourceReader,
     }
   },
 })

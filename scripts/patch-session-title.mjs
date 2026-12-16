@@ -24,13 +24,18 @@ export function patchSessionTitle(runtimeRoot) {
     'function titleFromOutput(text: string): string {\n  const line = text.split(/\\r?\\n/u)',
     `function titleFromOutput(text: string): string {
   const trimmed = text.trim()
-  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+  if (trimmed.startsWith('{')) {
     let output: { currentTitle?: unknown } | null
     try { output = JSON.parse(trimmed) } catch { return '' }
     if (output !== null && typeof output === 'object' && !Array.isArray(output) && Object.keys(output).length === 1 && typeof output.currentTitle === 'string') {
-      return output.currentTitle
+      return titleFromOutput(output.currentTitle)
     }
     return ''
+  }
+  if (trimmed.startsWith('[')) {
+    try { JSON.parse(trimmed); return '' } catch (error) {
+      if (!/^\\[[A-Za-z][A-Za-z0-9 _-]*\\]\\s+\\S/u.test(trimmed)) return ''
+    }
   }
   const line = text.split(/\\r?\\n/u)`, file))
 
@@ -38,13 +43,18 @@ export function patchSessionTitle(runtimeRoot) {
     'function titleFromOutput(text) {\n\tconst line = text.split(/\\r?\\n/u)',
     `function titleFromOutput(text) {
 \tconst trimmed = text.trim()
-\tif (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+\tif (trimmed.startsWith('{')) {
 \t\tlet output
 \t\ttry { output = JSON.parse(trimmed) } catch { return "" }
 \t\tif (output !== null && typeof output === "object" && !Array.isArray(output) && Object.keys(output).length === 1 && typeof output.currentTitle === "string") {
-\t\t\treturn output.currentTitle
+\t\t\treturn titleFromOutput(output.currentTitle)
 \t\t}
 \t\treturn ""
+\t}
+\tif (trimmed.startsWith('[')) {
+\t\ttry { JSON.parse(trimmed); return "" } catch (error) {
+\t\t\tif (!/^\\[[A-Za-z][A-Za-z0-9 _-]*\\]\\s+\\S/u.test(trimmed)) return ""
+\t\t}
 \t}
 \tconst line = text.split(/\\r?\\n/u)`, file))
 

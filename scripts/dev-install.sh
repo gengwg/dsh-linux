@@ -13,3 +13,4 @@ node bundle/scripts/gen-presets.mjs runtime bundle/generated/presets.patch.yml
 cp bundle/generated/presets.patch.yml runtime/node_modules/dsh-linux-bundle/generated/presets.patch.yml
 node scripts/patch-account-launcher.mjs runtime
 node scripts/patch-session-title.mjs runtime
+node scripts/patch-workspace-activity-order.mjs runtime
