@@ -90,6 +90,8 @@ test('title provider rejects malformed and unrecognized JSON-shaped output', asy
     '{"title":"Worker node rejoin"}',
     '{"currentTitle":42}',
     '["Worker node rejoin"]',
+    '[1,',
+    '[ "unterminated"',
   ]) {
     await assert.rejects(generate(runtime, raw), /title model produced no text/, raw)
   }
