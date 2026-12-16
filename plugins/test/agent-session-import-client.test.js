@@ -6,7 +6,7 @@ import vm from 'node:vm'
 async function loadClient({ fetch } = {}) {
   let factory
   const context = {
-    document: { baseURI: 'http://localhost/' },
+    document: { baseURI: 'http://localhost/', head: { append() {} }, createElement: () => ({ dataset: {}, remove() {} }) },
     fetch,
     URL,
     console,

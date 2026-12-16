@@ -11,6 +11,10 @@ window.__ModuleLoader__.load({
     const DOCUMENT_NS = 'dshLinuxDocumentCopy'
     const MARKDOWN_BODY_ID = '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/markdown'
     const PATH = '/api/dsh-linux-session-import'
+    // Upstream hides the copy/rate/read-aloud row under every message but the
+    // latest until hover. data-clock marks only that row; its class names are
+    // hashed per release. !important outranks upstream's (0,3,0) user-row rule.
+    const MESSAGE_ACTIONS_CSS = '[data-clock] { opacity: 1 !important; }'
     const key = (entry) => `${entry.source}\0${entry.id}`
 
     const en = {
@@ -291,8 +295,13 @@ window.__ModuleLoader__.load({
         const disposeDocumentCopy = ctx.slots.inject('sidebar.right.tab.document.action', () => ctx.slots.register({
           name: 'sidebar.right.tab.document.action', key: MARKDOWN_BODY_ID, locale: DOCUMENT_NS, inject: () => ({ readSource }),
         }, CopyMarkdownAction))
-        return () => { disposeDocumentCopy(); disposeImport() }
+        const messageActions = document.createElement('style')
+        messageActions.dataset.dshLinux = 'message-actions'
+        messageActions.textContent = MESSAGE_ACTIONS_CSS
+        document.head.append(messageActions)
+        return () => { messageActions.remove(); disposeDocumentCopy(); disposeImport() }
       },
+      _messageActionsCss: MESSAGE_ACTIONS_CSS,
       _createImportApi: createImportApi,
       _selectRecent: selectRecent,
       _copyDocumentText: copyDocumentText,
