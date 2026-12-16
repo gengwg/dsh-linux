@@ -202,7 +202,7 @@ test('upgrade verifies registry signatures before applying the account patch', (
   assert.ok(patch > signatures, 'account patch must run after registry signature verification')
   const install = upgrade.indexOf("const s = npm(['install'")
   assert.ok(install >= 0 && patch > install, 'account patch must run after the refreshed runtime install')
-  const applyInstall = upgrade.indexOf("scripts/dev-install.sh")
+  const applyInstall = upgrade.lastIndexOf("scripts/dev-install.sh")
   assert.ok(applyInstall > signatures, '--apply must synchronize the checkout through the development installer')
   const titlePatch = upgrade.indexOf("join(work, 'scripts/patch-session-title.mjs')")
   assert.ok(titlePatch > signatures, 'session-title patch must run after registry signature verification')

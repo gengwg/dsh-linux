@@ -16,7 +16,7 @@
 - Workspace rank is the maximum member `SessionSummary.updatedAt`; zero for no known members, incoming Host order for ties.
 - Blank Sessions never contribute a timestamp; a prompt or steer is required.
 - Workspace Tree keeps all parent/child relationships; ranking affects siblings only.
-- Workspace dragging in Last updated first saves the visible Workspace order through `insertWorkspaceBefore`, selects Manual with the current complete Session orders, then applies the drop.
+- Workspace dragging in Last updated computes the desired post-drop order, applies it from last to first, rolls back on failure, and selects Manual with the current complete Session orders only after success.
 - The patch updates `src/` and `lib/` together, is idempotent, and rejects unrecognized upstream anchors.
 - Whole-artifact hashes reject any unrecognized upstream implementation, even when it reuses local function names.
 - Track upstream #15783; remove the local patch and call sites together after equivalent upstream behavior is verified.

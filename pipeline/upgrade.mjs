@@ -124,6 +124,11 @@ if (opt['only-compat'] && opt.apply && candidate !== current) {
   finish(1)
 }
 if (candidate === current && !opt.force) {
+  const r = sh('sh', [join(repo, 'scripts/dev-install.sh')], { cwd: repo, env: { ...process.env, PATH: `${join(vendorNode, 'bin')}:${process.env.PATH}` } })
+  if (r.status !== 0) {
+    report.checks.push({ name: 'synchronize checkout runtime', ok: false, detail: `runtime synchronization failed: ${tail(r) || r.stderr.slice(-300)}` })
+    finish(1)
+  }
   report.ok = true
   report.checks.push({ name: 'up to date', ok: true, detail: `pinned ${current} is the ${opt.channel} release` })
   finish(0)
@@ -324,7 +329,7 @@ if (!opt['only-compat']) {
 
   if (!opt['skip-app']) {
     check('end-to-end: desktop app (first run, chat, approvals)', () => {
-      const r = nodeTest(['test/e2e/app.test.mjs'])
+      const r = nodeTest(['test/e2e/app.test.mjs', 'test/e2e/workspace-order.test.mjs'])
       return { ok: r.status === 0, detail: r.status === 0 ? undefined : tail(r) }
     })
   }

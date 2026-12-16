@@ -29,3 +29,13 @@ test('README tracks the upstream replacement path', () => {
   assert.ok(readme.includes('discussions/15783'), 'README must link the upstream request')
   assert.match(readme, /remove the Workspace activity patch/i, 'README must state the removal rule')
 })
+
+test('direct builds refresh the patched runtime first', () => {
+  const pkg = JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8'))
+  assert.equal(pkg.scripts.prebuild, 'scripts/dev-install.sh')
+})
+
+test('upgrade desktop checks include Workspace ordering E2E', () => {
+  const upgrade = readFileSync(join(repo, 'pipeline/upgrade.mjs'), 'utf8')
+  assert.match(upgrade, /nodeTest\(\['test\/e2e\/app\.test\.mjs', 'test\/e2e\/workspace-order\.test\.mjs'\]\)/)
+})

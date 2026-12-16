@@ -25,7 +25,7 @@ Make active projects visible without manually dragging every Workspace ahead of 
 - Consider every Workspace member, including archived members whose timestamps remain in the list snapshot.
 - Empty Workspaces and members without summaries rank zero. Ties retain the incoming Host order, including stable placement of empty Workspaces.
 - Sorting changes only the derived browser presentation. Workspace Tree sorts each sibling set through the same globally ranked projection without flattening the hierarchy.
-- A Workspace drag in Last updated first persists the current visible Workspace order through the existing `insertBefore` mutations, selects Manual using the current complete Session orders, then applies the drop. This user-initiated baseline keeps the drop target meaningful in Manual; automatic activity still never rewrites Host order.
+- A Workspace drag in Last updated computes the complete desired post-drop order, applies it from last to first through the existing `insertBefore` mutations, and selects Manual using the current complete Session orders only after success. A failed sequence replays the original Host order before rethrowing. This keeps the drop meaningful and avoids leaving a partially updated baseline; automatic activity still never rewrites Host order.
 
 ## Approaches
 

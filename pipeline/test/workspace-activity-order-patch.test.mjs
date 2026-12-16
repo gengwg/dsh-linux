@@ -17,12 +17,14 @@ function restorePristine(runtime) {
   let source = readFileSync(browser, 'utf8')
   for (const [after, before] of [
     ["import { orderWorkspacesByRecency } from '../workspace-recency.js'\n", ''],
+    ["import { applyWorkspaceOrder, orderWorkspacesByRecency, workspaceOrderAfterDrop } from '../workspace-recency.js'\n", ''],
     [`  const recencyWorkspaces = useMemo(\n    () => orderBy === 'updated' ? orderWorkspacesByRecency(workspaces, list.byId) : workspaces,\n    [list.byId, orderBy, workspaces],\n  )\n  const orderedWorkspaces = useMemo(() => recencyWorkspaces.map((workspace) => {`,
       '  const orderedWorkspaces = useMemo(() => workspaces.map((workspace) => {'],
     ['[currentBlank, list.byId, orderBy, orderState, sessionOrderByAccount, recencyWorkspaces])',
       '[currentBlank, list.byId, orderBy, orderState, sessionOrderByAccount, workspaces])'],
     [`  const reorderWorkspace = useCallback((workspaceId: WorkspaceId, beforeWorkspaceId?: WorkspaceId) => {\n    if (orderBy === 'updated') actions.setOrderBy('manual', activeSessionOrders)\n    return insertWorkspaceBefore(workspaceId, beforeWorkspaceId)\n  }, [actions, activeSessionOrders, insertWorkspaceBefore, orderBy])\n`, ''],
     [`  const reorderWorkspace = useCallback(async (workspaceId: WorkspaceId, beforeWorkspaceId?: WorkspaceId) => {\n    if (orderBy === 'updated') {\n      // Freeze the visible order before applying the drop, so the drop has the same meaning in Manual.\n      for (const [index, workspace] of recencyWorkspaces.entries()) {\n        await insertWorkspaceBefore(workspace.workspaceId, recencyWorkspaces[index + 1]?.workspaceId)\n      }\n      actions.setOrderBy('manual', activeSessionOrders)\n    }\n    return insertWorkspaceBefore(workspaceId, beforeWorkspaceId)\n  }, [actions, activeSessionOrders, insertWorkspaceBefore, orderBy, recencyWorkspaces])\n`, ''],
+    [`  const reorderWorkspace = useCallback(async (workspaceId: WorkspaceId, beforeWorkspaceId?: WorkspaceId) => {\n    if (orderBy === 'updated') {\n      const desired = workspaceOrderAfterDrop(recencyWorkspaces, workspaceId, beforeWorkspaceId)\n      try {\n        await applyWorkspaceOrder(desired, insertWorkspaceBefore)\n      } catch (error) {\n        try { await applyWorkspaceOrder(storedWorkspaces, insertWorkspaceBefore) } catch (rollbackError) {\n          console.warn('Workspace order rollback failed:', rollbackError)\n        }\n        throw error\n      }\n      actions.setOrderBy('manual', activeSessionOrders)\n      return\n    }\n    return insertWorkspaceBefore(workspaceId, beforeWorkspaceId)\n  }, [actions, activeSessionOrders, insertWorkspaceBefore, orderBy, recencyWorkspaces, storedWorkspaces])\n`, ''],
     ['insertWorkspaceBefore={reorderWorkspace}', 'insertWorkspaceBefore={insertWorkspaceBefore}'],
   ]) source = source.replace(after, before)
   writeFileSync(browser, source)
@@ -42,6 +44,7 @@ function restorePristine(runtime) {
       '[currentBlank,list.byId,orderBy,orderState,sessionOrderByAccount,workspaces])'],
     ['const reorderWorkspace=(0,react.useCallback)((workspaceId,beforeWorkspaceId)=>{if(orderBy===`updated`)actions.setOrderBy(`manual`,activeSessionOrders);return insertWorkspaceBefore(workspaceId,beforeWorkspaceId)},[actions,activeSessionOrders,insertWorkspaceBefore,orderBy]);', ''],
     ['const reorderWorkspace=(0,react.useCallback)(async(workspaceId,beforeWorkspaceId)=>{if(orderBy===`updated`){for(const[index,workspace]of recencyWorkspaces.entries())await insertWorkspaceBefore(workspace.workspaceId,recencyWorkspaces[index+1]?.workspaceId);actions.setOrderBy(`manual`,activeSessionOrders)}return insertWorkspaceBefore(workspaceId,beforeWorkspaceId)},[actions,activeSessionOrders,insertWorkspaceBefore,orderBy,recencyWorkspaces]);', ''],
+    ['const reorderWorkspace=(0,react.useCallback)(async(workspaceId,beforeWorkspaceId)=>{if(orderBy===`updated`){const desired=workspaceOrderAfterDrop(recencyWorkspaces,workspaceId,beforeWorkspaceId);try{await applyWorkspaceOrder(desired,insertWorkspaceBefore)}catch(error){try{await applyWorkspaceOrder(storedWorkspaces,insertWorkspaceBefore)}catch(rollbackError){console.warn(`Workspace order rollback failed:`,rollbackError)}throw error}actions.setOrderBy(`manual`,activeSessionOrders);return}return insertWorkspaceBefore(workspaceId,beforeWorkspaceId)},[actions,activeSessionOrders,insertWorkspaceBefore,orderBy,recencyWorkspaces,storedWorkspaces]);', ''],
     ['insertWorkspaceBefore:reorderWorkspace,revealSessionId,onSessionRevealed:acknowledgeSessionReveal',
       'insertWorkspaceBefore,revealSessionId,onSessionRevealed:acknowledgeSessionReveal'],
   ]) text = text.replace(after, before)
@@ -101,6 +104,43 @@ test('blank Sessions do not promote a Workspace before a prompt', async (t) => {
     orderWorkspacesByRecency(workspaces, summaries).map(row => row.workspaceId),
     ['mixed', 'active', 'blank'],
   )
+})
+
+test('drop mutations produce the desired three-Workspace order', async (t) => {
+  const runtime = patched(t)
+  const { workspaceOrderAfterDrop, applyWorkspaceOrder } = await recencyModule(runtime)
+  const visible = [workspace('c'), workspace('b'), workspace('a')]
+  const desired = workspaceOrderAfterDrop(visible, 'a', 'c')
+  assert.deepEqual(desired.map(row => row.workspaceId), ['a', 'c', 'b'])
+  const host = [workspace('a'), workspace('b'), workspace('c')]
+  const insertBefore = async (workspaceId, beforeWorkspaceId) => {
+    const source = host.findIndex(row => row.workspaceId === workspaceId)
+    assert.ok(source >= 0, `missing source ${workspaceId}`)
+    const [moved] = host.splice(source, 1)
+    const anchor = beforeWorkspaceId === undefined ? host.length : host.findIndex(row => row.workspaceId === beforeWorkspaceId)
+    assert.ok(anchor >= 0, `missing anchor ${beforeWorkspaceId}`)
+    host.splice(anchor, 0, moved)
+  }
+  await applyWorkspaceOrder(desired, insertBefore)
+  assert.deepEqual(host.map(row => row.workspaceId), ['a', 'c', 'b'])
+})
+
+test('failed drop mutations can restore the original Host order', async (t) => {
+  const runtime = patched(t)
+  const { applyWorkspaceOrder } = await recencyModule(runtime)
+  const original = [workspace('a'), workspace('b'), workspace('c')]
+  const desired = [workspace('c'), workspace('b'), workspace('a')]
+  const host = [...original]
+  const insertBefore = async (workspaceId, beforeWorkspaceId) => {
+    const source = host.findIndex(row => row.workspaceId === workspaceId)
+    const [moved] = host.splice(source, 1)
+    const anchor = beforeWorkspaceId === undefined ? host.length : host.findIndex(row => row.workspaceId === beforeWorkspaceId)
+    host.splice(anchor, 0, moved)
+  }
+  await applyWorkspaceOrder(desired, insertBefore)
+  assert.deepEqual(host.map(row => row.workspaceId), ['c', 'b', 'a'])
+  await applyWorkspaceOrder(original, insertBefore)
+  assert.deepEqual(host.map(row => row.workspaceId), ['a', 'b', 'c'])
 })
 
 test('zero ranks and equal ranks retain incoming Host order', async (t) => {

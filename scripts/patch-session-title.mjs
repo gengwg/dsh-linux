@@ -24,29 +24,31 @@ export function patchSessionTitle(runtimeRoot) {
     'function titleFromOutput(text: string): string {\n  const line = text.split(/\\r?\\n/u)',
     `function titleFromOutput(text: string): string {
   const trimmed = text.trim()
+  let raw = trimmed
   if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
     let output: { currentTitle?: unknown } | null
     try { output = JSON.parse(trimmed) } catch { return '' }
     if (output !== null && typeof output === 'object' && !Array.isArray(output) && Object.keys(output).length === 1 && typeof output.currentTitle === 'string') {
-      return output.currentTitle
+      raw = output.currentTitle
     }
-    return ''
+    else return ''
   }
-  const line = text.split(/\\r?\\n/u)`, file))
+  const line = raw.split(/\\r?\\n/u)`, file))
 
   edit('lib/index.js', (text, file) => replaceOnce(text,
     'function titleFromOutput(text) {\n\tconst line = text.split(/\\r?\\n/u)',
     `function titleFromOutput(text) {
 \tconst trimmed = text.trim()
+\tlet raw = trimmed
 \tif (trimmed.startsWith('{') || trimmed.startsWith('[')) {
 \t\tlet output
 \t\ttry { output = JSON.parse(trimmed) } catch { return "" }
 \t\tif (output !== null && typeof output === "object" && !Array.isArray(output) && Object.keys(output).length === 1 && typeof output.currentTitle === "string") {
-\t\t\treturn output.currentTitle
+\t\t\traw = output.currentTitle
 \t\t}
-\t\treturn ""
+\t\telse return ""
 \t}
-\tconst line = text.split(/\\r?\\n/u)`, file))
+\tconst line = raw.split(/\\r?\\n/u)`, file))
 
   for (const [path, text] of updates) writeFileSync(path, text)
 }

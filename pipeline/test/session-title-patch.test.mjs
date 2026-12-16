@@ -34,9 +34,9 @@ function stage(t) {
     const path = join(runtime, PACKAGE, file)
     const text = readFileSync(path, 'utf8')
     const start = text.indexOf('function titleFromOutput(')
-    const end = text.indexOf('\n}\n', start)
+    const end = text.indexOf('\nfunction titleFromResponse', start)
     assert.ok(start >= 0 && end > start, `cannot restore pristine title parser in ${file}`)
-    writeFileSync(path, `${text.slice(0, start)}${pristine}${text.slice(end + 3)}`)
+    writeFileSync(path, `${text.slice(0, start)}${pristine}${text.slice(end + 1)}`)
   }
   return runtime
 }
@@ -77,6 +77,7 @@ test('title provider keeps plain text and unwraps the observed currentTitle obje
   assert.equal((await generate(runtime, '**Worker node rejoin**')).title, 'Worker node rejoin')
   assert.equal((await generate(runtime, '{"currentTitle":"Worker node rejoin"}')).title, 'Worker node rejoin')
   assert.equal((await generate(runtime, '{\n  "currentTitle": "Worker node rejoin"\n}')).title, 'Worker node rejoin')
+  assert.equal((await generate(runtime, '{"currentTitle":"**Worker node rejoin**"}')).title, 'Worker node rejoin')
 })
 
 test('title provider rejects malformed and unrecognized JSON-shaped output', async (t) => {
