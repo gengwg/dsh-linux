@@ -11,8 +11,10 @@ import { join } from 'node:path'
 import { resolveDshHome, resolveAgentsHome } from '@deepseek-ai/dsh-home-paths'
 import z from '@deepseek-ai/schemastery'
 import * as McpClient from '@deepseek-ai/dsh-mcp-client'
-import { settingsPath } from './settings.js'
+import { grafanaUrl, settingsPath } from './settings.js'
 import { CONNECTOR_SERVERS } from './official-connectors.js'
+
+export { grafanaUrl }
 
 export const name = 'dsh-linux-context'
 export const inject = { systemPrompt: { required: false } }
@@ -135,17 +137,6 @@ export const GRAFANA_AREAS = [...GRAFANA_DEFAULT_AREAS, 'incident', 'tempo', 'py
 function grafanaAreas(value) {
   const chosen = Array.isArray(value) ? value.filter((area) => GRAFANA_AREAS.includes(area)) : []
   return chosen.length ? [...new Set(chosen)] : GRAFANA_DEFAULT_AREAS
-}
-
-/** A Grafana base URL: https, or plain http only for this machine. */
-export function grafanaUrl(value) {
-  if (typeof value !== 'string') return undefined
-  let url
-  try { url = new URL(value.trim()) } catch { return undefined }
-  const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
-  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) return undefined
-  if (url.username || url.password || url.search || url.hash) return undefined
-  return url.href.replace(/\/+$/, '')
 }
 
 function validHost(host) {
