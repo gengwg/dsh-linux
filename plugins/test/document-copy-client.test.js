@@ -7,7 +7,7 @@ import { sessionFileAddress } from '@deepseek-ai/dsh-util-workspace-path'
 async function loadClient({ onError = console.error } = {}) {
   let factory
   const context = {
-    document: { baseURI: 'http://localhost/' },
+    document: { baseURI: 'http://localhost/', head: { append() {} }, createElement: () => ({ dataset: {}, remove() {} }) },
     URL,
     console: { ...console, error: onError },
     setTimeout, clearTimeout, TextDecoder,
