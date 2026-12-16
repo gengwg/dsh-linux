@@ -9,7 +9,12 @@ export const PROFILE = 'linux'
 export const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux-bundle']
 // On by default but yours to turn off: each is added to the profile once, and
 // the profile records that, so dropping it on the Plugins page sticks.
-export const DEFAULT_BUNDLES = ['@deepseek-ai/dsh-experimental-forge-bundle', '@deepseek-ai/dsh-experimental-plugin-market-bundle', '@deepseek-ai/dsh-experimental-session-titles-bundle']
+export const DEFAULT_BUNDLES = [
+  '@deepseek-ai/dsh-experimental-forge-bundle',
+  '@deepseek-ai/dsh-experimental-plugin-market-bundle',
+  '@deepseek-ai/dsh-experimental-session-titles-bundle',
+  '@deepseek-ai/dsh-experimental-session-search',
+]
 // Existing profiles receive only established defaults; newer optional features
 // are opt-in there so an earlier disable is never mistaken for a first offer.
 export const UPGRADE_BUNDLES = ['@deepseek-ai/dsh-experimental-forge-bundle', '@deepseek-ai/dsh-experimental-plugin-market-bundle']

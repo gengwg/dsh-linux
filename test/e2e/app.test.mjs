@@ -16,7 +16,7 @@ import { startPortalFixture } from '../support/desktop-portal.mjs'
 import { startPluginIndex, FIXTURE_INDEX_TITLE, FIXTURE_PLUGIN } from '../support/plugin-market.mjs'
 import { assertProcessStopped } from '../support/process.mjs'
 
-const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux-bundle', '@deepseek-ai/dsh-experimental-session-titles-bundle']
+const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux-bundle', '@deepseek-ai/dsh-experimental-session-titles-bundle', '@deepseek-ai/dsh-experimental-session-search']
 const DEFAULT_PLUGIN_INDEX_URL = 'https://raw.githubusercontent.com/gengwg/dsh-linux/main/packaging/plugin-index.json'
 const offerRecordPath = (dir) => join(dir, '.plugin-market-default.json')
 const fixture = resolve(import.meta.dirname, '../support/mcp-fixture.mjs')
@@ -90,6 +90,50 @@ test('app: chat in a workspace, sandboxed command runs, connector write waits fo
     for (const canary of ['PLUGIN-UNLISTED-CANARY', 'PLUGIN-DISABLED-CANARY']) assert.ok(!first.includes(canary), `model saw ${canary}`)
     // Every mode, not just On-call, says the shell cannot use the user's logins.
     assert.match(first, /gcx, glab/, 'the Build instructions should say which CLIs cannot log in')
+  } finally {
+    await app.kill()
+    await llm.close()
+    h.cleanup()
+    rmSync(join(llmLog, '..'), { recursive: true, force: true })
+  }
+})
+
+test('app: a new session finds an earlier session of the workspace through session search', { skip }, async () => {
+  const llmLog = join(mkdtempSync(join(tmpdir(), 'dsh-search-llm-')), 'llm.jsonl')
+  const llm = await startMockLlm({ log: llmLog, rules: [
+    { when: 'Update the session title', reply: { text: '{"currentTitle":"Rollout rule"}' } },
+    { when: 'Generate the session title', reply: { text: 'Rollout rule' } },
+    // First: the search result quotes the earlier prompt, which the next rule would also match.
+    { when: (text) => text.includes('Session search results') && text.includes('ZEBRA-ROLLOUT-7'), reply: { text: 'FOUND-EARLIER-SESSION' } },
+    { when: 'note the rollout rule', reply: { text: 'NOTED' } },
+    { when: 'what was the rollout rule', reply: { tool: 'session_search', args: { query: 'ZEBRA-ROLLOUT-7' } } },
+  ] })
+  const h = makeHome({ bundles: BUNDLES, patch: mockProviderPatch(llm.url), files: { 'proj/README.md': 'hello\n' } })
+  mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
+  writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
+  const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+  delete env.DISPLAY
+  const app = await launchApp({ env, command: appCommand })
+  try {
+    const page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
+    await openWorkspace(page)
+    await page.typeInto('[contenteditable=true]', 'note the rollout rule ZEBRA-ROLLOUT-7')
+    assert.ok(await page.evaluate(clickExpr('Send message')))
+    await page.waitFor('document.body.innerText.includes("NOTED")', { what: 'the first session reply' })
+    await page.press('n', { code: 'KeyN', keyCode: 78, modifiers: MODIFIERS.CTRL })
+    await page.waitFor('!document.body.innerText.includes("NOTED")', { what: 'a fresh session' })
+    await page.typeInto('[contenteditable=true]', 'what was the rollout rule')
+    assert.ok(await page.evaluate(clickExpr('Send message')))
+    const requests = () => readFileSync(llmLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+    const toolResults = () => mainAgentRequests(requests()).flatMap((r) => r.messages.filter((m) => m.role === 'tool').map((m) => JSON.stringify(m.content))).join('\n')
+    try {
+      await page.waitFor('document.body.innerText.includes("FOUND-EARLIER-SESSION")', { what: 'the answer from the earlier session', timeoutMs: 60_000 })
+    } catch (error) {
+      throw new Error(`${error.message}\ntool results: ${toolResults().slice(0, 1500)}\nvisible: ${(await page.evaluate('document.body.innerText')).slice(-800)}`)
+    }
+    const tools = agentRequestForPrompt(requests(), 'what was the rollout rule').tools.map((t) => t.function.name)
+    for (const name of ['session_search', 'session_event_search', 'session_event_read', 'session_trace', 'session_event_trace']) assert.ok(tools.includes(name), `${name} not offered`)
+    assert.match(toolResults(), /ZEBRA-ROLLOUT-7/, 'session_search did not return the earlier session')
   } finally {
     await app.kill()
     await llm.close()
