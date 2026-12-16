@@ -24,6 +24,12 @@
     - id: dsh-linux-connector-approvals
       name: dsh-linux-plugins/connector-approvals
 
+    # Preserve provider retry defaults, then extend only network failures.
+    - id: dsh-linux-network-retry
+      name: dsh-linux-plugins/network-retry
+      config:
+        excludedProviders: ['ollama']
+
     # Teamwork opts in new root sessions through its header or composer selection.
     # Only sessions this plugin enabled are disabled again on a preset switch.
     - id: dsh-linux-teamwork
