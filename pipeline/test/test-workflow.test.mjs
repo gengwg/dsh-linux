@@ -16,7 +16,7 @@ test('CI runs exactly the scripts npm test is made of, each once', () => {
 })
 
 test('every Test step belongs to one matrix suite', () => {
-  const suites = job.strategy.matrix.suite
+  const suites = job.strategy.matrix.include.map((m) => m.suite)
   for (const step of job.steps.filter((s) => /^Test\b/.test(s.name ?? ''))) {
     const m = /^matrix\.suite == '([a-z]+)'$/.exec(step.if ?? '')
     assert.ok(m && suites.includes(m[1]), `${step.name} runs in no suite`)

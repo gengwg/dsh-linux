@@ -16,13 +16,17 @@ concurrency:
 
 jobs:
   test:
-    # npm test's slow halves run side by side: the desktop suites under Xvfb,
-    # and the pipeline tests, which install real npm packages.
-    name: test (${{ matrix.suite }})
+    # npm test's slow parts run side by side: the desktop suites under Xvfb,
+    # split by file into shards, and the pipeline tests, which install real
+    # npm packages.
+    name: test (${{ matrix.suite }}${{ matrix.shard && format(' {0}', matrix.shard) || '' }})
     strategy:
       fail-fast: false
       matrix:
-        suite: [desktop, pipeline]
+        include:
+          - { suite: desktop, shard: 1/2 }
+          - { suite: desktop, shard: 2/2 }
+          - { suite: pipeline }
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -49,6 +53,8 @@ jobs:
       # Together these are `npm test`.
       - name: Test (unit and desktop)
         if: matrix.suite == 'desktop'
+        env:
+          E2E_SHARD: ${{ matrix.shard }}
         run: npm run test:unit && npm run test:e2e
       - name: Test (pipeline)
         if: matrix.suite == 'pipeline'
