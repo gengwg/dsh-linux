@@ -172,9 +172,11 @@ pluginsPkg.dependencies['@deepseek-ai/dsh-client-ui-primitives'] = candidate
 writeFileSync(join(work, 'plugins/package.json'), `${JSON.stringify(pluginsPkg, null, 2)}\n`)
 
 // Keep the lockfile so third-party packages stay at the versions the last
-// passing build shipped, except the ones lock.mjs lets follow upstream.
+// passing build shipped, except the ones lock.mjs lets follow upstream. A
+// compat run for the pinned release follows nothing: it moves no pin.
 const lockPath = join(work, 'runtime/package-lock.json')
-if (existsSync(lockPath)) writeFileSync(lockPath, `${JSON.stringify(dropFollowed(readJson(lockPath)), null, 2)}\n`)
+const follow = !(opt['only-compat'] && candidate === current)
+if (existsSync(lockPath)) writeFileSync(lockPath, `${JSON.stringify(dropFollowed(readJson(lockPath), { follow }), null, 2)}\n`)
 
 check('resolve candidate bundle packages', () => {
   for (const pkg of ['@deepseek-ai/dsh-subagent-acp', '@deepseek-ai/dsh-client-ui-primitives']) {

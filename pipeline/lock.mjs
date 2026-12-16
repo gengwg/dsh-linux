@@ -6,10 +6,11 @@
 // Local file: packages (the bundle, our plugins) go too: their entries record
 // the dependencies from the last install, and npm would trust those over the
 // package.json the pipeline just pinned to the candidate.
+// With `follow: false` the upstream pins stay too; only local packages go.
 const FOLLOWED = /(^|\/)node_modules\/(@deepseek-ai\/[^/]+|@earendil-works\/pi-ai)$/
 
-export function dropFollowed(lock) {
+export function dropFollowed(lock, { follow = true } = {}) {
   const packages = Object.fromEntries(Object.entries(lock.packages ?? {})
-    .filter(([key, entry]) => !FOLLOWED.test(key) && !entry.resolved?.startsWith('file:')))
+    .filter(([key, entry]) => !(follow && FOLLOWED.test(key)) && !entry.resolved?.startsWith('file:')))
   return { ...lock, packages }
 }

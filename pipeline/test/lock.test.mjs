@@ -26,3 +26,14 @@ test('local packages are dropped so npm reads their edited package.json, not the
   } }
   assert.deepEqual(Object.keys(dropFollowed(lock).packages), ['', 'node_modules/dsh-linux-bundle/node_modules/zod', 'node_modules/zod'])
 })
+
+test('a compat run for the pinned release keeps upstream pins and drops only local packages', () => {
+  const lock = { packages: {
+    '': { name: 'runtime' },
+    'node_modules/@deepseek-ai/cordis': { version: '4.2.0' },
+    'node_modules/@earendil-works/pi-ai': { version: '1.10.0' },
+    'node_modules/dsh-linux-bundle': { version: '0.3.0-rc.4', resolved: 'file:../bundle' },
+    'node_modules/zod': { version: '4.1.0' },
+  } }
+  assert.deepEqual(Object.keys(dropFollowed(lock, { follow: false }).packages), ['', 'node_modules/@deepseek-ai/cordis', 'node_modules/@earendil-works/pi-ai', 'node_modules/zod'])
+})
