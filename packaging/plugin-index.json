@@ -141,7 +141,7 @@
     {
       "name": "dsh-cost-meter",
       "title": "Cost Meter",
-      "description": "See what each conversation costs: a cost line under the composer, today's spend in the sidebar, and a cost on each turn. Shows CNY until you pick another currency in its settings. Community plugin; it runs with your full user rights, outside the sandbox. By default it also reads OpenCode's login file and sends its OpenCode Go key to opencode.ai to show quota, checks your DeepSeek balance, fetches public OpenRouter prices and a Frankfurter exchange rate, and hooks the app's process launches and network calls to meter web search and the billion-context plugin, whose code it rewrites in memory when that plugin is installed.",
+      "description": "See what each conversation costs: a cost line under the composer, today's spend in the sidebar, and a cost on each turn. Shows CNY until you pick another currency in its settings. Community plugin; it runs with your full user rights, outside the sandbox. By default it also checks your DeepSeek balance, fetches public OpenRouter prices and a Frankfurter exchange rate, and hooks the app's network calls to meter web search. If the billion-context plugin is installed, it also hooks the app's process launches and rewrites that plugin's code in memory to meter it.",
       "author": "Han-1413141 (https://github.com/Han-1413141)",
       "homepage": "https://github.com/Han-1413141/dsh-cost-meter#readme",
       "repository": {
@@ -153,6 +153,18 @@
         "sortKeys": {}
       },
       "versions": [
+        {
+          "version": "1.9.118",
+          "publishTimestamp": 1797412933,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/Han-1413141/dsh-cost-meter",
+            "commit": "bdf2a511329fb745d2167f9bd23de87cf11bf1a3"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.1 <0.4.0-0"
+          }
+        },
         {
           "version": "1.9.117",
           "publishTimestamp": 1797325268,
