@@ -16,6 +16,7 @@
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { dropFollowed } from './lock.mjs'
+import { e2eSuites } from './e2e-suites.mjs'
 import { curatedSource, generatePluginIndex } from './plugin-index.mjs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -322,16 +323,19 @@ if (pluginIndex) {
 }
 
 if (!opt['only-compat']) {
-  check('end-to-end: headless (context, memory, connectors, sandbox, keyring)', () => {
-    const r = nodeTest(['test/e2e/headless.test.mjs'])
-    return { ok: r.status === 0, detail: r.status === 0 ? undefined : tail(r) }
-  })
+  const suites = e2eSuites(work)
+  // A skipped test still exits 0, so a pass reports its skips: on a host
+  // without xvfb-run every desktop test skips.
+  const e2e = (files) => {
+    const r = nodeTest(['--test-reporter=tap', ...files])
+    const count = (k) => Number(r.stdout.match(new RegExp(`^# ${k} (\\d+)`, 'm'))?.[1] ?? 0)
+    if (r.status !== 0 || !count('pass')) return { ok: false, detail: tail(r) || 'no test passed' }
+    return { ok: true, detail: `${count('pass')} passed, ${count('skipped')} skipped (${files.map((f) => f.slice('test/e2e/'.length)).join(', ')})` }
+  }
+  check('end-to-end: headless (context, memory, connectors, sandbox, keyring)', () => e2e(suites.headless))
 
   if (!opt['skip-app']) {
-    check('end-to-end: desktop app (first run, chat, approvals)', () => {
-      const r = nodeTest(['test/e2e/app.test.mjs', 'test/e2e/workspace-order.test.mjs'])
-      return { ok: r.status === 0, detail: r.status === 0 ? undefined : tail(r) }
-    })
+    check('end-to-end: desktop app (first run, chat, approvals)', () => e2e(suites.app))
   }
 
   if (opt.build) {

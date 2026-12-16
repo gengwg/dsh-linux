@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -15,7 +15,7 @@ function stage(t, installerStatus) {
   mkdirSync(join(tree, 'scripts'), { recursive: true })
   mkdirSync(join(tree, 'pipeline'), { recursive: true })
   writeFileSync(join(tree, 'runtime/package.json'), JSON.stringify({ dependencies: { '@deepseek-ai/dsh': pinned } }))
-  for (const file of ['upgrade.mjs', 'lock.mjs', 'plugin-index.mjs']) {
+  for (const file of readdirSync(join(repo, 'pipeline')).filter((f) => f.endsWith('.mjs'))) {
     writeFileSync(join(tree, `pipeline/${file}`), readFileSync(join(repo, `pipeline/${file}`), 'utf8'))
   }
   writeFileSync(join(tree, 'scripts/dev-install.sh'), `#!/bin/sh\nprintf 'runtime synchronization failed\\n' >&2\nexit ${installerStatus}\n`)
