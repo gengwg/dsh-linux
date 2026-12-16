@@ -284,7 +284,8 @@ test('app: the Change requests panel looks up the session branch\'s GitHub pull 
     assert.ok(await page.evaluate(clickExpr('Send message')))
     await page.waitFor('document.body.innerText.includes("HELLO-BACK")', { what: 'the reply' })
     await page.waitFor(clickExpr('Change requests'), { what: 'the Change requests tab' })
-    const lookups = () => (existsSync(ghLog) ? readFileSync(ghLog, 'utf8') : '').split('\n').filter(Boolean).map((l) => JSON.parse(l))
+    // A line the fake is still appending does not parse yet; read it next time.
+    const lookups = () => (existsSync(ghLog) ? readFileSync(ghLog, 'utf8') : '').split('\n').flatMap((l) => { try { return [JSON.parse(l)] } catch { return [] } })
       .filter((a) => a[0] === 'api' && a.some((x) => x.includes('pullRequests(headRefName:')))
     for (let i = 0; i < 300 && !lookups().length; i++) await new Promise((r) => setTimeout(r, 100))
     const calls = existsSync(ghLog) ? readFileSync(ghLog, 'utf8') : ''

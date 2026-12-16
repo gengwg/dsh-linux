@@ -16,7 +16,7 @@
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { dropFollowed } from './lock.mjs'
-import { E2E_REPORTERS, e2eResult, e2eSuites } from './e2e-suites.mjs'
+import { e2eCheck, e2eSuites } from './e2e-suites.mjs'
 import { curatedSource, generatePluginIndex } from './plugin-index.mjs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -324,7 +324,7 @@ if (pluginIndex) {
 
 if (!opt['only-compat']) {
   const suites = e2eSuites(work)
-  const e2e = (files) => e2eResult(nodeTest([...E2E_REPORTERS, ...files]), files)
+  const e2e = (files) => e2eCheck(nodeTest, files)
   check('end-to-end: headless (context, memory, connectors, sandbox, keyring)', () => e2e(suites.headless))
 
   if (!opt['skip-app']) {
