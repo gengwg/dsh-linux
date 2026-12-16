@@ -71,3 +71,10 @@ test('a group with no suites fails without running anything', () => {
   assert.equal(ran, false, 'node --test with no files would run its default discovery')
   assert.deepEqual(result, { ok: false, detail: 'no suites to run' })
 })
+
+test('a group that hit its timeout says so', () => {
+  const r = spawnSync(process.execPath, ['-e', 'setTimeout(() => {}, 5000)'], { encoding: 'utf8', timeout: 100 })
+  const result = e2eResult(r, ['a.test.mjs'])
+  assert.equal(result.ok, false)
+  assert.match(result.detail, /timed out/)
+})

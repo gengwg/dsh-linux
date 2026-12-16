@@ -25,7 +25,8 @@ export function e2eResult(r, files) {
     const out = (r.stderr ?? '').trim()
     const at = out.lastIndexOf('failing tests:')
     const failed = (at < 0 ? out : out.slice(at)).split('\n').filter((l) => /✖|not ok|Error|fail/i.test(l)).slice(0, 6).join(' | ')
-    return { ok: false, detail: failed || `exit ${r.status ?? r.signal}` }
+    const how = r.error?.code === 'ETIMEDOUT' ? 'timed out' : `exit ${r.status ?? r.signal}`
+    return { ok: false, detail: failed ? `${how}: ${failed}` : how }
   }
   if (!count('pass')) return { ok: false, detail: `no test passed (${count('skipped')} skipped)` }
   return { ok: true, detail: `${count('pass')} passed, ${count('skipped')} skipped (${files.map((f) => f.split('/').pop()).join(', ')})` }
