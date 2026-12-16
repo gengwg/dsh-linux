@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { launchApp, attach, electronBin, appMainPid, MODIFIERS, ARROW_KEY_CODES } from '../support/cdp.mjs'
 import { startMockLlm, agentRequestForPrompt, mainAgentRequests } from '../support/mock-llm.mjs'
-import { makeHome, mockProviderPatch, vendorEngram, approveImports, fakeClaudePlugins, fakeSsh, runtimeDir } from '../support/dsh-env.mjs'
+import { makeHome, mockProviderPatch, vendorEngram, approveImports, fakeClaudePlugins, fakeSsh, runtimeDir, previewNoticeSeenPatch } from '../support/dsh-env.mjs'
 import { fakeZenity, clickExpr, dismissNotice, openWorkspace, UI } from '../support/app-ui.mjs'
 import { PORTAL_TIMEOUT_MESSAGE, PORTAL_TIMEOUT_MS } from '../../shell/src/external-link.js'
 import { startPortalFixture } from '../support/desktop-portal.mjs'
@@ -1649,7 +1649,8 @@ test('app: Discover lists the default plugin index once; a cancelled install cha
   let page
   try {
     index = await startPluginIndex()
-    h = makeHome({ bundles: [...BUNDLES, '@deepseek-ai/dsh-experimental-plugin-market-bundle'], files: { 'proj/README.md': 'hello\n' } })
+    // The Preview Notice could open over the index menu after the test looked for it.
+    h = makeHome({ bundles: [...BUNDLES, '@deepseek-ai/dsh-experimental-plugin-market-bundle'], patch: previewNoticeSeenPatch(), files: { 'proj/README.md': 'hello\n' } })
     mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
     writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
     const env = { ...h.env({ DSH_LINUX_PLUGIN_INDEX_URL: index.url }), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
@@ -1672,7 +1673,6 @@ test('app: Discover lists the default plugin index once; a cancelled install cha
       page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
       // Discover is profile-wide; a restored workspace has no initial chooser.
       await page.waitFor(clickExact('Plugins'), { what: 'the Plugins panel' })
-      await dismissNotice(page)
       await page.waitFor(clickExact('Discover'), { what: 'the Discover tab' })
     }
     const openDiscover = async () => {
