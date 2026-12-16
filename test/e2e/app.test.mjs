@@ -246,6 +246,59 @@ test('app: the Change requests panel looks up the session branch\'s GitLab merge
   }
 })
 
+test('app: the Change requests panel looks up the session branch\'s GitHub pull request through gh', { skip }, async () => {
+  const llm = await startMockLlm({ rules: [{ when: 'hello', reply: { text: 'HELLO-BACK' } }] })
+  const h = makeHome({ bundles: BUNDLES, patch: mockProviderPatch(llm.url), files: { 'proj/README.md': 'hello\n' } })
+  const proj = join(h.home, 'proj')
+  for (const args of [['init', '-q', '-b', 'main'], ['add', '.'], ['commit', '-q', '-m', 'first'], ['checkout', '-q', '-b', 'fix-login'],
+    ['remote', 'add', 'origin', 'git@github.com:octo/demo.git'],
+    ['update-ref', 'refs/remotes/origin/fix-login', 'HEAD'], ['branch', '-q', '--set-upstream-to=origin/fix-login']]) {
+    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { cwd: proj, stdio: 'ignore' })
+  }
+  // A fake gh that logs every call and answers only the head-branch lookup,
+  // with no open pull request. Status reads are upstream's to test; this proves
+  // the GitHub provider is mounted and asks the user's gh about the session branch.
+  const ghLog = join(h.home, 'gh.log')
+  mkdirSync(join(h.home, 'bin'), { recursive: true })
+  writeFileSync(join(h.home, 'bin/gh'), [
+    `#!${process.execPath}`,
+    "const fs = require('node:fs')",
+    'const args = process.argv.slice(2)',
+    `fs.appendFileSync(${JSON.stringify(ghLog)}, JSON.stringify(args) + '\\n')`,
+    "if (args[0] === 'auth') process.exit(0)",
+    "if (args[0] === 'api' && args[1] === 'graphql' && args.some((a) => a.includes('pullRequests(headRefName:'))) {",
+    "  process.stdout.write(JSON.stringify({ data: { repository: { defaultBranchRef: { name: 'main' }, pullRequests: { nodes: [] } } } }))",
+    '  process.exit(0)',
+    '}',
+    "process.stderr.write('gh: Not Found (HTTP 404)'); process.exit(1)",
+  ].join('\n'), { mode: 0o755 })
+  mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
+  writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
+  const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+  delete env.DISPLAY
+  const app = await launchApp({ env, command: appCommand })
+  try {
+    const page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
+    await openWorkspace(page)
+    await page.typeInto('[contenteditable=true]', 'hello')
+    assert.ok(await page.evaluate(clickExpr('Send message')))
+    await page.waitFor('document.body.innerText.includes("HELLO-BACK")', { what: 'the reply' })
+    await page.waitFor(clickExpr('Change requests'), { what: 'the Change requests tab' })
+    // A line the fake is still appending does not parse yet; read it next time.
+    const lookups = () => (existsSync(ghLog) ? readFileSync(ghLog, 'utf8') : '').split('\n').flatMap((l) => { try { return [JSON.parse(l)] } catch { return [] } })
+      .filter((a) => a[0] === 'api' && a.some((x) => x.includes('pullRequests(headRefName:')))
+    for (let i = 0; i < 300 && !lookups().length; i++) await new Promise((r) => setTimeout(r, 100))
+    const calls = existsSync(ghLog) ? readFileSync(ghLog, 'utf8') : ''
+    assert.ok(lookups().length, `the panel never asked gh for the session branch's pull request\ngh calls: ${calls.slice(0, 1200) || 'none'}`)
+    const [lookup] = lookups()
+    for (const want of ['github.com', 'owner=octo', 'name=demo', 'branch=fix-login']) assert.ok(lookup.includes(want), `head lookup lacks ${want}: ${JSON.stringify(lookup).slice(0, 400)}`)
+  } finally {
+    await app.kill()
+    await llm.close()
+    h.cleanup()
+  }
+})
+
 test('app: in Build mode, two subagents each work in their own worktree; agent teamwork turns on per session', { skip }, async () => {
   const h = makeHome({ bundles: BUNDLES, files: { 'proj/README.md': 'hello\n' } })
   const proj = join(h.home, 'proj')

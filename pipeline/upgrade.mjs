@@ -16,6 +16,7 @@
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { dropFollowed } from './lock.mjs'
+import { e2eCheck, e2eSuites } from './e2e-suites.mjs'
 import { curatedSource, generatePluginIndex } from './plugin-index.mjs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -324,16 +325,12 @@ if (pluginIndex) {
 }
 
 if (!opt['only-compat']) {
-  check('end-to-end: headless (context, memory, connectors, sandbox, keyring)', () => {
-    const r = nodeTest(['test/e2e/headless.test.mjs'])
-    return { ok: r.status === 0, detail: r.status === 0 ? undefined : tail(r) }
-  })
+  const suites = e2eSuites(work)
+  const e2e = (files) => e2eCheck(nodeTest, files)
+  check('end-to-end: headless (context, memory, connectors, sandbox, keyring)', () => e2e(suites.headless))
 
   if (!opt['skip-app']) {
-    check('end-to-end: desktop app (first run, chat, approvals)', () => {
-      const r = nodeTest(['test/e2e/app.test.mjs', 'test/e2e/workspace-order.test.mjs'])
-      return { ok: r.status === 0, detail: r.status === 0 ? undefined : tail(r) }
-    })
+    check('end-to-end: desktop app (first run, chat, approvals)', () => e2e(suites.app))
   }
 
   if (opt.build) {

@@ -3,7 +3,7 @@
 // Runs the pipeline in --only-compat mode against the currently pinned dsh.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { chmodSync, cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, symlinkSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFileSync, rmSync, symlinkSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
@@ -62,7 +62,7 @@ test('a pass is reused only for the same clean commit and an equally thorough ru
   const tree = join(dir, 'repo')
   mkdirSync(join(tree, 'pipeline'), { recursive: true })
   mkdirSync(join(tree, 'runtime'), { recursive: true })
-  for (const f of ['upgrade.mjs', 'lock.mjs', 'plugin-index.mjs']) writeFileSync(join(tree, 'pipeline', f), readFileSync(join(repo, 'pipeline', f)))
+  for (const f of readdirSync(join(repo, 'pipeline')).filter((n) => n.endsWith('.mjs'))) writeFileSync(join(tree, 'pipeline', f), readFileSync(join(repo, 'pipeline', f)))
   writeFileSync(join(tree, 'runtime/package.json'), readFileSync(join(repo, 'runtime/package.json')))
   const git = (...args) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: tree, encoding: 'utf8' })
   git('init', '-q'); git('add', '.'); git('commit', '-q', '-m', 'x')
