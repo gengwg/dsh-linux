@@ -67,7 +67,7 @@ test('build verifies source and packages before producing artifacts', () => {
   assert.match(run, /npm run test:ubuntu/)
   assert.match(run, /SHA256SUMS/)
   const packageStep = jobs.build.steps.find((step) => step.name === 'Build and verify the Debian package')
-  assert.ok(packageStep['timeout-minutes'] >= 30, 'both Ubuntu package suites need time beyond the old 20-minute cap')
+  assert.ok(packageStep['timeout-minutes'] >= 45, 'both Ubuntu package suites and live installs need time beyond the old 30-minute cap')
   assert.equal(packageStep.env.DSH_LINUX_REAL_PLUGIN_INSTALL, 1, 'release package verification exercises real curated installs')
   assert.ok(uses('build').includes('actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02'))
 })
