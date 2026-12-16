@@ -1,9 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { e2eSuites } from '../e2e-suites.mjs'
+import { E2E_REPORTERS, e2eResult, e2eSuites } from '../e2e-suites.mjs'
 
 const repo = resolve(import.meta.dirname, '../..')
 
@@ -22,4 +23,35 @@ test('the desktop suites in this checkout go with the desktop check', () => {
   const { headless, app } = e2eSuites(repo)
   for (const f of ['app', 'document-copy', 'workspace-order', 'plugin-install']) assert.ok(app.includes(`test/e2e/${f}.test.mjs`), f)
   for (const f of ['headless', 'cross-harness', 'mock-llm']) assert.ok(headless.includes(`test/e2e/${f}.test.mjs`), f)
+})
+
+// Real `node --test` runs over throwaway suites, read the way the pipeline reads them.
+function runSuites(sources) {
+  const root = mkdtempSync(join(tmpdir(), 'dsh-e2e-result-'))
+  try {
+    const files = Object.entries(sources).map(([name, body]) => {
+      writeFileSync(join(root, name), `import { test } from 'node:test'\nimport assert from 'node:assert/strict'\n${body}\n`)
+      return name
+    })
+    const env = { ...process.env }
+    delete env.NODE_TEST_CONTEXT
+    const r = spawnSync(process.execPath, ['--test', ...E2E_REPORTERS, ...files], { cwd: root, encoding: 'utf8', env })
+    return e2eResult(r, files)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+}
+
+test('a pass counts passed and skipped tests across suites', () => {
+  const result = runSuites({ 'a.test.mjs': "test('ok', () => {})", 'b.test.mjs': "test('later', { skip: 'opt-in' }, () => {})" })
+  assert.deepEqual(result, { ok: true, detail: '1 passed, 1 skipped (a.test.mjs, b.test.mjs)' })
+})
+
+test('a run where every test skipped fails and says so', () => {
+  const result = runSuites({ 'a.test.mjs': "test('needs xvfb', { skip: 'no xvfb-run' }, () => {})" })
+  assert.deepEqual(result, { ok: false, detail: 'no test passed (1 skipped)' })
+})
+
+test('a failure keeps the assertion message', () => {
+  const result = runSuites({ 'a.test.mjs': "test('panel', () => { assert.ok(false, 'the panel never asked gh') })" })
+  assert.equal(result.ok, false)
+  assert.match(result.detail, /the panel never asked gh/)
 })
