@@ -117,7 +117,7 @@ export const CONNECTORS = {
         return {
           transport: 'stdio', command: env.DSH_LINUX_GLAB || 'glab', args: ['mcp', 'serve'],
           env: {
-            ...(host ? { GITLAB_HOST: host } : {}),
+            GITLAB_HOST: host ?? 'gitlab.com',
             // glab combines command stdout and stderr in MCP results; keep
             // update/banner noise out and do not send a usage event per call.
             GLAB_CHECK_UPDATE: 'false', GLAB_SHOW_WHATS_NEW: 'false', GLAB_SEND_TELEMETRY: 'false',

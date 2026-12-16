@@ -21,8 +21,13 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     if (log) appendFileSync(log, `${JSON.stringify({ event: 'tools/list', host: process.env.GITLAB_HOST })}\n`)
     send({ jsonrpc: '2.0', id: req.id, result: { tools } })
   } else if (req.method === 'tools/call') {
-    if (log) appendFileSync(log, `${JSON.stringify({ tool: req.params.name, args: req.params.arguments, host: process.env.GITLAB_HOST })}\n`)
-    const text = req.params.name === 'glab_mr_list' ? 'MR-CANARY' : 'UPDATED'
+    const name = req.params?.name
+    if (!name) {
+      send({ jsonrpc: '2.0', id: req.id, error: { code: -32602, message: 'missing tool name' } })
+      return
+    }
+    if (log) appendFileSync(log, `${JSON.stringify({ tool: name, args: req.params?.arguments, host: process.env.GITLAB_HOST })}\n`)
+    const text = name === 'glab_mr_list' ? 'MR-CANARY' : 'UPDATED'
     send({ jsonrpc: '2.0', id: req.id, result: { content: [{ type: 'text', text }] } })
   } else {
     send({ jsonrpc: '2.0', id: req.id, error: { code: -32601, message: 'method not found' } })

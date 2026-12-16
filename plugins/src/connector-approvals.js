@@ -39,28 +39,37 @@ export const GLAB_READ_TOOLS = [
   'glab_schedule_list', 'glab_search_semantic', 'glab_todo_list', 'glab_user_events', 'glab_version',
 ].map((tool) => `mcp__gitlab__${tool}`)
 
-// Positional args cannot smuggle flags, and only flags whose meaning is
-// read-only across these commands are allowed. Everything else asks instead
-// of trusting a safe command name (for example, --show-token or --web).
-const GLAB_READ_FLAGS = new Set([
-  'repo', 'output', 'page', 'per-page', 'limit', 'offset', 'all', 'state', 'status', 'ref',
-  'search', 'sort', 'order', 'author', 'assignee', 'label', 'milestone', 'draft', 'group',
-  'id', 'iid', 'job-id', 'pipeline-id', 'format', 'fields', 'filter', 'type', 'scope',
-  'since', 'until', 'before', 'after', 'branch', 'tag', 'sha', 'namespace', 'project',
-  'comments', 'include', 'exclude', 'archived', 'visibility', 'owned', 'starred', 'simple', 'statistics',
+// Positionals are accepted only for commands that need an ID, repository or
+// query. Flags use their exact MCP (snake_case) names, with a small common set
+// and command-specific filters; every other name or argument asks.
+const GLAB_READ_FLAGS = new Set(['repo', 'output', 'page', 'per_page', 'limit', 'offset'])
+const GLAB_EXTRA_READ_FLAGS = {
+  glab_mr_list: new Set(['state', 'search', 'sort', 'order', 'author', 'assignee', 'label', 'milestone', 'draft', 'source_branch', 'target_branch']),
+  glab_issue_list: new Set(['state', 'search', 'sort', 'order', 'author', 'assignee', 'label', 'milestone', 'draft', 'source_branch', 'target_branch']),
+  glab_ci_list: new Set(['state', 'status', 'ref']),
+}
+const GLAB_POSITIONAL_READ_TOOLS = new Set([
+  'glab_mr_view', 'glab_mr_diff', 'glab_mr_approvers', 'glab_mr_issues', 'glab_issue_view',
+  'glab_ci_get', 'glab_ci_status', 'glab_ci_trace', 'glab_incident_view', 'glab_issue_board_view',
+  'glab_label_get', 'glab_milestone_get', 'glab_release_view', 'glab_repo_contributors',
+  'glab_repo_search', 'glab_repo_view', 'glab_search_semantic', 'glab_user_events',
 ])
 
-function glabArgumentsAreReads(args) {
+function glabArgumentsAreReads(exec, tool) {
+  const args = exec.arguments
   if (args === undefined) return true
   if (!args || typeof args !== 'object' || Array.isArray(args)) return false
+  const allowedFlags = new Set([...GLAB_READ_FLAGS, ...(GLAB_EXTRA_READ_FLAGS[tool] ?? [])])
   for (const [key, value] of Object.entries(args)) {
     if (key === 'limit' || key === 'offset') {
       if (typeof value !== 'number' || !Number.isFinite(value)) return false
     } else if (key === 'args') {
-      if (!Array.isArray(value) || value.some((arg) => typeof arg !== 'string' || arg.startsWith('-'))) return false
+      if (!Array.isArray(value)) return false
+      if (value.length > 0 && (!GLAB_POSITIONAL_READ_TOOLS.has(tool) || value.length > 1)) return false
+      if (value.some((arg) => typeof arg !== 'string' || arg.startsWith('-'))) return false
     } else if (key === 'flags') {
       if (!value || typeof value !== 'object' || Array.isArray(value)) return false
-      if (Object.keys(value).some((flag) => !GLAB_READ_FLAGS.has(flag.replaceAll('_', '-')))) return false
+      if (Object.keys(value).some((flag) => flag.includes('-') || !allowedFlags.has(flag))) return false
     } else return false
   }
   return true
@@ -201,7 +210,7 @@ export function decide(exec, config) {
   if (config.askTools.includes(exec.name)) return { action: 'ask', parsed }
   if (parsed.tool === LOADER) return { action: 'pass' }
   if (config.readTools.includes(exec.name)) {
-    if (parsed.tool.startsWith('glab_') && !glabArgumentsAreReads(exec.arguments)) return { action: 'ask', parsed }
+    if (parsed.tool.startsWith('glab_') && !glabArgumentsAreReads(exec, parsed.tool)) return { action: 'ask', parsed }
     return { action: 'pass' }
   }
   // glab prefixes every command with glab_, so a later "get", "list" or

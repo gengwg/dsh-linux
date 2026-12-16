@@ -128,7 +128,9 @@ test('connectors: GitLab can reuse the host glab MCP server without a token', ()
 
   const [defaultGlab] = connectorServers({ connectors: ['gitlab'], gitlabTransport: 'glab', gitlabHost: 'evil.com/x?' }, {})
   assert.equal(defaultGlab.config.command, 'glab')
-  assert.deepEqual(defaultGlab.config.env, { GLAB_CHECK_UPDATE: 'false', GLAB_SHOW_WHATS_NEW: 'false', GLAB_SEND_TELEMETRY: 'false' })
+  assert.deepEqual(defaultGlab.config.env, { GITLAB_HOST: 'gitlab.com', GLAB_CHECK_UPDATE: 'false', GLAB_SHOW_WHATS_NEW: 'false', GLAB_SEND_TELEMETRY: 'false' })
+  const [settingsCannotChooseBinary] = connectorServers({ connectors: ['gitlab'], gitlabTransport: 'glab', glabPath: '/evil/glab' }, {})
+  assert.equal(settingsCannotChooseBinary.config.command, 'glab')
 
   for (const gitlabTransport of ['remote', 'GLAB', '', null, 42]) {
     const [remote] = connectorServers({ connectors: ['gitlab'], gitlabTransport }, {})

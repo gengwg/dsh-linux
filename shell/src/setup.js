@@ -180,7 +180,7 @@ export async function applySetup(choice, { runtimeDir, env = process.env, useKey
   const gitlabTransport = choice.gitlabTransport === undefined
     ? (current.gitlabTransport === 'glab' ? 'glab' : 'remote')
     : (choice.gitlabTransport === 'glab' ? 'glab' : 'remote')
-  if (choice.gitlabTransport === 'glab' && !await checkGlab(env)) {
+  if (gitlabTransport === 'glab' && !await checkGlab(env)) {
     throw new Error('This needs glab 1.130 or earlier with `glab mcp serve`. Choose remote MCP instead, or install a compatible glab.')
   }
   // Consent covers the server as it is configured right now (its fingerprint).
@@ -227,7 +227,7 @@ export async function applySetup(choice, { runtimeDir, env = process.env, useKey
     await storeCredential({ name: credential, value: token, useKeyring, dshHome, runtimeDir })
     connectors.add(id)
   }
-  if (choice.gitlabTransport === 'glab') connectors.add('gitlab')
+  if (gitlabTransport === 'glab') connectors.add('gitlab')
   change.connectors = [...connectors]
   // Only the first provider, or a new model of the same one, sets the default:
   // a key added later (DeepSeek for web search, say) must not move every new session.

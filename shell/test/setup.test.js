@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import * as setup from '../src/setup.js'
@@ -92,6 +92,27 @@ test('glab transport uses the host login without validating or saving a second t
     assert.equal(tokenChecks, 0)
     assert.equal(existsSync(join(dshHome, '.credentials.yaml')), false)
     assert.equal((await setupState({ runtimeDir, env, useKeyring: false, dshHome })).gitlabTransport, 'glab')
+  } finally { rmSync(home, { recursive: true, force: true }) }
+})
+
+test('saved glab transport is revalidated and enabled without a new choice', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'setup-glab-inherited-'))
+  const env = { HOME: home, XDG_CONFIG_HOME: join(home, '.config') }
+  const dshHome = join(home, '.dsh')
+  mkdirSync(join(home, '.config/dsh-linux'), { recursive: true })
+  writeFileSync(join(home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true, gitlabTransport: 'glab', connectors: [] }))
+  let probes = 0
+  let tokenChecks = 0
+  try {
+    const saved = await applySetup({ kind: 'skip' }, {
+      runtimeDir, env, useKeyring: false, dshHome,
+      checkGlab: () => { probes++; return true },
+      checkToken: () => { tokenChecks++ },
+    })
+    assert.equal(probes, 1)
+    assert.equal(tokenChecks, 0)
+    assert.equal(saved.gitlabTransport, 'glab')
+    assert.deepEqual(saved.connectors, ['gitlab'])
   } finally { rmSync(home, { recursive: true, force: true }) }
 })
 

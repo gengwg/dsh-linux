@@ -126,8 +126,20 @@ test('glab MCP: read-only names still validate every argument', () => {
   const list = { name: 'mcp__gitlab__glab_mr_list', arguments: { flags: { repo: 'gitlab-org/cli', output: 'json', per_page: 1 } } }
   assert.equal(decide(list, defaults).action, 'pass')
   assert.equal(decide({ name: 'mcp__gitlab__glab_mr_view', arguments: { args: ['123'], flags: { repo: 'gitlab-org/cli', output: 'json' } } }, defaults).action, 'pass')
+  assert.equal(decide({ ...list, arguments: { flags: { state: 'opened' } } }, defaults).action, 'pass')
   for (const args of [
     { args: ['--show-token'] },
+    { args: ['delete'] },
+    { args: ['123', 'delete'] },
+    { flags: { 'per-page': 1 } },
+    { flags: { format: 'json' } },
+    { flags: { type: 'all' } },
+    { flags: { scope: 'all' } },
+    { flags: { filter: 'title~fix' } },
+    { flags: { fields: ['iid'] } },
+    { flags: { branch: 'main' } },
+    { flags: { tag: 'v1' } },
+    { flags: { sha: 'abc123' } },
     { flags: { web: true } },
     { flags: { show_token: true } },
     { flags: { file: '/etc/passwd' } },
@@ -138,6 +150,7 @@ test('glab MCP: read-only names still validate every argument', () => {
   ]) {
     assert.equal(decide({ ...list, arguments: args }, defaults).action, 'ask', JSON.stringify(args))
   }
+  assert.equal(decide({ name: 'mcp__gitlab__glab_mr_view', arguments: { args: ['123', 'delete'] } }, defaults).action, 'ask')
 })
 
 // --- Claude in Chrome browser policy ---
