@@ -36,10 +36,20 @@ test('prepare creates a tested release PR with scoped credentials', () => {
   assert.match(run, /release-version\.mjs available/)
   assert.match(run, /ls-remote --exit-code --heads/)
   assert.match(run, /git diff --cached --quiet/)
+  assert.match(run, /git merge --no-edit origin\/main/, 'an existing release branch is brought up to current main')
+  assert.match(run, /git commit --allow-empty -m "Prepare v\$VERSION"/, 'a retry with no version diff still has a commit for its fresh PR')
   assert.match(run, /gh pr edit/)
+  assert.match(run, /gh pr edit "\$PR_URL"/, 'the exact open PR returned by the lookup is edited')
+  assert.match(run, /gh pr list/, 'only an open release PR is edited')
+  assert.match(run, /--state open/)
+  assert.match(run, /--base main/, 'the release PR targets main')
+  assert.match(run, /--head "release\/v\$VERSION"/, 'the release branch filter is the supported unqualified name')
+  assert.match(run, /isCrossRepository \| not/, 'cross-repository PRs are excluded')
   assert.match(run, /release-version\.mjs set/)
   assert.match(run, /gh pr create/)
   assert.match(run, /statuses\//)
+  assert.ok(run.indexOf('git config user.email') < run.indexOf('git merge --no-edit origin/main'), 'Git identity precedes a merge that may create a commit')
+  assert.ok(run.indexOf('git merge --no-edit origin/main') < run.indexOf('release-version.mjs set'), 'the release branch is updated before version files are set')
 })
 
 test('build verifies source and packages before producing artifacts', () => {
@@ -56,6 +66,9 @@ test('build verifies source and packages before producing artifacts', () => {
   assert.match(run, /npm run build/)
   assert.match(run, /npm run test:ubuntu/)
   assert.match(run, /SHA256SUMS/)
+  const packageStep = jobs.build.steps.find((step) => step.name === 'Build and verify the Debian package')
+  assert.ok(packageStep['timeout-minutes'] >= 45, 'both Ubuntu package suites and live installs need time beyond the old 30-minute cap')
+  assert.equal(packageStep.env.DSH_LINUX_REAL_PLUGIN_INSTALL, 1, 'release package verification exercises real curated installs')
   assert.ok(uses('build').includes('actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02'))
 })
 
@@ -90,6 +103,8 @@ test('release workflow checks Debian RC versions and marks RC releases as prerel
 test('Ubuntu package tests install the native window driver used by restart tests', () => {
   const container = readFileSync(join(repo, 'test/container/run-in-ubuntu.sh'), 'utf8')
   assert.match(container, /apt-get install[^\n]*\bxdotool\b/)
+  assert.match(container, /--env DSH_LINUX_REAL_PLUGIN_INSTALL/)
+  assert.match(container, /test\/e2e\/plugin-install\.test\.mjs/)
 })
 
 test('desktop dependency setup installs libsecret-tools', () => {

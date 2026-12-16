@@ -8,7 +8,7 @@ import { existsSync, readFileSync, readdirSync, writeFileSync, mkdirSync, rmSync
 import { join, resolve } from 'node:path'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createServer } from 'node:http'
-import { startMockLlm } from '../support/mock-llm.mjs'
+import { startMockLlm, agentRequestForPrompt } from '../support/mock-llm.mjs'
 import { makeHome, runDsh, mockProviderPatch, vendorEngram, approveImports, runtimeDir, vendorBin, vendorGrafana, fakeClaudePlugins, fakeSsh } from '../support/dsh-env.mjs'
 
 const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-headless', 'dsh-linux-bundle', '@deepseek-ai/dsh-experimental-forge-bundle']
@@ -52,14 +52,15 @@ test('context: CLAUDE.md, AGENTS.md, Claude skills and memory reach the model', 
   try {
     assert.equal(results[0].code, 0, results[0].stderr)
     assert.match(results[0].stdout, /HELLO/)
-    const first = JSON.stringify(requests[0])
+    const firstRequest = agentRequestForPrompt(requests, 'say hello')
+    const first = JSON.stringify(firstRequest)
     for (const canary of ['CLAUDE-MD-CANARY', 'AGENTS-MD-CANARY', 'SKILL-CANARY', 'OPENCODE-SKILL-CANARY', 'mcp__memory__mem_search', 'PLUGIN-LISTED-CANARY', 'PLUGIN-DEFAULT-CANARY']) {
       assert.ok(first.includes(canary), `model never saw ${canary}`)
     }
     for (const canary of ['PLUGIN-UNLISTED-CANARY', 'PLUGIN-SHADOWED-CANARY', 'PLUGIN-DISABLED-CANARY']) {
       assert.ok(!first.includes(canary), `model saw ${canary}`)
     }
-    const memoryTools = requests[0].tools.map((t) => t.function.name).filter((n) => n.startsWith('mcp__memory__'))
+    const memoryTools = firstRequest.tools.map((t) => t.function.name).filter((n) => n.startsWith('mcp__memory__'))
     assert.deepEqual(memoryTools.sort(), ['mcp__memory__mem_context', 'mcp__memory__mem_get_observation', 'mcp__memory__mem_save', 'mcp__memory__mem_search', 'mcp__memory__mem_update'])
   } finally { h.cleanup() }
 })

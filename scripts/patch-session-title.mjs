@@ -24,31 +24,39 @@ export function patchSessionTitle(runtimeRoot) {
     'function titleFromOutput(text: string): string {\n  const line = text.split(/\\r?\\n/u)',
     `function titleFromOutput(text: string): string {
   const trimmed = text.trim()
-  let raw = trimmed
-  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+  if (trimmed.startsWith('{')) {
     let output: { currentTitle?: unknown } | null
     try { output = JSON.parse(trimmed) } catch { return '' }
     if (output !== null && typeof output === 'object' && !Array.isArray(output) && Object.keys(output).length === 1 && typeof output.currentTitle === 'string') {
-      raw = output.currentTitle
+      return titleFromOutput(output.currentTitle)
     }
-    else return ''
+    return ''
   }
-  const line = raw.split(/\\r?\\n/u)`, file))
+  if (trimmed.startsWith('[')) {
+    try { JSON.parse(trimmed); return '' } catch (error) {
+      if (!/^\\[[A-Za-z][A-Za-z0-9 _-]*\\]\\s+\\S/u.test(trimmed)) return ''
+    }
+  }
+  const line = text.split(/\\r?\\n/u)`, file))
 
   edit('lib/index.js', (text, file) => replaceOnce(text,
     'function titleFromOutput(text) {\n\tconst line = text.split(/\\r?\\n/u)',
     `function titleFromOutput(text) {
 \tconst trimmed = text.trim()
-\tlet raw = trimmed
-\tif (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+\tif (trimmed.startsWith('{')) {
 \t\tlet output
 \t\ttry { output = JSON.parse(trimmed) } catch { return "" }
 \t\tif (output !== null && typeof output === "object" && !Array.isArray(output) && Object.keys(output).length === 1 && typeof output.currentTitle === "string") {
-\t\t\traw = output.currentTitle
+\t\t\treturn titleFromOutput(output.currentTitle)
 \t\t}
-\t\telse return ""
+\t\treturn ""
 \t}
-\tconst line = raw.split(/\\r?\\n/u)`, file))
+\tif (trimmed.startsWith('[')) {
+\t\ttry { JSON.parse(trimmed); return "" } catch (error) {
+\t\t\tif (!/^\\[[A-Za-z][A-Za-z0-9 _-]*\\]\\s+\\S/u.test(trimmed)) return ""
+\t\t}
+\t}
+\tconst line = text.split(/\\r?\\n/u)`, file))
 
   for (const [path, text] of updates) writeFileSync(path, text)
 }

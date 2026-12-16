@@ -10,6 +10,9 @@ export const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'ds
 // On by default but yours to turn off: each is added to the profile once, and
 // the profile records that, so dropping it on the Plugins page sticks.
 export const DEFAULT_BUNDLES = ['@deepseek-ai/dsh-experimental-forge-bundle', '@deepseek-ai/dsh-experimental-plugin-market-bundle', '@deepseek-ai/dsh-experimental-session-titles-bundle']
+// Existing profiles receive only established defaults; newer optional features
+// are opt-in there so an earlier disable is never mistaken for a first offer.
+export const UPGRADE_BUNDLES = ['@deepseek-ai/dsh-experimental-forge-bundle', '@deepseek-ai/dsh-experimental-plugin-market-bundle']
 
 export function dshHome(env = process.env) {
   return env.DSH_HOME || join(env.HOME || homedir(), '.dsh')
@@ -33,7 +36,7 @@ export function ensureProfile(env = process.env) {
   // Keep bundles the user added after ours; put the required ones first, in order.
   const extra = Array.isArray(bundles) ? bundles.filter((b) => !BUNDLES.includes(b)) : []
   const offered = Array.isArray(pkg.dshLinux?.offeredBundles) ? pkg.dshLinux.offeredBundles : []
-  const added = DEFAULT_BUNDLES.filter((b) => !offered.includes(b) && !extra.includes(b))
+  const added = (action === 'created' ? DEFAULT_BUNDLES : UPGRADE_BUNDLES).filter((b) => !offered.includes(b) && !extra.includes(b))
   const wanted = [...BUNDLES, ...extra, ...added]
   const nowOffered = [...new Set([...offered, ...DEFAULT_BUNDLES])]
   if (JSON.stringify(bundles) !== JSON.stringify(wanted) || nowOffered.length !== offered.length) {

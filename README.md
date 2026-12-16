@@ -65,7 +65,10 @@ dsh is a developer preview without a security audit (see its [SAFETY.md](https:/
 
 ## Install (Ubuntu 24.04 or newer)
 
+Download both files for the same version from [GitHub Releases](https://github.com/gengwg/dsh-linux/releases), then verify and install:
+
 ```sh
+sha256sum -c SHA256SUMS
 sudo apt install ./dsh-linux_<version>_amd64.deb
 dsh-linux        # or "DSH for Linux" in the app grid
 ```
@@ -139,11 +142,15 @@ Maintainers can use **Actions → release → Run workflow** to prepare a releas
 
 Merging that PR starts a clean build from the merged commit. CI runs the full suite and the Ubuntu 24.04/26.04 package tests, generates the release notes and checksum, and uploads the exact tested artifacts to the `release-package` artifact. The `publish` job then creates or updates the GitHub release. It runs in the `release` environment, so repository settings can require an approval before publication. Beta and RC versions are marked as prereleases.
 
-A manually pushed `v<version>` tag follows the same build and publish path, provided all four version files match the tag. Preparation refuses a version whose tag already exists, and an existing tag must point at the tested commit before its release can be updated. Rerunning a release updates its notes and replaces assets only after the new checks pass; it does not create a duplicate tag or release.
+A manually pushed `v<version>` tag follows the same build and publish path, provided all four version files match the tag. Preparation refuses a version whose tag already exists. An existing tag must point at the tested commit before its release can be updated; if it points at another commit, choose a new version rather than moving the tag. Rerunning a release updates its notes and replaces assets only after the new checks pass; it does not create a duplicate tag or release.
+
+Release PRs must use the branch `release/v<version>` and the title `Prepare v<version>`. A PR whose branch or title lacks the expected prefix is skipped; if the branch and title versions differ, or the title is not exact, version verification fails. Preparation reuses an existing release branch, merges current `main` into it, edits an open PR for it, or opens a fresh PR when none is open. A retry with no version changes gets an empty `Prepare` commit when the branch would otherwise match `main`.
 
 ## Plugins
 
 Built in: dsh's official bundles plus this repo's bundle and plugins. Every third-party binary is pinned with its owner's checksum in `packaging/sources.json`.
+
+Conversation-following titles is on for new profiles. Existing profiles keep the selection they already have: an enabled bundle stays on, while a disabled or never-enabled one stays off. Disabling a default in Plugins is recorded and is not reversed by an upgrade. To stop all-prompts title requests on a downgrade, disable Conversation-following titles in Plugins too; downgrading the app alone does not change the profile's selection.
 
 ### Discover and DSH Linux Curated
 
