@@ -16,7 +16,7 @@ import { startPortalFixture } from '../support/desktop-portal.mjs'
 import { startPluginIndex, FIXTURE_INDEX_TITLE, FIXTURE_PLUGIN } from '../support/plugin-market.mjs'
 import { assertProcessStopped } from '../support/process.mjs'
 
-const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux-bundle', '@deepseek-ai/dsh-experimental-session-titles-bundle']
+const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux-bundle', '@deepseek-ai/dsh-experimental-session-titles-bundle', '@deepseek-ai/dsh-experimental-session-search']
 const DEFAULT_PLUGIN_INDEX_URL = 'https://raw.githubusercontent.com/gengwg/dsh-linux/main/packaging/plugin-index.json'
 const offerRecordPath = (dir) => join(dir, '.plugin-market-default.json')
 const fixture = resolve(import.meta.dirname, '../support/mcp-fixture.mjs')
@@ -90,6 +90,50 @@ test('app: chat in a workspace, sandboxed command runs, connector write waits fo
     for (const canary of ['PLUGIN-UNLISTED-CANARY', 'PLUGIN-DISABLED-CANARY']) assert.ok(!first.includes(canary), `model saw ${canary}`)
     // Every mode, not just On-call, says the shell cannot use the user's logins.
     assert.match(first, /gcx, glab/, 'the Build instructions should say which CLIs cannot log in')
+  } finally {
+    await app.kill()
+    await llm.close()
+    h.cleanup()
+    rmSync(join(llmLog, '..'), { recursive: true, force: true })
+  }
+})
+
+test('app: a new session finds an earlier session of the workspace through session search', { skip }, async () => {
+  const llmLog = join(mkdtempSync(join(tmpdir(), 'dsh-search-llm-')), 'llm.jsonl')
+  const llm = await startMockLlm({ log: llmLog, rules: [
+    { when: 'Update the session title', reply: { text: '{"currentTitle":"Rollout rule"}' } },
+    { when: 'Generate the session title', reply: { text: 'Rollout rule' } },
+    // First: the search result quotes the earlier prompt, which the next rule would also match.
+    { when: (text) => text.includes('Session search results') && text.includes('ZEBRA-ROLLOUT-7'), reply: { text: 'FOUND-EARLIER-SESSION' } },
+    { when: 'note the rollout rule', reply: { text: 'NOTED' } },
+    { when: 'what was the rollout rule', reply: { tool: 'session_search', args: { query: 'ZEBRA-ROLLOUT-7' } } },
+  ] })
+  const h = makeHome({ bundles: BUNDLES, patch: mockProviderPatch(llm.url), files: { 'proj/README.md': 'hello\n' } })
+  mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
+  writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
+  const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+  delete env.DISPLAY
+  const app = await launchApp({ env, command: appCommand })
+  try {
+    const page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
+    await openWorkspace(page)
+    await page.typeInto('[contenteditable=true]', 'note the rollout rule ZEBRA-ROLLOUT-7')
+    assert.ok(await page.evaluate(clickExpr('Send message')))
+    await page.waitFor('document.body.innerText.includes("NOTED")', { what: 'the first session reply' })
+    await page.press('n', { code: 'KeyN', keyCode: 78, modifiers: MODIFIERS.CTRL })
+    await page.waitFor('!document.body.innerText.includes("NOTED")', { what: 'a fresh session' })
+    await page.typeInto('[contenteditable=true]', 'what was the rollout rule')
+    assert.ok(await page.evaluate(clickExpr('Send message')))
+    const requests = () => readFileSync(llmLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+    const toolResults = () => mainAgentRequests(requests()).flatMap((r) => r.messages.filter((m) => m.role === 'tool').map((m) => JSON.stringify(m.content))).join('\n')
+    try {
+      await page.waitFor('document.body.innerText.includes("FOUND-EARLIER-SESSION")', { what: 'the answer from the earlier session', timeoutMs: 60_000 })
+    } catch (error) {
+      throw new Error(`${error.message}\ntool results: ${toolResults().slice(0, 1500)}\nvisible: ${(await page.evaluate('document.body.innerText')).slice(-800)}`)
+    }
+    const tools = agentRequestForPrompt(requests(), 'what was the rollout rule').tools.map((t) => t.function.name)
+    for (const name of ['session_search', 'session_event_search', 'session_event_read', 'session_trace', 'session_event_trace']) assert.ok(tools.includes(name), `${name} not offered`)
+    assert.match(toolResults(), /ZEBRA-ROLLOUT-7/, 'session_search did not return the earlier session')
   } finally {
     await app.kill()
     await llm.close()
@@ -246,6 +290,59 @@ test('app: the Change requests panel looks up the session branch\'s GitLab merge
   }
 })
 
+test('app: the Change requests panel looks up the session branch\'s GitHub pull request through gh', { skip }, async () => {
+  const llm = await startMockLlm({ rules: [{ when: 'hello', reply: { text: 'HELLO-BACK' } }] })
+  const h = makeHome({ bundles: BUNDLES, patch: mockProviderPatch(llm.url), files: { 'proj/README.md': 'hello\n' } })
+  const proj = join(h.home, 'proj')
+  for (const args of [['init', '-q', '-b', 'main'], ['add', '.'], ['commit', '-q', '-m', 'first'], ['checkout', '-q', '-b', 'fix-login'],
+    ['remote', 'add', 'origin', 'git@github.com:octo/demo.git'],
+    ['update-ref', 'refs/remotes/origin/fix-login', 'HEAD'], ['branch', '-q', '--set-upstream-to=origin/fix-login']]) {
+    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { cwd: proj, stdio: 'ignore' })
+  }
+  // A fake gh that logs every call and answers only the head-branch lookup,
+  // with no open pull request. Status reads are upstream's to test; this proves
+  // the GitHub provider is mounted and asks the user's gh about the session branch.
+  const ghLog = join(h.home, 'gh.log')
+  mkdirSync(join(h.home, 'bin'), { recursive: true })
+  writeFileSync(join(h.home, 'bin/gh'), [
+    `#!${process.execPath}`,
+    "const fs = require('node:fs')",
+    'const args = process.argv.slice(2)',
+    `fs.appendFileSync(${JSON.stringify(ghLog)}, JSON.stringify(args) + '\\n')`,
+    "if (args[0] === 'auth') process.exit(0)",
+    "if (args[0] === 'api' && args[1] === 'graphql' && args.some((a) => a.includes('pullRequests(headRefName:'))) {",
+    "  process.stdout.write(JSON.stringify({ data: { repository: { defaultBranchRef: { name: 'main' }, pullRequests: { nodes: [] } } } }))",
+    '  process.exit(0)',
+    '}',
+    "process.stderr.write('gh: Not Found (HTTP 404)'); process.exit(1)",
+  ].join('\n'), { mode: 0o755 })
+  mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
+  writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
+  const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+  delete env.DISPLAY
+  const app = await launchApp({ env, command: appCommand })
+  try {
+    const page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
+    await openWorkspace(page)
+    await page.typeInto('[contenteditable=true]', 'hello')
+    assert.ok(await page.evaluate(clickExpr('Send message')))
+    await page.waitFor('document.body.innerText.includes("HELLO-BACK")', { what: 'the reply' })
+    await page.waitFor(clickExpr('Change requests'), { what: 'the Change requests tab' })
+    // A line the fake is still appending does not parse yet; read it next time.
+    const lookups = () => (existsSync(ghLog) ? readFileSync(ghLog, 'utf8') : '').split('\n').flatMap((l) => { try { return [JSON.parse(l)] } catch { return [] } })
+      .filter((a) => a[0] === 'api' && a.some((x) => x.includes('pullRequests(headRefName:')))
+    for (let i = 0; i < 300 && !lookups().length; i++) await new Promise((r) => setTimeout(r, 100))
+    const calls = existsSync(ghLog) ? readFileSync(ghLog, 'utf8') : ''
+    assert.ok(lookups().length, `the panel never asked gh for the session branch's pull request\ngh calls: ${calls.slice(0, 1200) || 'none'}`)
+    const [lookup] = lookups()
+    for (const want of ['github.com', 'owner=octo', 'name=demo', 'branch=fix-login']) assert.ok(lookup.includes(want), `head lookup lacks ${want}: ${JSON.stringify(lookup).slice(0, 400)}`)
+  } finally {
+    await app.kill()
+    await llm.close()
+    h.cleanup()
+  }
+})
+
 test('app: in Build mode, two subagents each work in their own worktree; agent teamwork turns on per session', { skip }, async () => {
   const h = makeHome({ bundles: BUNDLES, files: { 'proj/README.md': 'hello\n' } })
   const proj = join(h.home, 'proj')
@@ -354,8 +451,10 @@ test('app: Agent accounts manages Cursor securely', { skip }, async () => {
     assert.equal(saved(), true)
     assert.deepEqual(readJsonl(actions).filter((entry) => entry.type === 'restart'), [{ type: 'restart', enabled: true }])
 
-    await page.waitFor('!document.querySelector("#enabled").disabled', { what: 'delegation control ready after enabling' })
-    await page.evaluate('document.querySelector("#result").textContent = ""; document.querySelector("#enabled").click()')
+    // The saved message appears before the status refresh re-enables the checkbox;
+    // a click while it is disabled is dropped.
+    await page.evaluate('document.querySelector("#result").textContent = ""')
+    await page.waitFor('(() => { const box = document.querySelector("#enabled"); if (box.disabled) return false; box.click(); return true })()', { what: 'the delegation checkbox to re-enable' })
     await page.waitFor('document.querySelector("#result").textContent.includes("Delegation setting saved")', { what: 'delegation disabled' })
     assert.equal(saved(), false)
     assert.deepEqual(readJsonl(actions).filter((entry) => entry.type === 'restart'), [{ type: 'restart', enabled: true }, { type: 'restart', enabled: false }])
@@ -1679,7 +1778,6 @@ test('app: Discover lists the default plugin index once; a cancelled install cha
       page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
       // Discover is profile-wide; a restored workspace has no initial chooser.
       await page.waitFor(clickExact('Plugins'), { what: 'the Plugins panel' })
-      await dismissNotice(page)
       await page.waitFor(clickExact('Discover'), { what: 'the Discover tab' })
     }
     const openDiscover = async () => {

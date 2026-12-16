@@ -1,6 +1,6 @@
 // Throwaway dsh homes for tests: a fresh $DSH_HOME with one profile whose
 // bundle list and user patch the test chooses, plus helpers to run dsh in it.
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { execFileSync, spawn } from 'node:child_process'
@@ -44,6 +44,21 @@ export function mockProviderPatch(baseURL) {
 `
 }
 
+// A patch row that marks dsh's one-time Preview Notice as seen, the row dsh
+// itself writes on Continue. The notice can open seconds after launch, over
+// whatever a test is clicking, so makeHome starts every app home with it.
+// The version is read from the installed client, so an upgrade that renames it
+// fails here instead of letting the notice back in.
+export function previewNoticeSeenPatch() {
+  const client = readFileSync(join(runtimeDir, 'node_modules/@deepseek-ai/dsh-client-ui-settings-models/lib/client.js'), 'utf8')
+  const version = /const WELCOME_NOTICE_VERSION\s*=\s*[`'"]([^`'"]+)[`'"]/.exec(client)?.[1]
+  if (!version) throw new Error('WELCOME_NOTICE_VERSION not found in @deepseek-ai/dsh-client-ui-settings-models; update previewNoticeSeenPatch')
+  return `- id: ui-settings-general
+  name: "@deepseek-ai/dsh-client-ui-settings-general"
+  config:
+    welcomeNoticeVersion: ${version}`
+}
+
 export function makeHome({ profile = 'linux', bundles, patch = '[]', files = {} } = {}) {
   const home = mkdtempSync(join(scratchRoot(), 'home-'))
   const dshHome = join(home, '.dsh')
@@ -54,6 +69,10 @@ export function makeHome({ profile = 'linux', bundles, patch = '[]', files = {} 
   }, null, 2))
   writeFileSync(join(dir, 'cordis.yml'), '[]\n')
   writeFileSync(join(dir, 'cordis.patch.yml'), `${patch}\n`)
+  // dsh applies $DSH_HOME/cordis.patch.yml after the profile's, so tests that
+  // rewrite the profile patch keep it. Only the web app has the notice's row;
+  // elsewhere the patch would log "entry not found".
+  if (bundles?.includes('@deepseek-ai/dsh-web-app')) writeFileSync(join(dshHome, 'cordis.patch.yml'), `${previewNoticeSeenPatch()}\n`)
   for (const [rel, content] of Object.entries(files)) {
     const p = join(home, rel)
     mkdirSync(join(p, '..'), { recursive: true })

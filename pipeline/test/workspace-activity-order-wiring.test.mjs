@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { e2eSuites } from '../e2e-suites.mjs'
 
 const repo = resolve(import.meta.dirname, '../..')
 
@@ -37,5 +38,6 @@ test('direct builds refresh the patched runtime first', () => {
 
 test('upgrade desktop checks include Workspace ordering E2E', () => {
   const upgrade = readFileSync(join(repo, 'pipeline/upgrade.mjs'), 'utf8')
-  assert.match(upgrade, /nodeTest\(\['test\/e2e\/app\.test\.mjs', 'test\/e2e\/workspace-order\.test\.mjs'\]\)/)
+  assert.match(upgrade, /check\('end-to-end: desktop app[^\n]*e2e\(suites\.app\)\)/)
+  assert.ok(e2eSuites(repo).app.includes('test/e2e/workspace-order.test.mjs'))
 })
