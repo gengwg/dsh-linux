@@ -67,7 +67,10 @@ test('declared resources and local admission fixture exist', () => {
   }
   const curated = JSON.parse(readFileSync(new URL('../../../packaging/curated.json', import.meta.url), 'utf8'))
   const entry = curated.plugins.find((plugin) => plugin.package === 'dsh-slack-connector')
-  assert.equal(entry.path, 'connectors/slack')
-  assert.equal(entry.source, undefined)
+  assert.equal(entry.path, undefined)
+  assert.equal(entry.source.url, 'https://github.com/gengwg/dsh-linux')
+  assert.equal(entry.source.path, 'connectors/slack')
+  assert.match(entry.source.commit, /^[0-9a-f]{40}$/)
+  assert.ok(Number.isInteger(entry.publishTimestamp) && entry.publishTimestamp > 0)
   assert.equal(entry.required, false)
 })

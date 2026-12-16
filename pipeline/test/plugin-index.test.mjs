@@ -479,7 +479,7 @@ test('the checked-in plugin index matches the curated admission and the runtime 
     }
     if (entry.source) {
       const v = plugin.versions.find((x) => x.version === entry.version)
-      assert.deepEqual(v.source, { type: 'git', url: entry.source.url, commit: entry.source.commit })
+      assert.deepEqual(v.source, { type: 'git', url: entry.source.url, commit: entry.source.commit, ...(entry.source.path ? { path: entry.source.path } : {}) })
       assert.deepEqual(v.engines, entry.engines)
     }
   }

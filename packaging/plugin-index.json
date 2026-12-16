@@ -10,12 +10,6 @@
   "plugins": [
     {
       "name": "@deepseek-ai/dsh-notion",
-      "description": "Notion plugin: Notion's hosted MCP server, authorized through the shared MCP manager",
-      "homepage": "https://github.com/deepseek-ai/deepseek-harness#readme",
-      "repository": {
-        "url": "https://github.com/deepseek-ai/deepseek-harness",
-        "directory": "packages/connector/notion"
-      },
       "metadata": {
         "keywords": [],
         "labels": [],
@@ -24,7 +18,7 @@
       "versions": [
         {
           "version": "0.3.0-rc.1",
-          "publishTimestamp": 1797076816,
+          "publishTimestamp": 1797033600,
           "source": {
             "type": "npm"
           },
@@ -36,12 +30,6 @@
     },
     {
       "name": "@deepseek-ai/dsh-linear",
-      "description": "Linear plugin: Linear's hosted MCP server, authorized through the shared MCP manager",
-      "homepage": "https://github.com/deepseek-ai/deepseek-harness#readme",
-      "repository": {
-        "url": "https://github.com/deepseek-ai/deepseek-harness",
-        "directory": "packages/connector/linear"
-      },
       "metadata": {
         "keywords": [],
         "labels": [],
@@ -50,12 +38,42 @@
       "versions": [
         {
           "version": "0.3.0-rc.1",
-          "publishTimestamp": 1797076840,
+          "publishTimestamp": 1797033600,
           "source": {
             "type": "npm"
           },
           "engines": {
             "dsh": "0.3.0-rc.1"
+          }
+        }
+      ]
+    },
+    {
+      "name": "dsh-slack-connector",
+      "title": "Slack connector",
+      "description": "Read Slack channels and threads, prepare drafts, and send or schedule messages with explicit approval through Slack's official MCP server, using your own Slack app with OAuth.",
+      "author": "gengwg (https://github.com/gengwg)",
+      "homepage": "https://github.com/gengwg/dsh-linux#readme",
+      "repository": {
+        "url": "https://github.com/gengwg/dsh-linux"
+      },
+      "metadata": {
+        "keywords": [],
+        "labels": [],
+        "sortKeys": {}
+      },
+      "versions": [
+        {
+          "version": "0.1.0",
+          "publishTimestamp": 1797386525,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/gengwg/dsh-linux",
+            "commit": "b9fd17e2842d69d8c5f483b2da0213ad6e2f2fd8",
+            "path": "connectors/slack"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.1 <0.4.0-0"
           }
         }
       ]

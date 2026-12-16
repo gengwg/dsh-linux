@@ -57,6 +57,6 @@ The OAuth grant stays in DSH's credential store. Disabling the server stops its 
 
 ## Development
 
-Run the contract checks with `node --test connectors/slack/test/contract.test.mjs`. The local `path` entry in `packaging/curated.json` is for compatibility preflight only and is not publishable; publication uses a reviewed full Git commit and package directory.
+Run the contract checks with `node --test connectors/slack/test/contract.test.mjs`. The `source` entry in `packaging/curated.json` pins a reviewed full Git commit and package directory. A local `path` entry is for compatibility preflight only and is not publishable.
 
 The packaging and approval decisions are grounded in [first-party industry evidence](../../docs/research/2026-12-15-slack-connector-industry.md).
