@@ -136,7 +136,7 @@ export async function runSupervisor(config) {
       log.end()
       return 0
     }
-    const args = [dshBin, '--profile', profile, '--no-open', ...remote?.args ?? ['--port', '0']]
+    const args = ['--use-system-ca', dshBin, '--profile', profile, '--no-open', ...remote?.args ?? ['--port', '0']]
     child = spawn(node, args, { env: { ...env, DSH_LINUX_HOST_OWNER: nonce }, cwd, stdio: ['ignore', 'pipe', 'pipe'] })
     record = { ...record, dsh: processIdentity(child.pid) }
     writeJsonAtomic(join(lock, 'owner.json'), record)
