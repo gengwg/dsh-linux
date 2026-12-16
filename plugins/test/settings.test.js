@@ -32,6 +32,18 @@ test('settings drive routes and the default model; private file mode', () => {
   } finally { rmSync(home, { recursive: true, force: true }) }
 })
 
+test('route generation leaves provider retry policies unchanged', () => {
+  const home = mkdtempSync(join(tmpdir(), 'settings-retry-'))
+  const env = { HOME: home, XDG_CONFIG_HOME: join(home, '.config') }
+  try {
+    writeSettings({ providers: ['openrouter', 'anthropic', 'ollama'], ollamaModel: 'qwen3:8b' }, env)
+    const routes = llmProviders(env)
+    assert.equal(routes.openrouter.retryPolicy, undefined)
+    assert.equal(routes.anthropic.retryPolicy, undefined)
+    assert.equal(routes.ollama.retryPolicy, undefined)
+  } finally { rmSync(home, { recursive: true, force: true }) }
+})
+
 test('a settings file that is not an object reads as empty', async () => {
   const { mkdtempSync, mkdirSync: mk, writeFileSync: wf, rmSync: rm } = await import('node:fs')
   const { tmpdir } = await import('node:os')
