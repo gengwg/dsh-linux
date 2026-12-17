@@ -184,3 +184,9 @@ test('nested execution rejections propagate instead of returning thread_not_foun
   await assert.rejects(wrapper(exec(), async () => failure), /registry unavailable/)
   assert.equal(searches.length, 1)
 })
+
+test('thread dispatch exceptions propagate without invoking fallback search', async () => {
+  const { wrapper, searches } = await harness()
+  await assert.rejects(wrapper(exec(), async () => { throw new Error('dispatch failed') }), /dispatch failed/)
+  assert.equal(searches.length, 0)
+})

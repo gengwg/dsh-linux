@@ -13,6 +13,7 @@ export const Config = z.object({
 const THREAD_TOOL = 'mcp__slack__slack_read_thread'
 const PUBLIC_SEARCH = 'mcp__slack__slack_search_public'
 const PRIVATE_SEARCH = 'mcp__slack__slack_search_public_and_private'
+const ONE_DAY_MS = 86_400_000
 
 function resultText(result) {
   return [
@@ -61,7 +62,9 @@ export async function apply(ctx, config, internals = {}) {
 
   async function searchThread(exec, target) {
     const searchName = config.privateSearchChannels.includes(target.channel) ? PRIVATE_SEARCH : PUBLIC_SEARCH
-    const after = new Date(Number(target.messageTs) * 1000 - 86_400_000).toISOString().slice(0, 10)
+    const afterMs = Number(target.messageTs) * 1000 - ONE_DAY_MS
+    if (!Number.isFinite(afterMs)) return { messages: [], complete: false }
+    const after = new Date(afterMs).toISOString().slice(0, 10)
     const messages = new Map()
     let expected = 0
     let cursor
