@@ -18,7 +18,10 @@ function stage(t) {
   for (const [file, edits] of Object.entries(SESSION_TITLE_EDITS)) {
     const path = join(runtime, PACKAGE, file)
     let text = readFileSync(path, 'utf8')
-    for (const [before, after] of edits) text = text.replace(after, before)
+    for (const [before, after] of [...edits].reverse()) {
+      assert.equal(text.split(after).length - 1, 1, `cannot remove patched code in ${file}`)
+      text = text.replace(after, before)
+    }
     for (const [before] of edits) assert.equal(text.split(before).length - 1, 1, `cannot restore upstream code in ${file}`)
     writeFileSync(path, text)
   }
@@ -31,7 +34,7 @@ const DEFAULT_REQUEST = {
 }
 
 // Run the provider with a fake model; `sent` records the input and the seqs it logged.
-async function generate(runtime, raw, request = DEFAULT_REQUEST, sent = {}) {
+async function generate(runtime, raw, request = DEFAULT_REQUEST, sent = {}, maxInputBytes = MAX_INPUT_BYTES) {
   let provider
   const ctx = {
     sessionTitle: { register(value) { provider = value } },
@@ -41,7 +44,9 @@ async function generate(runtime, raw, request = DEFAULT_REQUEST, sent = {}) {
         return {
           config: {},
           async *stream(options) {
-            sent.input = options.messages[0].content[0].text
+            const input = options?.messages?.[0]?.content?.[0]?.text
+            assert.equal(typeof input, 'string', 'title model request is missing text content')
+            sent.input = input
             yield { type: 'block-start', index: 0, blockType: 'text' }
             yield { type: 'text-delta', index: 0, text: raw }
             yield { type: 'block-end', index: 0, block: { type: 'text', text: raw } }
@@ -52,7 +57,7 @@ async function generate(runtime, raw, request = DEFAULT_REQUEST, sent = {}) {
     },
   }
   const { apply } = await import(`${pathToFileURL(join(runtime, PACKAGE, 'lib/index.js')).href}?case=${++importSeq}`)
-  apply(ctx, { targetWords: 5, targetCjkCharacters: 10, maxInputBytes: MAX_INPUT_BYTES, maxOutputTokens: 64, timeoutMs: 60000 })
+  apply(ctx, { targetWords: 5, targetCjkCharacters: 10, maxInputBytes, maxOutputTokens: 64, timeoutMs: 60000 })
   return provider.generate({
     session: { id: 'title-patch-test', append(type, data) { if (type === 'session/title-llm-request') sent.loggedSeqs = data.messageSeqs } },
     messages: request.messages,
@@ -66,6 +71,18 @@ async function generate(runtime, raw, request = DEFAULT_REQUEST, sent = {}) {
 const LONG_SESSION = {
   messages: Array.from({ length: 12 }, (_, i) => ({ seq: 10 + i * 3, text: `PROMPT-${i} ${'step '.repeat(180)}` })),
   currentTitle: { title: 'Worker node rejoin', source: { kind: 'provider' } },
+}
+
+function frame(messages, currentTitle) {
+  if (currentTitle !== undefined) return `Update the session title from this JSON object:\n${JSON.stringify({ currentTitle, messages })}`
+  return `Generate the session title from this JSON array of human messages:\n${JSON.stringify(messages)}`
+}
+
+function framedMessages(input) {
+  const separator = input.indexOf('\n')
+  assert.ok(separator > 0, 'title input has no framing separator')
+  const payload = JSON.parse(input.slice(separator + 1))
+  return Array.isArray(payload) ? payload : payload.messages
 }
 
 test('title provider keeps plain text and unwraps the observed currentTitle object', async (t) => {
@@ -123,16 +140,44 @@ test('title provider sends the newest prompts that fit maxInputBytes', async (t)
   const sent = {}
   const result = await generate(runtime, 'Worker node rejoin', LONG_SESSION, sent)
   assert.equal(result.title, 'Worker node rejoin')
-  const bytes = Buffer.byteLength(sent.input, 'utf8')
-  assert.ok(bytes <= MAX_INPUT_BYTES, `input is ${bytes} bytes`)
-  assert.ok(bytes > MAX_INPUT_BYTES - 1000, `input is only ${bytes} bytes: an older prompt would have fit`)
-  const seqs = LONG_SESSION.messages.map((message) => message.seq)
-  const kept = seqs.slice(seqs.length - result.messageSeqs.length)
-  assert.ok(kept.length >= 2 && kept.length < seqs.length, `kept ${kept.length} prompts`)
-  assert.deepEqual(result.messageSeqs, kept)
-  assert.deepEqual(sent.loggedSeqs, kept)
-  assert.ok(sent.input.includes('PROMPT-11 ') && !sent.input.includes('PROMPT-0 '))
-  assert.ok(sent.input.includes('"currentTitle":"Worker node rejoin"'))
+  const currentTitle = LONG_SESSION.currentTitle.title
+  const expectedMessages = LONG_SESSION.messages.slice(-4)
+  const expectedSeqs = [34, 37, 40, 43]
+  assert.deepEqual(expectedMessages.map((message) => message.seq), expectedSeqs)
+  assert.deepEqual(result.messageSeqs, expectedSeqs)
+  assert.deepEqual(sent.loggedSeqs, expectedSeqs)
+  assert.equal(sent.input, frame(expectedMessages, currentTitle))
+  assert.ok(Buffer.byteLength(sent.input, 'utf8') <= MAX_INPUT_BYTES)
+  assert.ok(Buffer.byteLength(frame(LONG_SESSION.messages.slice(-5), currentTitle), 'utf8') > MAX_INPUT_BYTES, 'the next older prompt would also fit')
+})
+
+test('title provider stops before the first prompt that exceeds the byte budget', async (t) => {
+  const runtime = stage(t)
+  patchSessionTitle(runtime)
+  const messages = ['aa', 'bb', 'cc'].map((text, i) => ({ seq: i + 1, text }))
+  assert.equal(Buffer.byteLength(frame(messages), 'utf8'), 134)
+  assert.equal(Buffer.byteLength(frame(messages.slice(1)), 'utf8'), 112)
+  assert.equal(Buffer.byteLength(frame(messages.slice(2)), 'utf8'), 90)
+  for (const [maxInputBytes, expectedMessages] of [[112, messages.slice(1)], [111, messages.slice(2)]]) {
+    const sent = {}
+    const result = await generate(runtime, 'Worker node rejoin', { messages }, sent, maxInputBytes)
+    assert.deepEqual(result.messageSeqs, expectedMessages.map((message) => message.seq))
+    assert.equal(sent.input, frame(expectedMessages))
+  }
+})
+
+test('title provider truncates an oversized prompt at a code-point boundary', async (t) => {
+  const runtime = stage(t)
+  patchSessionTitle(runtime)
+  const messages = [{ seq: 7, text: '🙂'.repeat(20) }]
+  const expectedMessages = [{ seq: 7, text: '🙂'.repeat(2) }]
+  const expectedInput = frame(expectedMessages)
+  assert.equal(Buffer.byteLength(expectedInput, 'utf8'), 96)
+  const sent = {}
+  const result = await generate(runtime, 'Worker node rejoin', { messages }, sent, 96)
+  assert.deepEqual(result.messageSeqs, [7])
+  assert.equal(sent.input, expectedInput)
+  assert.ok(!/[\uD800-\uDBFF]$/.test(framedMessages(sent.input)[0].text), 'the prefix ends in a lone high surrogate')
 })
 
 test('title provider keeps every prompt of a session that fits', async (t) => {
@@ -155,8 +200,13 @@ test('title provider cuts a newest prompt too large on its own, keeping its star
     const result = await generate(runtime, 'Worker node rejoin', { messages }, sent)
     assert.deepEqual(result.messageSeqs, [7])
     const bytes = Buffer.byteLength(sent.input, 'utf8')
-    assert.ok(bytes <= MAX_INPUT_BYTES && bytes > MAX_INPUT_BYTES - 3, `input is ${bytes} bytes`)
-    assert.ok(sent.input.includes('START log') && !sent.input.includes(' END') && !sent.input.includes('earlier prompt'))
+    assert.ok(bytes <= MAX_INPUT_BYTES, `input is ${bytes} bytes`)
+    const keptText = framedMessages(sent.input)[0].text
+    assert.ok(keptText.length > 0 && keptText.length < text.length, 'the prompt was not strictly truncated')
+    assert.equal(keptText, text.slice(0, keptText.length), 'the result is not a prefix of the original prompt')
+    assert.ok(!/[\uD800-\uDBFF]$/.test(keptText), 'the prefix ends in a lone high surrogate')
+    const nextCodePoint = Array.from(text.slice(keptText.length))[0]
+    assert.ok(Buffer.byteLength(frame([{ seq: 7, text: keptText + nextCodePoint }]), 'utf8') > MAX_INPUT_BYTES, 'the next code point would also fit')
   }
 })
 

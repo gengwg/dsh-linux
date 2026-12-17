@@ -77,17 +77,25 @@ function fitMessages(
   const newest = messages.at(-1)
   if (newest === undefined || fits(messages)) return messages
   if (!fits([newest])) {
+    const chars = Array.from(newest.text)
     let low = 0
-    let high = Math.min(newest.text.length, maxInputBytes)
+    let high = chars.length
     while (low < high) {
       const mid = Math.ceil((low + high) / 2)
-      if (fits([{ seq: newest.seq, text: newest.text.slice(0, mid) }])) low = mid
+      if (fits([{ seq: newest.seq, text: chars.slice(0, mid).join('') }])) low = mid
       else high = mid - 1
     }
-    return [{ seq: newest.seq, text: newest.text.slice(0, low) }]
+    return [{ seq: newest.seq, text: chars.slice(0, low).join('') }]
   }
+  let bytes = Buffer.byteLength(frameMessages([], currentTitle), 'utf8') + Buffer.byteLength(JSON.stringify(newest), 'utf8')
   let start = messages.length - 1
-  while (start > 0 && fits(messages.slice(start - 1))) start -= 1
+  while (start > 0) {
+    // Each older element adds its serialized bytes and one array comma.
+    const nextBytes = bytes + 1 + Buffer.byteLength(JSON.stringify(messages[start - 1]), 'utf8')
+    if (nextBytes > maxInputBytes) break
+    bytes = nextBytes
+    start -= 1
+  }
   return messages.slice(start)
 }
 
@@ -104,17 +112,25 @@ function fitMessages(messages, currentTitle, maxInputBytes) {
 \tconst newest = messages.at(-1);
 \tif (newest === void 0 || fits(messages)) return messages;
 \tif (!fits([newest])) {
+\t\tconst chars = Array.from(newest.text);
 \t\tlet low = 0;
-\t\tlet high = Math.min(newest.text.length, maxInputBytes);
+\t\tlet high = chars.length;
 \t\twhile (low < high) {
 \t\t\tconst mid = Math.ceil((low + high) / 2);
-\t\t\tif (fits([{ seq: newest.seq, text: newest.text.slice(0, mid) }])) low = mid;
+\t\t\tif (fits([{ seq: newest.seq, text: chars.slice(0, mid).join('') }])) low = mid;
 \t\t\telse high = mid - 1;
 \t\t}
-\t\treturn [{ seq: newest.seq, text: newest.text.slice(0, low) }];
+\t\treturn [{ seq: newest.seq, text: chars.slice(0, low).join('') }];
 \t}
+\tlet bytes = Buffer.byteLength(frameMessages([], currentTitle), "utf8") + Buffer.byteLength(JSON.stringify(newest), "utf8");
 \tlet start = messages.length - 1;
-\twhile (start > 0 && fits(messages.slice(start - 1))) start -= 1;
+\twhile (start > 0) {
+\t\t// Each older element adds its serialized bytes and one array comma.
+\t\tconst nextBytes = bytes + 1 + Buffer.byteLength(JSON.stringify(messages[start - 1]), "utf8");
+\t\tif (nextBytes > maxInputBytes) break;
+\t\tbytes = nextBytes;
+\t\tstart -= 1;
+\t}
 \treturn messages.slice(start);
 }
 /** Asterisk emphasis`,
