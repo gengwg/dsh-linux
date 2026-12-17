@@ -67,6 +67,20 @@ test('attempt output guard includes tool calls and fails closed on unknown block
   assert.equal(hasAttemptOutput({ blocks: () => { throw new Error('unknown open block') } }), true)
 })
 
+test('reasoning effort schema preserves open IDs without an unsafe cast', async (t) => {
+  const patchSource = readFileSync(join(repo, 'scripts/patch-model-failover.mjs'), 'utf8')
+  assert.doesNotMatch(patchSource, /as unknown as z<ReasoningEffortId>/)
+  assert.match(patchSource, /z\.transform\(z\.string\(\)\.min\(1\), brandString<ReasoningEffortId>\)/)
+
+  const runtime = stage(t)
+  patchModelFailover(runtime)
+  const { AgentLoop } = await import(pathToFileURL(join(runtime, PACKAGE, 'lib/index.js')).href)
+  const config = AgentLoop.Config({ modelFallbacks: { primary: [{ provider: 'backup', model: 'backup-model', reasoningEffort: 'xhigh' }] } })
+  assert.equal(config.modelFallbacks.primary[0].reasoningEffort, 'xhigh')
+  assert.throws(() => AgentLoop.Config({ modelFallbacks: { primary: [{ provider: 'backup', model: 'backup-model', reasoningEffort: '' }] } }), /reasoningEffort/)
+  assert.throws(() => AgentLoop.Config({ modelFallbacks: { primary: [{ provider: 'backup', model: 'backup-model', reasoningEffort: 42 }] } }), /reasoningEffort/)
+})
+
 test('model failover patch rejects upstream drift without partial writes', (t) => {
   const runtime = stage(t)
   const changed = join(runtime, PACKAGE, 'src/agent.ts')

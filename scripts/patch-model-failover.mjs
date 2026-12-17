@@ -15,6 +15,7 @@ import z from '@deepseek-ai/schemastery'
 `,
       after: `import { Context, FiberState, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
+import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ReasoningEffortId } from '@deepseek-ai/dsh-llm/types'
 `,
     },
@@ -48,7 +49,7 @@ import type { ReasoningEffortId } from '@deepseek-ai/dsh-llm/types'
       after: `const modelFallbackSelection = z.object({
   provider: z.string().min(1).required(),
   model: z.string().min(1).required(),
-  reasoningEffort: z.string().min(1) as unknown as z<ReasoningEffortId>,
+  reasoningEffort: z.transform(z.string().min(1), brandString<ReasoningEffortId>),
 })
 
 const profileConfig = z.object({
@@ -148,7 +149,7 @@ function hasAttemptOutput(live) {
       after: `const modelFallbackSelection = z.object({
 	provider: z.string().min(1).required(),
 	model: z.string().min(1).required(),
-	reasoningEffort: z.string().min(1)
+	reasoningEffort: z.transform(z.string().min(1), brandString)
 });
 const profileConfig = z.object({
 	maxParallelToolCalls: z.number().step(1).min(1).default(DEFAULT_MAX_PARALLEL_TOOL_CALLS).volatile(),
@@ -224,7 +225,7 @@ const profileConfig = z.object({
 const EXPECTED = {
   'src/index.ts': {
     pristine: 'e3b6cac8c83e6d801266d3128e47bfbb4ad02b16bb260530603048d60d4e53b6',
-    patched: '634d91e5f24f837d1493ad1e5f99c3eca9cc7417b1a0860081a0b45343f2bcb7',
+    patched: '0c6c19617e190ef0b78ff742ced1bbdd3fd71c83f4cfc6f927bfc0786b5b566b',
   },
   'src/agent.ts': {
     pristine: '6e898110ede40ecd996d4a2fdc3441a8b4318b5a89ce8f90af521de4b93d3ae2',
@@ -232,7 +233,7 @@ const EXPECTED = {
   },
   'lib/index.js': {
     pristine: '0fd3fdba8bc06c1b88e364495b93ee19809f6ea55eb9d00ab52268b2dc3c14d0',
-    patched: '8313a0ced1057a12d8ed81b9ad26a8074aa833034c4cc57b2708a200892fe778',
+    patched: 'de73fc42122eed3535e587e33ded3508241fef62f922c8739bd49981c882d8c5',
   },
   'lib/types/index.d.ts': {
     pristine: 'bb2636e24f13f9daa6f327eb085b68509b8431bb41e9614033e03792ada4c91f',
