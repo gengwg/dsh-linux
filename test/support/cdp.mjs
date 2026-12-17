@@ -81,10 +81,14 @@ export async function launchApp({ env, command, args = [], checkout = false, ins
       throw new Error(`${error.message}\napp output (tail):\n${output.slice(-3000)}`)
     }
   }
+  // The inspector answers before Electron has finished starting, while
+  // require('electron') still throws, and a Restart's replacement is attached
+  // in that window. Return only once the main process can be scripted.
   const attachInspector = async (timeoutMs) => {
     if (!inspectPort) throw new Error('launchApp was not given inspect: true')
     const page = await attach(inspectPort, () => true, timeoutMs)
     pages.add(page)
+    await page.waitFor(`typeof require('electron').app === 'object'`, { what: 'Electron in the inspected main process' })
     return page
   }
   // For a launch that should quit by itself, such as a second instance handing over.
