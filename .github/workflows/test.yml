@@ -50,12 +50,15 @@ jobs:
           npm run setup
           if [ ! -x shell/node_modules/electron/dist/electron ]; then vendor/x64/node/bin/node shell/node_modules/electron/install.js; fi
           if [ ! -e plugins/node_modules ]; then ln -s ../runtime/node_modules plugins/node_modules; fi
-      # Together these are `npm test`.
-      - name: Test (unit and desktop)
+      # Together these are `npm test`. Only one desktop shard runs the units.
+      - name: Test (unit)
+        if: matrix.suite == 'desktop' && matrix.shard == '1/2'
+        run: npm run test:unit
+      - name: Test (desktop)
         if: matrix.suite == 'desktop'
         env:
           E2E_SHARD: ${{ matrix.shard }}
-        run: npm run test:unit && npm run test:e2e
+        run: npm run test:e2e
       - name: Test (pipeline)
         if: matrix.suite == 'pipeline'
         run: npm run test:pipeline

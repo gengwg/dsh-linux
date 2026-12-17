@@ -9,16 +9,23 @@ const YAML = createRequire(join(repo, 'runtime/package.json'))('yaml')
 const job = YAML.parse(readFileSync(join(repo, '.github/workflows/test.yml'), 'utf8')).jobs.test
 const scripts = JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')).scripts
 const runs = (text) => [...text.matchAll(/npm run (\S+)/g)].map((m) => m[1])
+const testSteps = job.steps.filter((s) => /^Test\b/.test(s.name ?? ''))
+const runsIn = (step, combination) => String(step.if ?? '').split('&&').every((part) => {
+  const m = /^\s*matrix\.(suite|shard) == '([^']+)'\s*$/.exec(part)
+  return !m || combination[m[1]] === m[2]
+})
 
-test('CI runs exactly the scripts npm test is made of, each once', () => {
-  const ci = job.steps.filter((s) => /^Test\b/.test(s.name ?? '')).flatMap((s) => runs(s.run))
-  assert.deepEqual([...ci].sort(), runs(scripts.test).sort())
+test('CI runs unit and pipeline once and e2e once in each desktop shard', () => {
+  const ci = job.strategy.matrix.include.flatMap((combination) =>
+    testSteps.filter((s) => runsIn(s, combination)).flatMap((s) => runs(s.run)))
+  const expected = runs(scripts.test).flatMap((script) => script === 'test:e2e'
+    ? job.strategy.matrix.include.filter((combination) => combination.suite === 'desktop').map(() => script)
+    : [script])
+  assert.deepEqual([...ci].sort(), expected.sort())
 })
 
 test('every Test step belongs to one matrix suite', () => {
-  const suites = job.strategy.matrix.include.map((m) => m.suite)
-  for (const step of job.steps.filter((s) => /^Test\b/.test(s.name ?? ''))) {
-    const m = /^matrix\.suite == '([a-z]+)'$/.exec(step.if ?? '')
-    assert.ok(m && suites.includes(m[1]), `${step.name} runs in no suite`)
+  for (const step of testSteps) {
+    assert.ok(job.strategy.matrix.include.some((combination) => runsIn(step, combination)), `${step.name} runs in no suite`)
   }
 })
