@@ -9,18 +9,11 @@ import { join, resolve } from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { launchApp, appMainPid, MODIFIERS, ARROW_KEY_CODES } from '../support/cdp.mjs'
 import { startMockLlm, mainAgentRequests } from '../support/mock-llm.mjs'
-import { makeHome, mockProviderPatch, runtimeDir } from '../support/dsh-env.mjs'
+import { BUNDLES, skip, appCommand, have, makeHome, mockProviderPatch, runtimeDir } from '../support/dsh-env.mjs'
 import { fakeZenity, clickExpr, dismissNotice, openWorkspace, UI, assertPortalRequest, readJsonl } from '../support/app-ui.mjs'
 import { PORTAL_TIMEOUT_MESSAGE, PORTAL_TIMEOUT_MS } from '../../shell/src/external-link.js'
 import { startPortalFixture } from '../support/desktop-portal.mjs'
 import { assertProcessStopped } from '../support/process.mjs'
-
-const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux-bundle', '@deepseek-ai/dsh-experimental-session-titles-bundle', '@deepseek-ai/dsh-experimental-session-search']
-const have = (b) => spawnSync('sh', ['-c', `command -v ${b}`]).status === 0
-const canRun = have('xvfb-run') && (!!process.env.DSH_LINUX_APP || existsSync(resolve(import.meta.dirname, '../../shell/node_modules/electron/dist/electron')))
-const skip = canRun ? false : 'needs xvfb-run and the Electron binary (npm run setup)'
-// The app under test: the checkout by default, or an installed binary.
-const appCommand = process.env.DSH_LINUX_APP ? [process.env.DSH_LINUX_APP] : undefined
 
 const keyringSeed = [
   'mkdir -p "$XDG_DATA_HOME/keyrings"',

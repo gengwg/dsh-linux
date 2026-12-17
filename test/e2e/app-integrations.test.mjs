@@ -5,21 +5,15 @@ import assert from 'node:assert/strict'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import { launchApp } from '../support/cdp.mjs'
 import { startMockLlm } from '../support/mock-llm.mjs'
-import { makeHome, mockProviderPatch } from '../support/dsh-env.mjs'
+import { BUNDLES, skip, appCommand, makeHome, mockProviderPatch } from '../support/dsh-env.mjs'
 import { fakeZenity, clickExpr, openWorkspace } from '../support/app-ui.mjs'
 import { startPluginIndex, FIXTURE_INDEX_TITLE, FIXTURE_PLUGIN } from '../support/plugin-market.mjs'
 
-const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux-bundle', '@deepseek-ai/dsh-experimental-session-titles-bundle', '@deepseek-ai/dsh-experimental-session-search']
 const DEFAULT_PLUGIN_INDEX_URL = 'https://raw.githubusercontent.com/gengwg/dsh-linux/main/packaging/plugin-index.json'
 const offerRecordPath = (dir) => join(dir, '.plugin-market-default.json')
-const have = (b) => spawnSync('sh', ['-c', `command -v ${b}`]).status === 0
-const canRun = have('xvfb-run') && (!!process.env.DSH_LINUX_APP || existsSync(resolve(import.meta.dirname, '../../shell/node_modules/electron/dist/electron')))
-const skip = canRun ? false : 'needs xvfb-run and the Electron binary (npm run setup)'
-// The app under test: the checkout by default, or an installed binary.
-const appCommand = process.env.DSH_LINUX_APP ? [process.env.DSH_LINUX_APP] : undefined
 
 // The default Discover source, pointed at a loopback fixture through the
 // development override: listed once, an install confirmation that is

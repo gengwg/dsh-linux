@@ -5,21 +5,15 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import { launchApp, electronBin, MODIFIERS } from '../support/cdp.mjs'
 import { startMockLlm, agentRequestForPrompt, mainAgentRequests } from '../support/mock-llm.mjs'
-import { makeHome, mockProviderPatch, approveImports, fakeClaudePlugins, fakeSsh } from '../support/dsh-env.mjs'
+import { BUNDLES, skip, appCommand, makeHome, mockProviderPatch, approveImports, fakeClaudePlugins, fakeSsh } from '../support/dsh-env.mjs'
 import { fakeZenity, clickExpr, openWorkspace, assertPortalRequest, readJsonl } from '../support/app-ui.mjs'
 import { PORTAL_TIMEOUT_MESSAGE, PORTAL_TIMEOUT_MS } from '../../shell/src/external-link.js'
 import { startPortalFixture } from '../support/desktop-portal.mjs'
 
-const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux-bundle', '@deepseek-ai/dsh-experimental-session-titles-bundle', '@deepseek-ai/dsh-experimental-session-search']
 const fixture = resolve(import.meta.dirname, '../support/mcp-fixture.mjs')
-const have = (b) => spawnSync('sh', ['-c', `command -v ${b}`]).status === 0
-const canRun = have('xvfb-run') && (!!process.env.DSH_LINUX_APP || existsSync(resolve(import.meta.dirname, '../../shell/node_modules/electron/dist/electron')))
-const skip = canRun ? false : 'needs xvfb-run and the Electron binary (npm run setup)'
-// The app under test: the checkout by default, or an installed binary.
-const appCommand = process.env.DSH_LINUX_APP ? [process.env.DSH_LINUX_APP] : undefined
 
 test('app: chat in a workspace, sandboxed command runs, connector write waits for Allow', { skip }, async () => {
   const llmLog = join(mkdtempSync(join(tmpdir(), 'dsh-app-llm-')), 'llm.jsonl')
