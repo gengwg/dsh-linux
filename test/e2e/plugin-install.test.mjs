@@ -6,14 +6,15 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { launchApp } from '../support/cdp.mjs'
-import { makeHome } from '../support/dsh-env.mjs'
+import { makeHome, runtimeDir } from '../support/dsh-env.mjs'
 import { fakeZenity, dismissNotice } from '../support/app-ui.mjs'
 
 const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux-bundle']
 const PRODUCTION_INDEX = 'DSH Linux Curated'
 const ROUTER_SPEC = 'github:gengwg/dsh-agent-router#17351ce7e629f3c44b6034c9a6a24adaa9ebad82'
+const PINNED_DSH_VERSION = JSON.parse(readFileSync(join(runtimeDir, 'package.json'), 'utf8')).dependencies['@deepseek-ai/dsh']
 const PLUGINS = [
-  { name: '@deepseek-ai/dsh-notion', title: '@deepseek-ai/dsh-notion', installedTitle: 'Notion', version: '0.3.0-rc.1', defaultRegistry: true, dependency: '0.3.0-rc.1', directory: '@deepseek-ai/dsh-notion' },
+  { name: '@deepseek-ai/dsh-notion', title: '@deepseek-ai/dsh-notion', installedTitle: 'Notion', version: PINNED_DSH_VERSION, defaultRegistry: true, dependency: PINNED_DSH_VERSION, directory: '@deepseek-ai/dsh-notion' },
   { name: 'dsh-agent-router', title: 'Agent Router', installedTitle: 'dsh-agent-router', version: '0.1.0', source: 'https://github.com/gengwg/dsh-agent-router', dependency: ROUTER_SPEC, directory: 'dsh-agent-router' },
 ]
 const appCommand = process.env.DSH_LINUX_APP ? [process.env.DSH_LINUX_APP] : undefined
