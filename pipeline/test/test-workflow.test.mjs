@@ -12,7 +12,8 @@ const runs = (text) => [...text.matchAll(/npm run (\S+)/g)].map((m) => m[1])
 const testSteps = job.steps.filter((s) => /^Test\b/.test(s.name ?? ''))
 const runsIn = (step, combination) => String(step.if ?? '').split('&&').every((part) => {
   const m = /^\s*matrix\.(suite|shard) == '([^']+)'\s*$/.exec(part)
-  return !m || combination[m[1]] === m[2]
+  if (!m) throw new Error(`unsupported if clause: ${part}`)
+  return combination[m[1]] === m[2]
 })
 
 test('CI runs unit and pipeline once and e2e once in each desktop shard', () => {
@@ -36,4 +37,8 @@ test('every desktop leg passes its matrix shard to the e2e runner', () => {
     assert.equal(step?.env?.E2E_SHARD, '${{ matrix.shard }}')
   }
   assert.match(scripts['test:e2e'], /\$\{E2E_SHARD:\+--test-shard=\$E2E_SHARD\}/)
+})
+
+test('workflow conditions reject unsupported clauses', () => {
+  assert.throws(() => runsIn({ if: "matrix.shards == 'desktop'" }, { suite: 'desktop' }), /unsupported if clause/)
 })

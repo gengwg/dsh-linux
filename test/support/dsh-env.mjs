@@ -20,7 +20,7 @@ export const vendorGrafana = process.env.DSH_LINUX_MCP_GRAFANA_BIN ?? join(repo,
 export const vendorBin = process.env.DSH_LINUX_BIN ?? join(repo, 'vendor', arch, 'bin')
 
 export const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux-bundle', '@deepseek-ai/dsh-experimental-session-titles-bundle', '@deepseek-ai/dsh-experimental-session-search']
-export const have = (b) => spawnSync('sh', ['-c', `command -v ${b}`]).status === 0
+export const have = (b) => spawnSync('sh', ['-c', 'command -v "$1"', 'sh', b]).status === 0
 const canRun = have('xvfb-run') && (!!process.env.DSH_LINUX_APP || existsSync(join(repo, 'shell/node_modules/electron/dist/electron')))
 export const skip = canRun ? false : 'needs xvfb-run and the Electron binary (npm run setup)'
 // The app under test: the checkout by default, or an installed binary.
