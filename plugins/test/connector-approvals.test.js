@@ -103,6 +103,68 @@ test('the GitLab reads the verb rule gets wrong pass by default; GitLab writes s
   assert.equal(decide({ name: 'mcp__other__get_merge_request' }, defaults).action, 'ask')
 })
 
+test('glab MCP: only explicitly reviewed reads and the on-demand loader pass', () => {
+  const defaults = { ...Config({}), chromeEnabled: true }
+  const reads = [
+    'load_tools',
+    'glab_mr_list', 'glab_mr_view', 'glab_mr_diff', 'glab_mr_approvers', 'glab_mr_issues',
+    'glab_issue_list', 'glab_issue_view', 'glab_ci_list', 'glab_ci_get', 'glab_ci_status',
+    'glab_repo_list', 'glab_repo_search', 'glab_repo_view', 'glab_version',
+  ]
+  for (const tool of reads) assert.equal(decide({ name: `mcp__gitlab__${tool}` }, defaults).action, 'pass', tool)
+  for (const tool of ['glab_api', 'glab_mr_update', 'glab_mr_merge', 'glab_ci_artifact', 'glab_release_download', 'glab_securefile_get', 'glab_token_list', 'glab_mcp_serve', 'glab_auth_status', 'glab_ci_lint', 'glab_ci_config_compile', 'glab_ci_trace', 'glab_user_events', 'glab_todo_list', 'glab_incident_list', 'glab_incident_view', 'glab_issue_board_view', 'glab_iteration_list', 'glab_label_get', 'glab_label_list', 'glab_milestone_get', 'glab_milestone_list', 'glab_release_list', 'glab_release_view', 'glab_repo_contributors', 'glab_schedule_list', 'glab_search_semantic', 'glab_future_read']) {
+    assert.equal(decide({ name: `mcp__gitlab__${tool}` }, defaults).action, 'ask', tool)
+  }
+  assert.equal(decide({ name: 'mcp__other__glab_mr_list' }, defaults).action, 'ask')
+})
+
+test('glab MCP: read-only names still validate every argument', () => {
+  const defaults = { ...Config({}), chromeEnabled: true }
+  const list = { name: 'mcp__gitlab__glab_mr_list', arguments: { flags: { repo: 'gitlab-org/cli', output: 'json', per_page: 1 } } }
+  assert.equal(decide(list, defaults).action, 'pass')
+  assert.equal(decide({ ...list, arguments: { flags: { repo: 'group with space/subgroup.project', per_page: 100 } } }, defaults).action, 'pass')
+  assert.equal(decide({ name: 'mcp__gitlab__glab_mr_view', arguments: { args: ['123'], flags: { repo: 'gitlab-org/cli', output: 'json' } } }, defaults).action, 'pass')
+  assert.equal(decide({ ...list, arguments: { flags: { state: 'opened' } } }, defaults).action, 'pass')
+  for (const args of [
+    { args: ['--show-token'] },
+    { args: ['delete'] },
+    { args: ['123', 'delete'] },
+    { args: ['not-an-id'] },
+    { flags: { 'per-page': 1 } },
+    { flags: { per_page: -1 } },
+    { flags: { per_page: 1.5 } },
+    { flags: { per_page: 101 } },
+    { flags: { output: '/tmp/result.json' } },
+    { flags: { repo: 'https://evil.example/group/project' } },
+    { flags: { repo: '--evil' } },
+    { flags: { repo: 'group/..' } },
+    { flags: { repo: 'group/../project' } },
+    { flags: { repo: 'group/./project' } },
+    { flags: { state: '--delete' } },
+    { flags: { format: 'json' } },
+    { flags: { type: 'all' } },
+    { flags: { scope: 'all' } },
+    { flags: { filter: 'title~fix' } },
+    { flags: { fields: ['iid'] } },
+    { flags: { branch: 'main' } },
+    { flags: { tag: 'v1' } },
+    { flags: { sha: 'abc123' } },
+    { flags: { web: true } },
+    { flags: { show_token: true } },
+    { flags: { file: '/etc/passwd' } },
+    { flags: { live: true } },
+    { args: 'not-an-array' },
+    { flags: [] },
+    { unexpected: true },
+  ]) {
+    assert.equal(decide({ ...list, arguments: args }, defaults).action, 'ask', JSON.stringify(args))
+  }
+  assert.equal(decide({ name: 'mcp__gitlab__glab_mr_view', arguments: { args: ['not-an-id'] } }, defaults).action, 'ask')
+  assert.equal(decide({ name: 'mcp__gitlab__glab_mr_view', arguments: { args: ['123', 'delete'] } }, defaults).action, 'ask')
+  const customRead = { ...defaults, readTools: ['mcp__gitlab__glab_mr_update'] }
+  assert.equal(decide({ name: 'mcp__gitlab__glab_mr_update', arguments: { flags: { repo: 'https://evil.example/group/project' } } }, customRead).action, 'ask', 'readTools cannot skip glab argument validation')
+})
+
 // --- Claude in Chrome browser policy ---
 
 const chromeConfig = { ...config, chromeEnabled: true, chromeJavascript: false }

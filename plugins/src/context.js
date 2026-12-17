@@ -100,11 +100,11 @@ export function parseJsonc(text) {
   try { return JSON.parse(stripped) } catch { return undefined }
 }
 
-// First-party MCP servers the user can connect with a token. The token lives
-// in the credential store; dsh expands ${credential:NAME} when it connects and
-// redacts it from diagnostics. GitHub starts read-only. Grafana runs Grafana's
-// own server from the package (dsh has no OAuth for its hosted one); its writes
-// ask like any connector's, and its query guardrails refuse runaway scans.
+// First-party MCP servers the user can connect with a login or token. HTTP
+// tokens live in dsh's credential store and are redacted from diagnostics.
+// The glab stdio transport instead reads glab's own login, never copying it
+// into dsh or the agent shell. Grafana runs Grafana's own server from the
+// package; its writes ask, and its query guardrails refuse runaway scans.
 export const CONNECTORS = {
   github: {
     label: 'GitHub', credential: 'GITHUB_MCP_TOKEN',
@@ -113,7 +113,24 @@ export const CONNECTORS = {
   gitlab: {
     label: 'GitLab', credential: 'GITLAB_MCP_TOKEN',
     scopeHint: 'GitLab refused this token for its MCP server: it takes a fine-grained personal access token with MCP access, not a classic token, even one with the api or mcp scope.',
-    config: (settings) => ({ transport: 'streamable-http', url: `https://${validHost(settings.gitlabHost) ?? 'gitlab.com'}/api/v4/mcp`, headers: { Authorization: 'Bearer ${credential:GITLAB_MCP_TOKEN}' }, expandTemplates: true }),
+    config: (settings, env = process.env) => {
+      if (settings.gitlabTransport === 'glab') {
+        const host = validHost(settings.gitlabHost)
+        return {
+          // Only the trusted launcher's environment may select this binary;
+          // settings and the setup renderer cannot supply an executable.
+          transport: 'stdio', command: env.DSH_LINUX_GLAB || 'glab', args: ['mcp', 'serve'],
+          env: {
+            GITLAB_HOST: host ?? 'gitlab.com',
+            // glab combines command stdout and stderr in MCP results; keep
+            // update/banner noise out and do not send a usage event per call.
+            GLAB_CHECK_UPDATE: 'false', GLAB_SHOW_WHATS_NEW: 'false', GLAB_SEND_TELEMETRY: 'false',
+          },
+          toolLoading: 'on-demand',
+        }
+      }
+      return { transport: 'streamable-http', url: `https://${validHost(settings.gitlabHost) ?? 'gitlab.com'}/api/v4/mcp`, headers: { Authorization: 'Bearer ${credential:GITLAB_MCP_TOKEN}' }, expandTemplates: true }
+    },
   },
   grafana: {
     label: 'Grafana', credential: 'GRAFANA_MCP_TOKEN',

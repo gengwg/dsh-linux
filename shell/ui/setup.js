@@ -29,11 +29,19 @@ function updateSessionCount() {
   $('session-count').textContent = `${count} session${count === 1 ? '' : 's'} selected`
 }
 
+function updateGitlabTransport() {
+  const glab = $('gitlab-transport').value === 'glab'
+  $('gitlab-token-label').hidden = glab
+  $('gitlab').hidden = glab
+  $('gitlab-glab-hint').hidden = !glab
+}
+
 async function submit(choice) {
   $('error').textContent = ''
   for (const b of document.querySelectorAll('button')) b.disabled = true
   try {
-    await window.dshSetup.apply({ ...choice, mcpImports: chosenImports(), sessionImports: chosenSessions(), copyLegacy: $('copy-legacy').checked, githubToken: $('github').value, gitlabToken: $('gitlab').value, grafanaUrl: $('grafana-url').value, grafanaToken: $('grafana').value })
+    const gitlabTransport = $('gitlab-transport').value
+    await window.dshSetup.apply({ ...choice, mcpImports: chosenImports(), sessionImports: chosenSessions(), copyLegacy: $('copy-legacy').checked, githubToken: $('github').value, gitlabTransport, gitlabToken: gitlabTransport === 'glab' ? '' : $('gitlab').value, grafanaUrl: $('grafana-url').value, grafanaToken: $('grafana').value })
   } catch (error) {
     $('error').textContent = String(error.message ?? error).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
     for (const b of document.querySelectorAll('button')) b.disabled = false
@@ -104,6 +112,8 @@ async function init() {
     $('copy-legacy').checked = false
   }
   $('grafana-url').value = s.grafanaUrl ?? ''
+  $('gitlab-transport').value = s.gitlabTransport === 'glab' ? 'glab' : 'remote'
+  updateGitlabTransport()
   if (s.connectors.includes('grafana')) $('grafana').placeholder = 'Connected. Paste a new token to replace it.'
   savedProviders = s.savedProviders ?? []
   refreshStart()
@@ -112,6 +122,8 @@ async function init() {
     for (const name of s.ollamaModels) $('ollama-model').append(el('option', name))
   }
 }
+
+$('gitlab-transport').addEventListener('change', updateGitlabTransport)
 
 $('key').addEventListener('input', () => {
   const provider = detect($('key').value)

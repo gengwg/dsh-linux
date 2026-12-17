@@ -7,9 +7,9 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSyn
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { launchApp, attach, electronBin, appMainPid, MODIFIERS, ARROW_KEY_CODES } from '../support/cdp.mjs'
-import { startMockLlm, agentRequestForPrompt, mainAgentRequests } from '../support/mock-llm.mjs'
-import { makeHome, mockProviderPatch, vendorEngram, approveImports, fakeClaudePlugins, fakeSsh, runtimeDir } from '../support/dsh-env.mjs'
+import { launchApp, appMainPid, MODIFIERS, ARROW_KEY_CODES } from '../support/cdp.mjs'
+import { startMockLlm, mainAgentRequests } from '../support/mock-llm.mjs'
+import { makeHome, mockProviderPatch, runtimeDir } from '../support/dsh-env.mjs'
 import { fakeZenity, clickExpr, dismissNotice, openWorkspace, UI, assertPortalRequest, readJsonl } from '../support/app-ui.mjs'
 import { PORTAL_TIMEOUT_MESSAGE, PORTAL_TIMEOUT_MS } from '../../shell/src/external-link.js'
 import { startPortalFixture } from '../support/desktop-portal.mjs'
@@ -417,6 +417,12 @@ test('app: first run, one pasted OpenRouter key, keyring, ready to chat', { skip
     assert.match(text, /~\/\.claude\/CLAUDE\.md/)
     assert.match(text, /grafana/, 'MCP servers from other tools are offered')
     assert.equal(await setup.evaluate('document.querySelector("#mcp input").checked'), false, 'imports must be opt-in')
+    assert.equal(await setup.evaluate('document.getElementById("gitlab-transport").value'), 'remote')
+    await setup.evaluate('(() => { const select = document.getElementById("gitlab-transport"); select.value = "glab"; select.dispatchEvent(new Event("change")); return true })()')
+    assert.equal(await setup.evaluate('document.getElementById("gitlab").hidden'), true)
+    assert.equal(await setup.evaluate('document.getElementById("gitlab-glab-hint").hidden'), false)
+    await setup.evaluate('(() => { const select = document.getElementById("gitlab-transport"); select.value = "remote"; select.dispatchEvent(new Event("change")); return true })()')
+    assert.equal(await setup.evaluate('document.getElementById("gitlab").hidden'), false)
     // Upstream's thin scrollbar, and a bottom bar as wide as the window, not the column.
     assert.equal(await setup.evaluate('innerWidth - document.documentElement.clientWidth'), 5, 'the page scrollbar is not upstream\'s')
     const bar = JSON.parse(await setup.evaluate('JSON.stringify((({ left, right }) => ({ left, right, width: document.documentElement.clientWidth }))(document.querySelector(".actions").parentElement.getBoundingClientRect()))'))
