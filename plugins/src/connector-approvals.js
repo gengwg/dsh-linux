@@ -20,6 +20,11 @@ export const GRAFANA_READ_TOOLS = [
   'render_grafana_app', 'suggest_loki_alloy_label_config', 'user_info', 'validate_provisioning_file',
 ].map((tool) => `mcp__grafana__${tool}`)
 
+// GitHub reads whose nouns the verb rule treats as writes. Other GitHub reads
+// already pass the verb rule; unknown names and actual writes still ask.
+export const GITHUB_READ_TOOLS = ['get_commit', 'get_label', 'get_latest_release', 'get_release_by_tag', 'get_tag']
+  .map((tool) => `mcp__github__${tool}`)
+
 // GitLab reads the verb rule gets wrong: "merge" and "commit" are write verbs,
 // "validate" is unknown. validate_ci_file only lints the YAML it is given.
 export const GITLAB_READ_TOOLS = ['list_merge_requests', 'get_merge_request', 'get_commit', 'validate_ci_file']
@@ -27,12 +32,16 @@ export const GITLAB_READ_TOOLS = ['list_merge_requests', 'get_merge_request', 'g
 
 // glab's MCP server does not set readOnlyHint. Keep this list bounded to
 // commands that only read remote data. auth_status can print tokens, CI lint
-// can read and upload Host files, and generic API/download commands are not
-// reads. Unknown commands and arguments ask.
+// can read and upload Host files, and downloads write local files. Generic API
+// calls pass only for the reviewed current-user read. Unknown commands and arguments ask.
 export const GLAB_READ_TOOLS = [
   'glab_mr_list', 'glab_mr_view', 'glab_mr_diff', 'glab_mr_approvers', 'glab_mr_issues',
   'glab_issue_list', 'glab_issue_view', 'glab_ci_list', 'glab_ci_get', 'glab_ci_status',
-  'glab_repo_list', 'glab_repo_search', 'glab_repo_view', 'glab_version',
+  'glab_ci_trace', 'glab_incident_list', 'glab_incident_view',
+  'glab_iteration_list', 'glab_label_get', 'glab_label_list', 'glab_milestone_get',
+  'glab_milestone_list', 'glab_release_list', 'glab_release_view', 'glab_repo_contributors',
+  'glab_repo_list', 'glab_repo_search', 'glab_repo_view', 'glab_schedule_list',
+  'glab_search_semantic', 'glab_todo_list', 'glab_user_events', 'glab_version', 'glab_api',
 ].map((tool) => `mcp__gitlab__${tool}`)
 
 // Positionals are accepted only for commands that need an ID, repository or
@@ -49,12 +58,46 @@ const GLAB_POSITIONAL_READ_TOOLS = new Set([
   'glab_ci_get', 'glab_ci_status', 'glab_repo_search', 'glab_repo_view',
 ])
 const GLAB_ID_POSITIONALS = new Set(['glab_mr_view', 'glab_mr_diff', 'glab_mr_approvers', 'glab_mr_issues', 'glab_issue_view', 'glab_ci_get'])
+const GLAB_REPO_POSITIONALS = new Set(['glab_repo_view'])
 const GLAB_UNSAFE_TEXT = /[\u0000-\u001f\u007f]/
+
+// The MCP envelope is generic, so positional cardinality, required flags and
+// flag relationships come from each Cobra command. New commands do not inherit
+// the older shared flag set: a read flag on one command may not exist on another.
+const GLAB_STRICT_READ_SCHEMAS = {
+  glab_ci_trace: { positional: 'optionalText', flags: { branch: 'text', pipeline_id: 'nonNegative' } },
+  glab_incident_list: { flags: {
+    all: 'boolean', assignee: 'text', author: 'text', closed: 'boolean', confidential: 'boolean',
+    epic: 'nonNegative', group: 'scope', in: ['title', 'description', 'title,description', 'description,title'],
+    jq: 'text', label: 'textList', milestone: 'text', not_assignee: 'text', not_author: 'text', not_label: 'textList',
+    order: ['created_at', 'updated_at', 'priority', 'due_date', 'relative_position', 'label_priority', 'milestone_due', 'popularity', 'weight'],
+    output: ['json', 'text'], output_format: ['details', 'ids', 'urls'], page: 'page', per_page: 'perPage', repo: 'repo', search: 'text', sort: ['asc', 'desc'],
+  } },
+  glab_incident_view: { positional: 'id', flags: { comments: 'boolean', jq: 'text', output: ['json', 'text'], page: 'page', per_page: 'perPage', system_logs: 'boolean' } },
+  glab_iteration_list: { flags: { group: 'scope', jq: 'text', output: ['json', 'text'], page: 'page', per_page: 'perPage' } },
+  glab_label_get: { positional: 'id', flags: { jq: 'text', output: ['json', 'text'] } },
+  glab_label_list: { flags: { group: 'scope', jq: 'text', output: ['json', 'text'], page: 'page', per_page: 'perPage' } },
+  glab_milestone_get: { positional: 'id', flags: { group: 'scope', jq: 'text', output: ['json', 'text'], project: 'scope' } },
+  glab_milestone_list: { flags: {
+    group: 'scope', include_ancestors: 'boolean', jq: 'text', output: ['json', 'text'], page: 'page', per_page: 'perPage',
+    project: 'scope', search: 'text', show_id: 'boolean', state: ['active', 'closed'], title: 'text',
+  } },
+  glab_release_list: { flags: { jq: 'text', output: ['json', 'text'], page: 'page', per_page: 'perPage' } },
+  glab_release_view: { positional: 'optionalText', flags: { jq: 'text', output: ['json', 'text'] } },
+  glab_repo_contributors: { flags: { jq: 'text', order: ['name', 'email', 'commits'], output: ['json', 'text'], page: 'page', per_page: 'perPage', repo: 'repo', sort: ['asc', 'desc'] } },
+  glab_schedule_list: { flags: { jq: 'text', output: ['json', 'text'], page: 'page', per_page: 'perPage' } },
+  glab_search_semantic: { flags: { directory_path: 'text', jq: 'text', knn: 'upTo100', limit: 'upTo100', output: ['json', 'text'], query: 'text' } },
+  glab_todo_list: { flags: {
+    action: ['assigned', 'mentioned', 'build_failed', 'marked', 'approval_required', 'directly_addressed'],
+    jq: 'text', output: ['json', 'text'], page: 'page', per_page: 'perPage', state: ['pending', 'done', 'all'], type: ['Issue', 'MergeRequest'],
+  } },
+  glab_user_events: { flags: { all: 'boolean', jq: 'text', output: ['json', 'text'], page: 'page', per_page: 'perPage' } },
+}
 
 function glabRepoIsRead(value) {
   if (typeof value !== 'string') return false
   const text = value.trim()
-  if (!text || /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(text)) return false
+  if (!text || text.includes(':') || text.startsWith('~') || text.startsWith('//')) return false
   const parts = text.split('/')
   return parts.length >= 2 && parts.every((part) => {
     const name = part.trim()
@@ -64,6 +107,53 @@ function glabRepoIsRead(value) {
 
 function glabSafeText(value) {
   return typeof value === 'string' && value.trim() !== '' && !value.startsWith('-') && !GLAB_UNSAFE_TEXT.test(value)
+}
+
+function glabStrictFlagIsRead(rule, value) {
+  if (Array.isArray(rule)) return rule.includes(value)
+  if (rule === 'text') return glabSafeText(value)
+  if (rule === 'textList') return Array.isArray(value) && value.every(glabSafeText)
+  if (rule === 'boolean') return typeof value === 'boolean'
+  if (rule === 'page') return Number.isSafeInteger(value) && value >= 1
+  if (rule === 'perPage') return Number.isSafeInteger(value) && value >= 1 && value <= 100
+  if (rule === 'nonNegative') return Number.isSafeInteger(value) && value >= 0
+  if (rule === 'upTo100') return Number.isSafeInteger(value) && value >= 0 && value <= 100
+  if (rule === 'scope') return glabSafeText(value) && !/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(value)
+  if (rule === 'repo') return glabRepoIsRead(value)
+  return false
+}
+
+function glabStrictArgumentsAreReads(exec, tool) {
+  const schema = GLAB_STRICT_READ_SCHEMAS[tool]
+  const args = exec.arguments === undefined ? {} : exec.arguments
+  if (!args || typeof args !== 'object' || Array.isArray(args)) return false
+  if (args.args !== undefined && !Array.isArray(args.args)) return false
+  if (args.flags !== undefined && (!args.flags || typeof args.flags !== 'object' || Array.isArray(args.flags))) return false
+  for (const [key, value] of Object.entries(args)) {
+    if (key === 'args' || key === 'flags') continue
+    if (!['limit', 'offset'].includes(key) || !Number.isSafeInteger(value) || value < 0) return false
+  }
+  const positionals = args.args ?? []
+  if (schema.positional === 'id') {
+    if (positionals.length !== 1 || typeof positionals[0] !== 'string' || !/^[1-9]\d*$/.test(positionals[0])) return false
+  } else if (schema.positional === 'optionalText') {
+    if (positionals.length > 1 || positionals.some((value) => !glabSafeText(value))) return false
+  } else if (positionals.length !== 0) return false
+  const flags = args.flags ?? {}
+  for (const [flag, value] of Object.entries(flags)) {
+    const rule = schema.flags[flag]
+    if (!rule || !glabStrictFlagIsRead(rule, value)) return false
+  }
+  if (tool === 'glab_search_semantic' && !glabSafeText(flags.query)) return false
+  if (tool === 'glab_milestone_get' && flags.project !== undefined && flags.group !== undefined) return false
+  if (tool === 'glab_milestone_list' && (flags.project === undefined) === (flags.group === undefined)) return false
+  if (tool === 'glab_incident_list') {
+    if (flags.author !== undefined && flags.not_author !== undefined) return false
+    if (flags.assignee !== undefined && flags.not_assignee !== undefined) return false
+    if (flags.output !== undefined && flags.output_format !== undefined) return false
+    if (flags.epic !== undefined && (flags.group === undefined || flags.page > 1)) return false
+  }
+  return true
 }
 
 function glabFlagValueIsRead(flag, value) {
@@ -81,11 +171,31 @@ function glabPositionalsAreReads(tool, args) {
   if (args.length === 0) return true
   if (args.length > 1 || !GLAB_POSITIONAL_READ_TOOLS.has(tool) || args.some((arg) => !glabSafeText(arg))) return false
   if (GLAB_ID_POSITIONALS.has(tool)) return /^\d+$/.test(args[0])
-  if (tool === 'glab_repo_view') return glabRepoIsRead(args[0])
+  if (GLAB_REPO_POSITIONALS.has(tool)) return glabRepoIsRead(args[0])
+  return true
+}
+
+function glabApiArgumentsAreReads(exec) {
+  const args = exec.arguments
+  if (!args || typeof args !== 'object' || Array.isArray(args)) return false
+  if (!Array.isArray(args.args) || args.args.length !== 1 || args.args[0] !== 'user') return false
+  if (args.flags !== undefined && (!args.flags || typeof args.flags !== 'object' || Array.isArray(args.flags))) return false
+  for (const [key, value] of Object.entries(args)) {
+    if (key === 'args' || key === 'flags') continue
+    if (!['limit', 'offset'].includes(key) || !Number.isInteger(value) || value < 0) return false
+  }
+  for (const [flag, value] of Object.entries(args.flags ?? {})) {
+    if (flag === 'method' && !['GET', 'HEAD'].includes(value)) return false
+    if (['include', 'paginate', 'silent'].includes(flag) && typeof value !== 'boolean') return false
+    if (flag === 'output' && !['json', 'ndjson'].includes(value)) return false
+    if (!['method', 'include', 'paginate', 'silent', 'output'].includes(flag)) return false
+  }
   return true
 }
 
 function glabArgumentsAreReads(exec, tool) {
+  if (tool === 'glab_api') return glabApiArgumentsAreReads(exec)
+  if (GLAB_STRICT_READ_SCHEMAS[tool]) return glabStrictArgumentsAreReads(exec, tool)
   const args = exec.arguments
   if (args === undefined) return true
   if (!args || typeof args !== 'object' || Array.isArray(args)) return false
@@ -106,7 +216,7 @@ function glabArgumentsAreReads(exec, tool) {
 export const Config = z.object({
   trustedServers: z.array(z.string()).default(['memory'])
     .description('MCP server names whose tools never ask, such as the local memory store.'),
-  readTools: z.array(z.string()).default([...GRAFANA_READ_TOOLS, ...GITLAB_READ_TOOLS, ...GLAB_READ_TOOLS])
+  readTools: z.array(z.string()).default([...GRAFANA_READ_TOOLS, ...GITHUB_READ_TOOLS, ...GITLAB_READ_TOOLS, ...GLAB_READ_TOOLS])
     .description('Full tool names (mcp__server__tool) to treat as reads regardless of their name.'),
   askTools: z.array(z.string()).default([])
     .description('Full tool names that always ask, even when their name looks like a read.'),
