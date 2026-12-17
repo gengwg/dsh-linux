@@ -1,10 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { applySetup, checkConnectorToken } from '../src/setup.js'
+import * as setup from '../src/setup.js'
+
+const { applySetup, checkConnectorToken, glabMcpAvailable, setupState } = setup
 
 const runtimeDir = resolve(import.meta.dirname, '../../runtime')
 const TOKEN = 'glpat-test0123456789abcdef'
@@ -71,7 +73,116 @@ test('a token the MCP server accepts is saved and turns the connector on', async
     await s.run()
     assert.equal(s.stored(), true)
     assert.deepEqual(s.settings().connectors, ['gitlab'])
+    assert.equal(s.settings().gitlabTransport, 'remote')
   } finally { s.cleanup(); await mcp.close() }
+})
+
+test('glab transport uses the host login without validating or saving a second token', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'setup-glab-'))
+  const env = { HOME: home, XDG_CONFIG_HOME: join(home, '.config') }
+  const dshHome = join(home, '.dsh')
+  let tokenChecks = 0
+  try {
+    const saved = await applySetup({ kind: 'skip', gitlabTransport: 'glab', gitlabToken: TOKEN }, {
+      runtimeDir, env, useKeyring: false, dshHome, checkGlab: () => true,
+      checkToken: () => { tokenChecks++; throw new Error('the remote token path must not run') },
+    })
+    assert.equal(saved.gitlabTransport, 'glab')
+    assert.deepEqual(saved.connectors, ['gitlab'])
+    assert.equal(tokenChecks, 0)
+    assert.equal(existsSync(join(dshHome, '.credentials.yaml')), false)
+    assert.equal((await setupState({ runtimeDir, env, useKeyring: false, dshHome })).gitlabTransport, 'glab')
+  } finally { rmSync(home, { recursive: true, force: true }) }
+})
+
+test('saved glab transport is revalidated and enabled without a new choice', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'setup-glab-inherited-'))
+  const env = { HOME: home, XDG_CONFIG_HOME: join(home, '.config') }
+  const dshHome = join(home, '.dsh')
+  mkdirSync(join(home, '.config/dsh-linux'), { recursive: true })
+  writeFileSync(join(home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true, gitlabTransport: 'glab', connectors: [] }))
+  let probes = 0
+  let tokenChecks = 0
+  try {
+    const saved = await applySetup({ kind: 'skip' }, {
+      runtimeDir, env, useKeyring: false, dshHome,
+      checkGlab: () => { probes++; return true },
+      checkToken: () => { tokenChecks++ },
+    })
+    assert.equal(probes, 1)
+    assert.equal(tokenChecks, 0)
+    assert.equal(saved.gitlabTransport, 'glab')
+    assert.deepEqual(saved.connectors, ['gitlab'])
+  } finally { rmSync(home, { recursive: true, force: true }) }
+})
+
+test('switching back to remote disables GitLab when no remote credential exists', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'setup-glab-to-remote-'))
+  const env = { HOME: home, XDG_CONFIG_HOME: join(home, '.config') }
+  const dshHome = join(home, '.dsh')
+  mkdirSync(join(home, '.config/dsh-linux'), { recursive: true })
+  writeFileSync(join(home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true, gitlabTransport: 'glab', connectors: ['gitlab'] }))
+  try {
+    const saved = await applySetup({ kind: 'skip', gitlabTransport: 'remote' }, { runtimeDir, env, useKeyring: false, dshHome })
+    assert.equal(saved.gitlabTransport, 'remote')
+    assert.deepEqual(saved.connectors, [])
+  } finally { rmSync(home, { recursive: true, force: true }) }
+})
+
+test('switching back to remote retains GitLab when its credential exists', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'setup-remote-credential-'))
+  const env = { HOME: home, XDG_CONFIG_HOME: join(home, '.config') }
+  const dshHome = join(home, '.dsh')
+  mkdirSync(join(home, '.config/dsh-linux'), { recursive: true })
+  mkdirSync(dshHome, { recursive: true })
+  writeFileSync(join(home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true, gitlabTransport: 'glab', connectors: ['gitlab'] }))
+  writeFileSync(join(dshHome, '.credentials.yaml'), `version: 1\nrefs:\n  GITLAB_MCP_TOKEN: ${TOKEN}\n`)
+  try {
+    const saved = await applySetup({ kind: 'skip', gitlabTransport: 'remote' }, { runtimeDir, env, useKeyring: false, dshHome })
+    assert.deepEqual(saved.connectors, ['gitlab'])
+  } finally { rmSync(home, { recursive: true, force: true }) }
+})
+
+test('a file credential still counts when the keyring is selected', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'setup-remote-file-keyring-'))
+  const env = { HOME: home, XDG_CONFIG_HOME: join(home, '.config') }
+  const dshHome = join(home, '.dsh')
+  mkdirSync(join(home, '.config/dsh-linux'), { recursive: true })
+  mkdirSync(dshHome, { recursive: true })
+  writeFileSync(join(home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true, gitlabTransport: 'glab', connectors: ['gitlab'] }))
+  writeFileSync(join(dshHome, '.credentials.yaml'), `version: 1\nrefs:\n  GITLAB_MCP_TOKEN: ${TOKEN}\n`)
+  try {
+    const saved = await applySetup({ kind: 'skip', gitlabTransport: 'remote' }, { runtimeDir, env, useKeyring: true, dshHome })
+    assert.deepEqual(saved.connectors, ['gitlab'])
+  } finally { rmSync(home, { recursive: true, force: true }) }
+})
+
+test('an unusable glab rejects setup before settings or other credentials are written', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'setup-glab-missing-'))
+  const env = { HOME: home, XDG_CONFIG_HOME: join(home, '.config') }
+  const dshHome = join(home, '.dsh')
+  let tokenChecks = 0
+  try {
+    await assert.rejects(applySetup({ kind: 'key', key: 'sk-or-v1-first0123456789', gitlabTransport: 'glab', gitlabToken: TOKEN }, {
+      runtimeDir, env, useKeyring: false, dshHome, checkGlab: () => false,
+      checkToken: () => { tokenChecks++ },
+    }), /glab mcp serve/)
+    assert.equal(tokenChecks, 0)
+    assert.equal(existsSync(join(home, '.config/dsh-linux/settings.json')), false)
+    assert.equal(existsSync(join(dshHome, '.credentials.yaml')), false)
+  } finally { rmSync(home, { recursive: true, force: true }) }
+})
+
+test('glab availability probes the MCP capability without authenticating', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'setup-glab-probe-'))
+  const glab = join(home, 'glab')
+  try {
+    writeFileSync(glab, '#!/bin/sh\n[ "$1 $2 $3" = "mcp serve --help" ]\n', { mode: 0o755 })
+    const pending = glabMcpAvailable({ DSH_LINUX_GLAB: glab })
+    assert.equal(typeof pending.then, 'function')
+    assert.equal(await pending, true)
+    assert.equal(await glabMcpAvailable({ DSH_LINUX_GLAB: join(home, 'missing') }), false)
+  } finally { rmSync(home, { recursive: true, force: true }) }
 })
 
 test('offline, the token is saved anyway: only a definite refusal blocks it', async () => {
