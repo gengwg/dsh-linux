@@ -100,10 +100,10 @@ export function parseJsonc(text) {
   try { return JSON.parse(stripped) } catch { return undefined }
 }
 
-// First-party MCP servers the user can connect with a login or token. Tokens
-// live in the credential store; dsh expands ${credential:NAME} when it connects
-// and redacts them from diagnostics. GitHub starts read-only. GitLab can reuse
-// the Host's glab login instead. Grafana runs Grafana's own server from the
+// First-party MCP servers the user can connect with a login or token. HTTP
+// tokens live in dsh's credential store and are redacted from diagnostics.
+// The glab stdio transport instead reads glab's own login, never copying it
+// into dsh or the agent shell. Grafana runs Grafana's own server from the
 // package; its writes ask, and its query guardrails refuse runaway scans.
 export const CONNECTORS = {
   github: {
@@ -117,6 +117,8 @@ export const CONNECTORS = {
       if (settings.gitlabTransport === 'glab') {
         const host = validHost(settings.gitlabHost)
         return {
+          // Only the trusted launcher's environment may select this binary;
+          // settings and the setup renderer cannot supply an executable.
           transport: 'stdio', command: env.DSH_LINUX_GLAB || 'glab', args: ['mcp', 'serve'],
           env: {
             GITLAB_HOST: host ?? 'gitlab.com',

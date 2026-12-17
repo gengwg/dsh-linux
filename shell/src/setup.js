@@ -103,9 +103,14 @@ function countSkills(dir) {
 }
 
 export function glabMcpAvailable(env = process.env) {
+  // Presence/capability check only: this does not authenticate or call GitLab.
   return new Promise((resolve) => {
-    execFile(env.DSH_LINUX_GLAB || 'glab', ['mcp', 'serve', '--help'], { timeout: 5000, stdio: 'ignore' }, (error) => resolve(!error))
+    execFile(env.DSH_LINUX_GLAB || 'glab', ['mcp', 'serve', '--help'], { timeout: 5000 }, (error) => resolve(!error))
   })
+}
+
+function normalizeGitlabTransport(value) {
+  return value === 'glab' ? 'glab' : 'remote'
 }
 
 export async function setupState({ runtimeDir, env = process.env, useKeyring, dshHome }) {
@@ -129,7 +134,7 @@ export async function setupState({ runtimeDir, env = process.env, useKeyring, ds
     sessionErrors: discovery.errors,
     mcpImports: (current.mcpImports ?? []).map((e) => (typeof e === 'string' ? e : e?.name)).filter(Boolean),
     connectors: current.connectors ?? [],
-    gitlabTransport: current.gitlabTransport === 'glab' ? 'glab' : 'remote',
+    gitlabTransport: normalizeGitlabTransport(current.gitlabTransport),
     grafanaUrl: typeof current.grafanaUrl === 'string' ? current.grafanaUrl : '',
     keyring: useKeyring,
     ollamaModels: await detectOllama(),
@@ -179,11 +184,9 @@ export async function applySetup(choice, { runtimeDir, env = process.env, useKey
   const settings = await loadSettingsModule(runtimeDir)
   const context = await loadContextModule(runtimeDir)
   const current = settings.readSettings(env)
-  const gitlabTransport = choice.gitlabTransport === undefined
-    ? (current.gitlabTransport === 'glab' ? 'glab' : 'remote')
-    : (choice.gitlabTransport === 'glab' ? 'glab' : 'remote')
+  const gitlabTransport = normalizeGitlabTransport(choice.gitlabTransport ?? current.gitlabTransport)
   if (gitlabTransport === 'glab' && !await checkGlab(env)) {
-    throw new Error('This needs glab 1.130 or earlier with `glab mcp serve`. Choose remote MCP instead, or install a compatible glab.')
+    throw new Error('This needs a glab that still has `glab mcp serve`. Choose remote MCP instead, or install a compatible glab.')
   }
   // Consent covers the server as it is configured right now (its fingerprint).
   const picked = new Set(Array.isArray(choice.mcpImports) ? choice.mcpImports.filter((n) => typeof n === 'string') : [])

@@ -30,7 +30,6 @@ export const GITLAB_READ_TOOLS = ['list_merge_requests', 'get_merge_request', 'g
 // can read and upload Host files, and generic API/download commands are not
 // reads. Unknown commands and arguments ask.
 export const GLAB_READ_TOOLS = [
-  'load_tools',
   'glab_mr_list', 'glab_mr_view', 'glab_mr_diff', 'glab_mr_approvers', 'glab_mr_issues',
   'glab_issue_list', 'glab_issue_view', 'glab_ci_list', 'glab_ci_get', 'glab_ci_status',
   'glab_repo_list', 'glab_repo_search', 'glab_repo_view', 'glab_version',
@@ -50,7 +49,7 @@ const GLAB_POSITIONAL_READ_TOOLS = new Set([
   'glab_ci_get', 'glab_ci_status', 'glab_repo_search', 'glab_repo_view',
 ])
 const GLAB_ID_POSITIONALS = new Set(['glab_mr_view', 'glab_mr_diff', 'glab_mr_approvers', 'glab_mr_issues', 'glab_issue_view', 'glab_ci_get'])
-const GLAB_REPO = /^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)+$/
+const GLAB_REPO = /^(?!.*(?:^|\/)\.{1,2}(?:\/|$))[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)+$/
 const GLAB_UNSAFE_TEXT = /[\u0000-\u001f\u007f]/
 
 function glabSafeText(value) {

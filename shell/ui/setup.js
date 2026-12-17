@@ -40,7 +40,8 @@ async function submit(choice) {
   $('error').textContent = ''
   for (const b of document.querySelectorAll('button')) b.disabled = true
   try {
-    await window.dshSetup.apply({ ...choice, mcpImports: chosenImports(), sessionImports: chosenSessions(), copyLegacy: $('copy-legacy').checked, githubToken: $('github').value, gitlabTransport: $('gitlab-transport').value, gitlabToken: $('gitlab-transport').value === 'glab' ? '' : $('gitlab').value, grafanaUrl: $('grafana-url').value, grafanaToken: $('grafana').value })
+    const gitlabTransport = $('gitlab-transport').value
+    await window.dshSetup.apply({ ...choice, mcpImports: chosenImports(), sessionImports: chosenSessions(), copyLegacy: $('copy-legacy').checked, githubToken: $('github').value, gitlabTransport, gitlabToken: gitlabTransport === 'glab' ? '' : $('gitlab').value, grafanaUrl: $('grafana-url').value, grafanaToken: $('grafana').value })
   } catch (error) {
     $('error').textContent = String(error.message ?? error).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
     for (const b of document.querySelectorAll('button')) b.disabled = false

@@ -125,7 +125,7 @@ test('an unusable glab rejects setup before settings or other credentials are wr
     await assert.rejects(applySetup({ kind: 'key', key: 'sk-or-v1-first0123456789', gitlabTransport: 'glab', gitlabToken: TOKEN }, {
       runtimeDir, env, useKeyring: false, dshHome, checkGlab: () => false,
       checkToken: () => { tokenChecks++ },
-    }), /glab 1\.130 or earlier/)
+    }), /glab mcp serve/)
     assert.equal(tokenChecks, 0)
     assert.equal(existsSync(join(home, '.config/dsh-linux/settings.json')), false)
     assert.equal(existsSync(join(dshHome, '.credentials.yaml')), false)
