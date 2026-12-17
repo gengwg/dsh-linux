@@ -122,6 +122,7 @@ test('glab MCP: read-only names still validate every argument', () => {
   const defaults = { ...Config({}), chromeEnabled: true }
   const list = { name: 'mcp__gitlab__glab_mr_list', arguments: { flags: { repo: 'gitlab-org/cli', output: 'json', per_page: 1 } } }
   assert.equal(decide(list, defaults).action, 'pass')
+  assert.equal(decide({ ...list, arguments: { flags: { repo: 'group with space/subgroup.project', per_page: 100 } } }, defaults).action, 'pass')
   assert.equal(decide({ name: 'mcp__gitlab__glab_mr_view', arguments: { args: ['123'], flags: { repo: 'gitlab-org/cli', output: 'json' } } }, defaults).action, 'pass')
   assert.equal(decide({ ...list, arguments: { flags: { state: 'opened' } } }, defaults).action, 'pass')
   for (const args of [
@@ -132,6 +133,7 @@ test('glab MCP: read-only names still validate every argument', () => {
     { flags: { 'per-page': 1 } },
     { flags: { per_page: -1 } },
     { flags: { per_page: 1.5 } },
+    { flags: { per_page: 101 } },
     { flags: { output: '/tmp/result.json' } },
     { flags: { repo: 'https://evil.example/group/project' } },
     { flags: { repo: '--evil' } },

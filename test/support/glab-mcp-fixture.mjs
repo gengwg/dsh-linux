@@ -26,6 +26,10 @@ createInterface({ input: process.stdin }).on('line', (line) => {
       send({ jsonrpc: '2.0', id: req.id, error: { code: -32602, message: 'missing tool name' } })
       return
     }
+    if (!tools.some((tool) => tool.name === name)) {
+      send({ jsonrpc: '2.0', id: req.id, error: { code: -32602, message: `unknown tool: ${name}` } })
+      return
+    }
     if (log) appendFileSync(log, `${JSON.stringify({ tool: name, args: req.params?.arguments, host: process.env.GITLAB_HOST })}\n`)
     const text = name === 'glab_mr_list' ? 'MR-CANARY' : 'UPDATED'
     send({ jsonrpc: '2.0', id: req.id, result: { content: [{ type: 'text', text }] } })

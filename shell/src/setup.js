@@ -90,9 +90,9 @@ export async function copyLegacyToKeyring(legacy) {
 }
 
 async function credentialPresent(name, { useKeyring, dshHome, runtimeDir }) {
-  if (useKeyring) return keyringHas('ref', name)
   const legacy = await legacyCredentials({ dshHome, runtimeDir })
-  return typeof legacy.refs[name] === 'string' && legacy.refs[name].length > 0
+  if (typeof legacy.refs[name] === 'string' && legacy.refs[name].length > 0) return true
+  return useKeyring ? keyringHas('ref', name) : false
 }
 
 export async function detectOllama(fetchImpl = fetch) {

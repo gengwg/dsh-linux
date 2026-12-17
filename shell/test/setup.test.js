@@ -143,6 +143,20 @@ test('switching back to remote retains GitLab when its credential exists', async
   } finally { rmSync(home, { recursive: true, force: true }) }
 })
 
+test('a file credential still counts when the keyring is selected', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'setup-remote-file-keyring-'))
+  const env = { HOME: home, XDG_CONFIG_HOME: join(home, '.config') }
+  const dshHome = join(home, '.dsh')
+  mkdirSync(join(home, '.config/dsh-linux'), { recursive: true })
+  mkdirSync(dshHome, { recursive: true })
+  writeFileSync(join(home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true, gitlabTransport: 'glab', connectors: ['gitlab'] }))
+  writeFileSync(join(dshHome, '.credentials.yaml'), `version: 1\nrefs:\n  GITLAB_MCP_TOKEN: ${TOKEN}\n`)
+  try {
+    const saved = await applySetup({ kind: 'skip', gitlabTransport: 'remote' }, { runtimeDir, env, useKeyring: true, dshHome })
+    assert.deepEqual(saved.connectors, ['gitlab'])
+  } finally { rmSync(home, { recursive: true, force: true }) }
+})
+
 test('an unusable glab rejects setup before settings or other credentials are written', async () => {
   const home = mkdtempSync(join(tmpdir(), 'setup-glab-missing-'))
   const env = { HOME: home, XDG_CONFIG_HOME: join(home, '.config') }

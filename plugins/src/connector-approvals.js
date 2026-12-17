@@ -49,8 +49,18 @@ const GLAB_POSITIONAL_READ_TOOLS = new Set([
   'glab_ci_get', 'glab_ci_status', 'glab_repo_search', 'glab_repo_view',
 ])
 const GLAB_ID_POSITIONALS = new Set(['glab_mr_view', 'glab_mr_diff', 'glab_mr_approvers', 'glab_mr_issues', 'glab_issue_view', 'glab_ci_get'])
-const GLAB_REPO = /^(?!.*(?:^|\/)\.{1,2}(?:\/|$))[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)+$/
 const GLAB_UNSAFE_TEXT = /[\u0000-\u001f\u007f]/
+
+function glabRepoIsRead(value) {
+  if (typeof value !== 'string') return false
+  const text = value.trim()
+  if (!text || /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(text)) return false
+  const parts = text.split('/')
+  return parts.length >= 2 && parts.every((part) => {
+    const name = part.trim()
+    return name && name !== '.' && name !== '..' && !name.startsWith('-') && !GLAB_UNSAFE_TEXT.test(name)
+  })
+}
 
 function glabSafeText(value) {
   return typeof value === 'string' && value.trim() !== '' && !value.startsWith('-') && !GLAB_UNSAFE_TEXT.test(value)
@@ -58,8 +68,8 @@ function glabSafeText(value) {
 
 function glabFlagValueIsRead(flag, value) {
   if (flag === 'output') return value === 'json' || value === 'text'
-  if (flag === 'repo') return typeof value === 'string' && GLAB_REPO.test(value)
-  if (['page', 'per_page', 'limit', 'offset'].includes(flag)) return Number.isInteger(value) && value >= 0
+  if (flag === 'repo') return glabRepoIsRead(value)
+  if (['page', 'per_page', 'limit', 'offset'].includes(flag)) return Number.isInteger(value) && value >= 0 && (flag !== 'per_page' || value <= 100)
   if (flag === 'draft') return typeof value === 'boolean'
   if (['state', 'search', 'sort', 'order', 'author', 'assignee', 'label', 'milestone', 'source_branch', 'target_branch', 'status', 'ref'].includes(flag)) {
     return Array.isArray(value) ? value.every(glabSafeText) : glabSafeText(value)
@@ -71,7 +81,7 @@ function glabPositionalsAreReads(tool, args) {
   if (args.length === 0) return true
   if (args.length > 1 || !GLAB_POSITIONAL_READ_TOOLS.has(tool) || args.some((arg) => !glabSafeText(arg))) return false
   if (GLAB_ID_POSITIONALS.has(tool)) return /^\d+$/.test(args[0])
-  if (tool === 'glab_repo_view') return GLAB_REPO.test(args[0])
+  if (tool === 'glab_repo_view') return glabRepoIsRead(args[0])
   return true
 }
 
