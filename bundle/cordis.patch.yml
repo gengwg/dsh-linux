@@ -30,6 +30,10 @@
       config:
         excludedProviders: ['ollama']
 
+    # Recover Slack thread reads with bounded retries and channel-scoped search.
+    - id: dsh-linux-slack-thread-fallback
+      name: dsh-linux-plugins/slack-thread-fallback
+
     # Teamwork opts in new root sessions through its header or composer selection.
     # Only sessions this plugin enabled are disabled again on a preset switch.
     - id: dsh-linux-teamwork
