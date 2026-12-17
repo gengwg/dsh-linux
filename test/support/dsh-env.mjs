@@ -1,9 +1,9 @@
 // Throwaway dsh homes for tests: a fresh $DSH_HOME with one profile whose
 // bundle list and user patch the test chooses, plus helpers to run dsh in it.
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { execFileSync, spawn } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 
 const repo = resolve(import.meta.dirname, '../..')
 // The runtime directory holds the pinned dsh plus this repo's bundle and
@@ -18,6 +18,13 @@ export const vendorEngram = process.env.DSH_LINUX_ENGRAM_BIN ?? join(repo, 'vend
 export const vendorGrafana = process.env.DSH_LINUX_MCP_GRAFANA_BIN ?? join(repo, 'vendor', arch, 'mcp-grafana/mcp-grafana')
 // bin/pnpm and the bundled node, appended to PATH as the app does it.
 export const vendorBin = process.env.DSH_LINUX_BIN ?? join(repo, 'vendor', arch, 'bin')
+
+export const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux-bundle', '@deepseek-ai/dsh-experimental-session-titles-bundle', '@deepseek-ai/dsh-experimental-session-search']
+export const have = (b) => spawnSync('sh', ['-c', 'command -v "$1"', 'sh', b]).status === 0
+const canRun = have('xvfb-run') && (!!process.env.DSH_LINUX_APP || existsSync(join(repo, 'shell/node_modules/electron/dist/electron')))
+export const skip = canRun ? false : 'needs xvfb-run and the Electron binary (npm run setup)'
+// The app under test: the checkout by default, or an installed binary.
+export const appCommand = process.env.DSH_LINUX_APP ? [process.env.DSH_LINUX_APP] : undefined
 
 // Scratch lives under ~/.cache when possible: /tmp can be a small per-user tmpfs.
 function scratchRoot() {
