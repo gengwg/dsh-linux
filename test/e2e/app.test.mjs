@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { launchApp, electronBin, MODIFIERS, ARROW_KEY_CODES } from '../support/cdp.mjs'
+import { launchApp, electronBin, MODIFIERS } from '../support/cdp.mjs'
 import { startMockLlm, agentRequestForPrompt, mainAgentRequests } from '../support/mock-llm.mjs'
 import { makeHome, mockProviderPatch, approveImports, fakeClaudePlugins, fakeSsh } from '../support/dsh-env.mjs'
 import { fakeZenity, clickExpr, openWorkspace, assertPortalRequest, readJsonl } from '../support/app-ui.mjs'
@@ -14,8 +14,6 @@ import { PORTAL_TIMEOUT_MESSAGE, PORTAL_TIMEOUT_MS } from '../../shell/src/exter
 import { startPortalFixture } from '../support/desktop-portal.mjs'
 
 const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux-bundle', '@deepseek-ai/dsh-experimental-session-titles-bundle', '@deepseek-ai/dsh-experimental-session-search']
-const DEFAULT_PLUGIN_INDEX_URL = 'https://raw.githubusercontent.com/gengwg/dsh-linux/main/packaging/plugin-index.json'
-const offerRecordPath = (dir) => join(dir, '.plugin-market-default.json')
 const fixture = resolve(import.meta.dirname, '../support/mcp-fixture.mjs')
 const have = (b) => spawnSync('sh', ['-c', `command -v ${b}`]).status === 0
 const canRun = have('xvfb-run') && (!!process.env.DSH_LINUX_APP || existsSync(resolve(import.meta.dirname, '../../shell/node_modules/electron/dist/electron')))

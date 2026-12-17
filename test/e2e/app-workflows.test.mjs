@@ -19,7 +19,6 @@ import { assertProcessStopped } from '../support/process.mjs'
 const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux-bundle', '@deepseek-ai/dsh-experimental-session-titles-bundle', '@deepseek-ai/dsh-experimental-session-search']
 const DEFAULT_PLUGIN_INDEX_URL = 'https://raw.githubusercontent.com/gengwg/dsh-linux/main/packaging/plugin-index.json'
 const offerRecordPath = (dir) => join(dir, '.plugin-market-default.json')
-const fixture = resolve(import.meta.dirname, '../support/mcp-fixture.mjs')
 const have = (b) => spawnSync('sh', ['-c', `command -v ${b}`]).status === 0
 const canRun = have('xvfb-run') && (!!process.env.DSH_LINUX_APP || existsSync(resolve(import.meta.dirname, '../../shell/node_modules/electron/dist/electron')))
 const skip = canRun ? false : 'needs xvfb-run and the Electron binary (npm run setup)'

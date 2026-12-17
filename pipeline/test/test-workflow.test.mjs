@@ -29,3 +29,11 @@ test('every Test step belongs to one matrix suite', () => {
     assert.ok(job.strategy.matrix.include.some((combination) => runsIn(step, combination)), `${step.name} runs in no suite`)
   }
 })
+
+test('every desktop leg passes its matrix shard to the e2e runner', () => {
+  for (const combination of job.strategy.matrix.include.filter((m) => m.suite === 'desktop')) {
+    const step = testSteps.find((s) => runsIn(s, combination) && runs(s.run).includes('test:e2e'))
+    assert.equal(step?.env?.E2E_SHARD, '${{ matrix.shard }}')
+  }
+  assert.match(scripts['test:e2e'], /\$\{E2E_SHARD:\+--test-shard=\$E2E_SHARD\}/)
+})
