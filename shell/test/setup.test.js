@@ -116,6 +116,33 @@ test('saved glab transport is revalidated and enabled without a new choice', asy
   } finally { rmSync(home, { recursive: true, force: true }) }
 })
 
+test('switching back to remote disables GitLab when no remote credential exists', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'setup-glab-to-remote-'))
+  const env = { HOME: home, XDG_CONFIG_HOME: join(home, '.config') }
+  const dshHome = join(home, '.dsh')
+  mkdirSync(join(home, '.config/dsh-linux'), { recursive: true })
+  writeFileSync(join(home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true, gitlabTransport: 'glab', connectors: ['gitlab'] }))
+  try {
+    const saved = await applySetup({ kind: 'skip', gitlabTransport: 'remote' }, { runtimeDir, env, useKeyring: false, dshHome })
+    assert.equal(saved.gitlabTransport, 'remote')
+    assert.deepEqual(saved.connectors, [])
+  } finally { rmSync(home, { recursive: true, force: true }) }
+})
+
+test('switching back to remote retains GitLab when its credential exists', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'setup-remote-credential-'))
+  const env = { HOME: home, XDG_CONFIG_HOME: join(home, '.config') }
+  const dshHome = join(home, '.dsh')
+  mkdirSync(join(home, '.config/dsh-linux'), { recursive: true })
+  mkdirSync(dshHome, { recursive: true })
+  writeFileSync(join(home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true, gitlabTransport: 'glab', connectors: ['gitlab'] }))
+  writeFileSync(join(dshHome, '.credentials.yaml'), `version: 1\nrefs:\n  GITLAB_MCP_TOKEN: ${TOKEN}\n`)
+  try {
+    const saved = await applySetup({ kind: 'skip', gitlabTransport: 'remote' }, { runtimeDir, env, useKeyring: false, dshHome })
+    assert.deepEqual(saved.connectors, ['gitlab'])
+  } finally { rmSync(home, { recursive: true, force: true }) }
+})
+
 test('an unusable glab rejects setup before settings or other credentials are written', async () => {
   const home = mkdtempSync(join(tmpdir(), 'setup-glab-missing-'))
   const env = { HOME: home, XDG_CONFIG_HOME: join(home, '.config') }

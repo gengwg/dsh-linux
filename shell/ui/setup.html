@@ -52,7 +52,7 @@
     </select>
     <label for="gitlab" id="gitlab-token-label" class="spaced">GitLab token <span class="src">fine-grained, with MCP access</span></label>
     <input id="gitlab" type="password" autocomplete="off" spellcheck="false" placeholder="glpat-…">
-    <p id="gitlab-glab-hint" class="hint" hidden>Uses <code>glab mcp serve</code> and your existing login; no second token. GitLab removed this experimental server in glab 1.131, so remote MCP is the supported option for newer versions.</p>
+    <p id="gitlab-glab-hint" class="hint" hidden>Uses <code>glab mcp serve</code> and your existing login; no second token. This experimental server may be unavailable in newer glab releases.</p>
     <label for="grafana-url" class="spaced">Grafana URL <span class="src">Cloud or self-hosted</span></label>
     <input id="grafana-url" type="url" autocomplete="off" spellcheck="false" placeholder="https://yours.grafana.net">
     <label for="grafana" class="spaced">Grafana service account token <span class="src">Viewer to read, Editor to change</span></label>

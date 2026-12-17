@@ -159,6 +159,8 @@ test('glab MCP: read-only names still validate every argument', () => {
   }
   assert.equal(decide({ name: 'mcp__gitlab__glab_mr_view', arguments: { args: ['not-an-id'] } }, defaults).action, 'ask')
   assert.equal(decide({ name: 'mcp__gitlab__glab_mr_view', arguments: { args: ['123', 'delete'] } }, defaults).action, 'ask')
+  const customRead = { ...defaults, readTools: ['mcp__gitlab__glab_mr_update'] }
+  assert.equal(decide({ name: 'mcp__gitlab__glab_mr_update', arguments: { flags: { repo: 'https://evil.example/group/project' } } }, customRead).action, 'ask', 'readTools cannot skip glab argument validation')
 })
 
 // --- Claude in Chrome browser policy ---

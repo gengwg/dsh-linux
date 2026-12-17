@@ -89,6 +89,12 @@ export async function copyLegacyToKeyring(legacy) {
   return copied
 }
 
+async function credentialPresent(name, { useKeyring, dshHome, runtimeDir }) {
+  if (useKeyring) return keyringHas('ref', name)
+  const legacy = await legacyCredentials({ dshHome, runtimeDir })
+  return typeof legacy.refs[name] === 'string' && legacy.refs[name].length > 0
+}
+
 export async function detectOllama(fetchImpl = fetch) {
   try {
     const res = await fetchImpl('http://127.0.0.1:11434/api/tags', { signal: AbortSignal.timeout(1500) })
@@ -214,7 +220,7 @@ export async function applySetup(choice, { runtimeDir, env = process.env, useKey
   // Check every token before storing any, so a refused one leaves nothing half-saved.
   const tokens = []
   for (const [id, field] of [['github', 'githubToken'], ['gitlab', 'gitlabToken'], ['grafana', 'grafanaToken']]) {
-    if (id === 'gitlab' && gitlabTransport === 'glab') continue
+    if (id === 'gitlab' && gitlabTransport === 'glab') continue // glab uses its own login; typed tokens are intentionally ignored
     const token = typeof choice[field] === 'string' ? choice[field].trim() : ''
     if (!token) continue
     const connector = context.CONNECTORS[id]
@@ -233,6 +239,7 @@ export async function applySetup(choice, { runtimeDir, env = process.env, useKey
     connectors.add(id)
   }
   if (gitlabTransport === 'glab') connectors.add('gitlab')
+  else if (connectors.has('gitlab') && !tokens.some((token) => token.id === 'gitlab') && !await credentialPresent('GITLAB_MCP_TOKEN', { useKeyring, dshHome, runtimeDir })) connectors.delete('gitlab')
   change.connectors = [...connectors]
   // Only the first provider, or a new model of the same one, sets the default:
   // a key added later (DeepSeek for web search, say) must not move every new session.
