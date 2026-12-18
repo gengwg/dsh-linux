@@ -146,3 +146,17 @@ test('compaction settings reject invalid candidates without changing the saved p
     }
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
+
+test('invalid stored compaction settings warn while falling back to defaults', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'compaction-warning-'))
+  const env = { HOME: dir, XDG_CONFIG_HOME: join(dir, '.config') }
+  try {
+    writeSettings({ compaction: { auto: true, thresholdRatio: 0.75, headroomTokens: 65536, retainRatio: 0.75, unexpected: 'not-logged' } }, env)
+    const warnings = []
+    const value = compactionSettings(env, { onInvalid: (message) => warnings.push(message) })
+    assert.deepEqual(value, DEFAULT_COMPACTION_SETTINGS)
+    assert.equal(warnings.length, 1)
+    assert.match(warnings[0], /invalid compaction settings/i)
+    assert.doesNotMatch(warnings[0], /not-logged/)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})

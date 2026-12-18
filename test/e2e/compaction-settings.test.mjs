@@ -41,7 +41,10 @@ test('app: compaction settings save and drive a fresh Host', { skip }, async () 
     { when: 'first compaction settings message', reply: { text: 'E2E-FIRST-REPLY' } },
     { when: 'second compaction settings message', reply: { text: 'E2E-SECOND-REPLY' } },
   ] })
-  h.patch = mockProviderPatch(llm.url)
+  h.patch = mockProviderPatch(llm.url).replace(
+    '          - id: mock-model\n',
+    '          - id: mock-model\n            contextWindow: 200000\n            maxTokens: 4096\n',
+  )
   writeFileSync(join(h.dir, 'cordis.patch.yml'), h.patch)
   const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
   delete env.DISPLAY
@@ -57,31 +60,36 @@ test('app: compaction settings save and drive a fresh Host', { skip }, async () 
     await page.waitFor(`${saveButton}.disabled === true`, { what: 'invalid retention to disable Save' })
     assert.equal(JSON.parse(readFileSync(settingsPath(h), 'utf8')).compaction, undefined)
 
-    await setInput(page, 'Trigger at context window', 60)
+    await setInput(page, 'Trigger at context window', 2)
     await setInput(page, 'Headroom (tokens)', 32768)
-    await setInput(page, 'Keep recent context', 10)
+    await setInput(page, 'Keep recent context', 1)
     await page.evaluate(`${switchButton}.click()`)
     await page.waitFor(`${switchButton}.getAttribute('aria-checked') === 'false'`, { what: 'automatic compaction off' })
     await page.waitFor(`${saveButton}.disabled === false`, { what: 'a valid policy to enable Save' })
     await page.evaluate(`${saveButton}.click()`)
-    await page.waitFor('document.body.innerText.includes("Saved. Quit DSH with Stop tasks and quit, then relaunch to apply.")', { what: 'the saved restart instruction' })
+    await page.waitFor('document.body.innerText.includes("Stop tasks and quit")', { what: 'the saved restart instruction' })
     assert.deepEqual(JSON.parse(readFileSync(settingsPath(h), 'utf8')).compaction, {
-      auto: false, thresholdRatio: 0.6, headroomTokens: 32768, retainRatio: 0.1,
+      auto: false, thresholdRatio: 0.02, headroomTokens: 32768, retainRatio: 0.01,
     })
 
     await app.kill()
+    // The first instance is already stopped; only the replacement needs cleanup.
     app = undefined
     app = await launchApp({ env, command: appCommand })
     page = await app.attach((url) => url.startsWith('http://127.0.0.1'))
     await openWorkspace(page)
-    await send(page, 'first compaction settings message', 'E2E-FIRST-REPLY')
+    // The 200k window and 2% threshold put pressure at 4k tokens. This first
+    // exchange exceeds it, so an enabled automatic listener would run before
+    // the second request. With auto:false, only the manual command may compact.
+    const pressurePrompt = `first compaction settings message\n${'x'.repeat(30000)}`
+    await send(page, pressurePrompt, 'E2E-FIRST-REPLY')
     await send(page, 'second compaction settings message', 'E2E-SECOND-REPLY')
     const before = readJsonl(log)
     assert.equal(before.filter((request) => JSON.stringify(request.messages).includes('CONTEXT CHECKPOINT COMPACTION')).length, 0)
 
     await page.typeInto('[contenteditable=true]', '/compact')
     assert.ok(await page.evaluate(clickExpr('Send message')))
-    await page.waitFor('document.body.innerText.includes("Compacted ")', { what: 'manual compaction with the saved policy' })
+    await page.waitFor('/Compacted \\d+ history items/.test(document.body.innerText)', { what: 'manual compaction with the saved policy' })
     const compactionRequests = readJsonl(log).filter((request) => JSON.stringify(request.messages).includes('CONTEXT CHECKPOINT COMPACTION'))
     assert.equal(compactionRequests.length, 1)
     assert.equal(compactionRequests[0].max_completion_tokens, 32768)

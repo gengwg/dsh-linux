@@ -52,6 +52,13 @@ function rebase(node) {
 
 const CLAUDE_SKILLS = new Js(`process.getBuiltinModule('node:path').join(process.env.HOME ?? process.getBuiltinModule('node:os').homedir(), '.claude', 'skills')`)
 
+function jsLiteral(value) {
+  if (value instanceof Js) return `(${value.src})`
+  if (Array.isArray(value)) return `[${value.map(jsLiteral).join(', ')}]`
+  if (value && typeof value === 'object') return `{ ${Object.entries(value).map(([key, item]) => `${JSON.stringify(key)}: ${jsLiteral(item)}`).join(', ')} }`
+  return JSON.stringify(value)
+}
+
 function withRow(plugins, id, change) {
   const row = plugins.find((p) => p.id === id)
   if (!row) throw new Error(`upstream preset no longer has a "${id}" row; review gen-presets.mjs against @deepseek-ai/dsh-web-app@${webAppVersion}`)
@@ -63,6 +70,7 @@ function withRow(plugins, id, change) {
 const SANDBOX_NOTE = 'The shell runs in a sandbox that hides the user\'s logins and keys, so CLIs that use them (gcx, glab, gh, git over ssh, cloud CLIs) fail there with auth errors, and keys saved in Keys and connectors do not reach them. For those services use the connector tools (named mcp__<server>__<tool>); when a skill names a CLI or another app\'s tool, use the matching connector tool. If no connector covers it, say what is missing; do not retry the CLI or ask the user for more tokens.'
 
 const SETTINGS = "process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/settings.cjs')"
+const COMPACTION = `${SETTINGS}.compactionSettings()`
 
 function adapt(config, { id, name, description, order, persona, extra = [], cursor = false }) {
   const out = rebase(clone(config))
@@ -82,13 +90,7 @@ function adapt(config, { id, name, description, order, persona, extra = [], curs
       if (basic.config?.retainTokens !== undefined) {
         throw new Error(`upstream preset compaction-basic uses retainTokens; choose a compatible retention migration before generating local retainRatio in gen-presets.mjs against @deepseek-ai/dsh-web-app@${webAppVersion}`)
       }
-      basic.config = {
-        ...basic.config,
-        auto: new Js(`${SETTINGS}.compactionSettings().auto`),
-        thresholdRatio: new Js(`${SETTINGS}.compactionSettings().thresholdRatio`),
-        headroomTokens: new Js(`${SETTINGS}.compactionSettings().headroomTokens`),
-        retainRatio: new Js(`${SETTINGS}.compactionSettings().retainRatio`),
-      }
+      basic.config = new Js(`((policy) => ({ ...${jsLiteral(basic.config ?? {})}, auto: policy.auto, thresholdRatio: policy.thresholdRatio, headroomTokens: policy.headroomTokens, retainRatio: policy.retainRatio }))(${COMPACTION})`)
     })
   })
   withRow(out.plugins, 'skill-filesystem', (row) => {

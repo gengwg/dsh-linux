@@ -28,11 +28,13 @@ function compactionRows(config) {
   }
 }
 
+function evaluateValue(value) {
+  return typeof value === 'string' ? new Function('baseUrl', `return (${value})`)(bundleUrl) : value
+}
+
 function evaluatePolicy(config) {
-  const evaluate = (value) => typeof value === 'string'
-    ? new Function('baseUrl', `return (${value})`)(bundleUrl)
-    : value
-  return Object.fromEntries(fields.map((field) => [field, evaluate(config[field])]))
+  const evaluated = evaluateValue(config)
+  return Object.fromEntries(fields.map((field) => [field, evaluated[field]]))
 }
 
 test('asked to change files, the Review agent points the user to Build', () => {
@@ -64,8 +66,9 @@ test('Teamwork does not renumber or otherwise change existing mode identities', 
 test('every generated preset reads the shared compaction policy and preserves companions', () => {
   for (const id of ['standard', 'teamwork', 'review', 'debug', 'research', 'oncall']) {
     const { basic, command, pruner } = compactionRows(byId(id).config)
-    assert.ok(basic.config, id)
-    for (const field of fields) assert.match(basic.config[field], new RegExp(`\\.compactionSettings\\(\\)\\.${field}$`), `${id}.${field}`)
+    assert.equal(typeof basic.config, 'string', id)
+    assert.equal((basic.config.match(/\.compactionSettings\(\)/g) ?? []).length, 1, `${id} evaluates settings once`)
+    for (const field of fields) assert.match(basic.config, new RegExp(`${field}: policy\\.${field}`), `${id}.${field}`)
     assert.equal(command.name, '@deepseek-ai/dsh-command-compact', id)
     assert.deepEqual(pruner.config, { thresholdChars: 8192, headChars: 4096, tailChars: 1024 }, id)
   }
@@ -121,8 +124,8 @@ test('generation preserves a compatible upstream compaction config addition', ()
     const generated = YAML.parse(readFileSync(output, 'utf8'), yamlOptions)
     const standard = generated.find((row) => row.id === 'preset-standard')
     const { basic } = compactionRows(standard.config)
-    assert.equal(basic.config.maxOverflowRetries, 3)
-    for (const field of fields) assert.match(basic.config[field], new RegExp(`\\.compactionSettings\\(\\)\\.${field}$`))
+    assert.equal(evaluateValue(basic.config).maxOverflowRetries, 3)
+    for (const field of fields) assert.match(basic.config, new RegExp(`${field}: policy\\.${field}`))
   } finally { rmSync(scratch, { recursive: true, force: true }) }
 })
 

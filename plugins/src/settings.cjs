@@ -82,6 +82,7 @@ function defaultModel(env = process.env) {
 
 const DEFAULT_COMPACTION_SETTINGS = Object.freeze({ auto: true, thresholdRatio: 0.75, headroomTokens: 65536, retainRatio: 0.16 })
 const COMPACTION_FIELDS = ['auto', 'thresholdRatio', 'headroomTokens', 'retainRatio']
+let warnedInvalidCompaction = false
 
 function validateCompactionSettings(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('compaction settings must be an object')
@@ -97,7 +98,7 @@ function validateCompactionSettings(value) {
     }
   }
   if (!Number.isInteger(value.headroomTokens) || value.headroomTokens < 1) {
-    throw new TypeError('compaction headroomTokens must be a positive integer when maxTokens is not configured')
+    throw new TypeError('compaction headroomTokens must be a positive integer')
   }
   if (value.retainRatio >= value.thresholdRatio) throw new TypeError('compaction retainRatio must be less than thresholdRatio')
   return {
@@ -108,9 +109,17 @@ function validateCompactionSettings(value) {
   }
 }
 
-function compactionSettings(env = process.env) {
+function compactionSettings(env = process.env, { onInvalid } = {}) {
   try { return validateCompactionSettings(readSettings(env).compaction ?? DEFAULT_COMPACTION_SETTINGS) }
-  catch { return { ...DEFAULT_COMPACTION_SETTINGS } }
+  catch (error) {
+    const message = `dsh-linux: invalid compaction settings, using defaults: ${error instanceof Error ? error.message : String(error)}`
+    if (onInvalid) onInvalid(message)
+    else if (!warnedInvalidCompaction) {
+      warnedInvalidCompaction = true
+      console.warn(message)
+    }
+    return { ...DEFAULT_COMPACTION_SETTINGS }
+  }
 }
 
 function writeCompactionSettings(value, env = process.env) {

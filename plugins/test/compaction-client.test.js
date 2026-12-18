@@ -117,6 +117,13 @@ test('the row loads the policy and stages edits without writing them', async () 
   assert.equal(puts, 0)
 })
 
+test('loading does not duplicate numeric defaults that could drift from the Host', async () => {
+  const hook = hooks()
+  const { module } = await loadClient(hook)
+  module._CompactionSettingsRow({ api: { async get() {}, async put() {} }, t })
+  assert.deepEqual(JSON.parse(JSON.stringify(hook.states[0])), { auto: true, thresholdPercent: '', headroomTokens: '', retainPercent: '' })
+})
+
 test('auto false preserves but disables numeric inputs', async () => {
   const api = { async get() { throw new Error('unused') }, async put() {} }
   const hook = hooks({ 0: { ...FORM, auto: false }, 1: false, 5: true })
@@ -173,16 +180,16 @@ test('read and write failures are visible without a saved claim', async () => {
   await flush()
   assert.equal(readHook.states[1], false)
   assert.equal(readHook.states[3], false)
-  assert.equal(readHook.states[4], 'read failed')
+  assert.equal(readHook.states[4], 'compaction.error')
   assert.doesNotMatch(text(tree), /compaction.saved/)
 
-  const writeHook = hooks({ 1: false, 5: true })
+  const writeHook = hooks({ 0: FORM, 1: false, 5: true })
   const loaded = await loadClient(writeHook)
   const rendered = loaded.module._CompactionSettingsRow({ api: { async get() {}, async put() { throw new Error('write failed') } }, t })
   one(rendered, (node) => node.props?.variant === 'primary').props.onClick()
   await flush()
   assert.equal(writeHook.states[3], false)
-  assert.equal(writeHook.states[4], 'write failed')
+  assert.equal(writeHook.states[4], 'compaction.error')
   assert.doesNotMatch(text(rendered), /compaction.saved/)
 })
 

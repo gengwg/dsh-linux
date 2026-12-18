@@ -24,7 +24,7 @@ export function createCompactionSettingsFetch({ env = process.env } = {}) {
       return json({ saved: true, restartRequired: true, compaction })
     } catch (error) {
       const status = error instanceof HttpError ? error.status : 500
-      return json({ error: errorText(error) }, status)
+      return json({ error: status === 500 ? 'Unable to read or save compaction settings. Try again.' : errorText(error) }, status)
     }
   }
 }

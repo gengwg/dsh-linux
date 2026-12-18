@@ -74,11 +74,7 @@
         config:
           - id: compaction-basic
             name: "@deepseek-ai/dsh-compaction-basic"
-            config:
-              auto: !!js "process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/settings.cjs').compactionSettings().auto"
-              thresholdRatio: !!js "process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/settings.cjs').compactionSettings().thresholdRatio"
-              headroomTokens: !!js "process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/settings.cjs').compactionSettings().headroomTokens"
-              retainRatio: !!js "process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/settings.cjs').compactionSettings().retainRatio"
+            config: !!js "((policy) => ({ ...{  }, auto: policy.auto, thresholdRatio: policy.thresholdRatio, headroomTokens: policy.headroomTokens, retainRatio: policy.retainRatio }))(process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/settings.cjs').compactionSettings())"
           - id: command-compact
             name: "@deepseek-ai/dsh-command-compact"
           - id: tool-result-pruner
@@ -221,11 +217,7 @@
             config:
               - id: compaction-basic
                 name: "@deepseek-ai/dsh-compaction-basic"
-                config:
-                  auto: !!js "process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/settings.cjs').compactionSettings().auto"
-                  thresholdRatio: !!js "process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/settings.cjs').compactionSettings().thresholdRatio"
-                  headroomTokens: !!js "process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/settings.cjs').compactionSettings().headroomTokens"
-                  retainRatio: !!js "process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/settings.cjs').compactionSettings().retainRatio"
+                config: !!js "((policy) => ({ ...{  }, auto: policy.auto, thresholdRatio: policy.thresholdRatio, headroomTokens: policy.headroomTokens, retainRatio: policy.retainRatio }))(process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/settings.cjs').compactionSettings())"
               - id: command-compact
                 name: "@deepseek-ai/dsh-command-compact"
               - id: tool-result-pruner
@@ -367,11 +359,7 @@
             config:
               - id: compaction-basic
                 name: "@deepseek-ai/dsh-compaction-basic"
-                config:
-                  auto: !!js "process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/settings.cjs').compactionSettings().auto"
-                  thresholdRatio: !!js "process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/settings.cjs').compactionSettings().thresholdRatio"
-                  headroomTokens: !!js "process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/settings.cjs').compactionSettings().headroomTokens"
-                  retainRatio: !!js "process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/settings.cjs').compactionSettings().retainRatio"
+                config: !!js "((policy) => ({ ...{  }, auto: policy.auto, thresholdRatio: policy.thresholdRatio, headroomTokens: policy.headroomTokens, retainRatio: policy.retainRatio }))(process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/settings.cjs').compactionSettings())"
               - id: command-compact
                 name: "@deepseek-ai/dsh-command-compact"
               - id: tool-result-pruner
@@ -522,11 +510,7 @@
             config:
               - id: compaction-basic
                 name: "@deepseek-ai/dsh-compaction-basic"
-                config:
-                  auto: !!js "process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/settings.cjs').compactionSettings().auto"
-                  thresholdRatio: !!js "process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/settings.cjs').compactionSettings().thresholdRatio"
-                  headroomTokens: !!js "process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/settings.cjs').compactionSettings().headroomTokens"
-                  retainRatio: !!js "process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/settings.cjs').compactionSettings().retainRatio"
+                config: !!js "((policy) => ({ ...{  }, auto: policy.auto, thresholdRatio: policy.thresholdRatio, headroomTokens: policy.headroomTokens, retainRatio: policy.retainRatio }))(process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/settings.cjs').compactionSettings())"
               - id: command-compact
                 name: "@deepseek-ai/dsh-command-compact"
               - id: tool-result-pruner
@@ -670,11 +654,7 @@
             config:
               - id: compaction-basic
                 name: "@deepseek-ai/dsh-compaction-basic"
-                config:
-                  auto: !!js "process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/settings.cjs').compactionSettings().auto"
-                  thresholdRatio: !!js "process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/settings.cjs').compactionSettings().thresholdRatio"
-                  headroomTokens: !!js "process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/settings.cjs').compactionSettings().headroomTokens"
-                  retainRatio: !!js "process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/settings.cjs').compactionSettings().retainRatio"
+                config: !!js "((policy) => ({ ...{  }, auto: policy.auto, thresholdRatio: policy.thresholdRatio, headroomTokens: policy.headroomTokens, retainRatio: policy.retainRatio }))(process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/settings.cjs').compactionSettings())"
               - id: command-compact
                 name: "@deepseek-ai/dsh-command-compact"
               - id: tool-result-pruner
@@ -817,11 +797,7 @@
             config:
               - id: compaction-basic
                 name: "@deepseek-ai/dsh-compaction-basic"
-                config:
-                  auto: !!js "process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/settings.cjs').compactionSettings().auto"
-                  thresholdRatio: !!js "process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/settings.cjs').compactionSettings().thresholdRatio"
-                  headroomTokens: !!js "process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/settings.cjs').compactionSettings().headroomTokens"
-                  retainRatio: !!js "process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/settings.cjs').compactionSettings().retainRatio"
+                config: !!js "((policy) => ({ ...{  }, auto: policy.auto, thresholdRatio: policy.thresholdRatio, headroomTokens: policy.headroomTokens, retainRatio: policy.retainRatio }))(process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/settings.cjs').compactionSettings())"
               - id: command-compact
                 name: "@deepseek-ai/dsh-command-compact"
               - id: tool-result-pruner

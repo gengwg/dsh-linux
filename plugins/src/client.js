@@ -60,6 +60,7 @@ window.__ModuleLoader__.load({
       'compaction.restart': 'Changes apply after you quit with Stop tasks and quit and relaunch DSH.',
       'compaction.validation': 'Use whole percentages from 1 to 100 and positive whole headroom tokens. Keep recent context must be less than the trigger.',
       'compaction.loading': 'Loading compaction settings…',
+      'compaction.error': 'Unable to reach DSH settings. Try again.',
     }
     const compactionZh = {
       'compaction.title': '自动压缩',
@@ -76,6 +77,7 @@ window.__ModuleLoader__.load({
       'compaction.restart': '更改将在选择“停止任务并退出”并重新启动 DSH 后生效。',
       'compaction.validation': '请输入 1 到 100 的整数百分比和正整数预留令牌数；保留比例必须小于触发比例。',
       'compaction.loading': '正在加载压缩设置…',
+      'compaction.error': '无法连接 DSH 设置服务，请重试。',
     }
 
     function sessionFileOf(address) {
@@ -106,7 +108,11 @@ window.__ModuleLoader__.load({
         const carrier = globalThis.__DSH_TRANSPORT__?.fetch ?? globalThis.fetch
         const response = await carrier(new URL(COMPACTION_PATH, document.baseURI).href, options)
         const value = await response.json()
-        if (!response.ok) throw new Error(value.error ?? `HTTP ${response.status}`)
+        if (!response.ok) {
+          const error = new Error(value.error ?? `HTTP ${response.status}`)
+          error.status = response.status
+          throw error
+        }
         return value
       }
       return {
@@ -117,8 +123,8 @@ window.__ModuleLoader__.load({
       }
     }
 
-    const DEFAULT_COMPACTION_FORM = { auto: true, thresholdPercent: '75', headroomTokens: '65536', retainPercent: '16' }
-    const compactionErrorText = (error) => typeof error?.message === 'string' ? error.message : String(error)
+    const DEFAULT_COMPACTION_FORM = { auto: true, thresholdPercent: '', headroomTokens: '', retainPercent: '' }
+    const compactionErrorText = (error) => error?.status >= 400 && error.status < 500 ? error.message : 'compaction.error'
     const policyToForm = (policy) => ({
       auto: policy.auto,
       thresholdPercent: String(Math.round(policy.thresholdRatio * 100)),
