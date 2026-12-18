@@ -227,6 +227,7 @@ function glabApiPipelineQueryIsRead(query) {
     if (key === 'ref' && glabRefIsRead(value)) continue
     if (['page', 'per_page'].includes(key) && /^[1-9]\d*$/.test(value)) {
       const number = Number(value)
+      // GitLab caps per_page at 100, keeping each approved request bounded.
       if (Number.isSafeInteger(number) && (key !== 'per_page' || number <= 100)) continue
     }
     return false
@@ -235,6 +236,8 @@ function glabApiPipelineQueryIsRead(query) {
 }
 
 function glabRefIsRead(value) {
+  // Accept conservative Git-ref-shaped names after URL decoding: no '..',
+  // empty or dot-bounded segments, or components ending in '.lock'.
   if (!/^[a-z0-9][a-z0-9._\/-]*$/i.test(value) || value.includes('..')) return false
   return value.split('/').every((part) => part && !part.startsWith('.') && !part.endsWith('.') && !part.endsWith('.lock'))
 }
@@ -248,7 +251,7 @@ function glabApiEndpointIsRead(endpoint) {
   if (/^projects\/[1-9]\d*\/pipelines$/.test(path)) return glabApiPipelineQueryIsRead(query)
   if (query !== undefined) return false
   const branch = /^projects\/[1-9]\d*\/repository\/branches\/([a-z0-9][a-z0-9._-]*)$/i.exec(path)
-  return branch !== null && !branch[1].includes('..')
+  return branch !== null && glabRefIsRead(branch[1])
 }
 
 function glabApiArgumentsAreReads(exec) {
