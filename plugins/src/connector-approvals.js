@@ -224,7 +224,7 @@ function glabApiPipelineQueryIsRead(query) {
   for (const [key, value] of new URLSearchParams(query)) {
     if (seen.has(key)) return false
     seen.add(key)
-    if (key === 'ref' && glabSafeText(value)) continue
+    if (key === 'ref' && /^[a-z0-9][a-z0-9._\/-]*$/i.test(value) && !value.includes('..')) continue
     if (['page', 'per_page'].includes(key) && /^[1-9]\d*$/.test(value)) {
       const number = Number(value)
       if (Number.isSafeInteger(number) && (key !== 'per_page' || number <= 100)) continue

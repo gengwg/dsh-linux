@@ -248,6 +248,8 @@ test('glab API passes numeric-project pipeline reads with bounded query paramete
     api('projects/123/pipelines?ref=main&unknown=x'),
     api('projects/123/pipelines?ref=%ZZ'),
     api('projects/123/pipelines?ref=main%'),
+    api('projects/123/pipelines?ref=a%26private_token%3Dx'),
+    api('projects/123/pipelines?ref=..%2Fmain'),
     api('projects/123/pipelines?ref=main&ref=other'),
     api('projects/123/pipelines?per_page=101'),
     api('projects/123/pipelines?page=0'),
