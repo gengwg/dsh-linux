@@ -20,6 +20,16 @@ export const GRAFANA_READ_TOOLS = [
   'render_grafana_app', 'suggest_loki_alloy_label_config', 'user_info', 'validate_provisioning_file',
 ].map((tool) => `mcp__grafana__${tool}`)
 
+function grafanaApiArgumentsAreReads(exec) {
+  const args = exec.arguments
+  if (!args || typeof args !== 'object' || Array.isArray(args)) return false
+  if (Object.keys(args).some((key) => !['endpoint', 'method'].includes(key))) return false
+  if (args.method !== undefined && !['GET', 'HEAD'].includes(args.method)) return false
+  if (typeof args.endpoint !== 'string') return false
+  return args.endpoint === '/api/v1/slos'
+    || /^\/api\/plugins\/grafana-slo-app\/resources\/v1\/slo\/[a-z0-9_-]+$/i.test(args.endpoint)
+}
+
 // GitHub reads whose nouns the verb rule treats as writes. Other GitHub reads
 // already pass the verb rule; unknown names and actual writes still ask.
 export const GITHUB_READ_TOOLS = ['get_commit', 'get_label', 'get_latest_release', 'get_release_by_tag', 'get_tag']
@@ -405,6 +415,9 @@ export function decide(exec, config) {
   if (config.trustedServers.some((server) => matchesServer(exec.name, server))) return { action: 'pass' }
   if (config.askTools.includes(exec.name)) return { action: 'ask', parsed }
   if (parsed.tool === LOADER) return { action: 'pass' }
+  if (parsed.tool === 'grafana_api_request' && matchesServer(exec.name, 'grafana')) {
+    return grafanaApiArgumentsAreReads(exec) ? { action: 'pass' } : { action: 'ask', parsed }
+  }
   if (config.readTools.includes(exec.name)) {
     if (parsed.tool.startsWith('glab_') && !glabArgumentsAreReads(exec, parsed.tool)) return { action: 'ask', parsed }
     return { action: 'pass' }

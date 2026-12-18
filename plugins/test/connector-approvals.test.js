@@ -92,6 +92,35 @@ test('write verbs hidden behind a read verb still ask', () => {
   for (const name of ['list_then_sync', 'fetch_and_acknowledge', 'get_or_open', 'list_and_silence', 'find_and_dismiss']) assert.equal(classify(name), 'write', name)
 })
 
+test('Grafana API passes reviewed SLO reads and rejects other calls', () => {
+  const defaults = { ...Config({}), chromeEnabled: true }
+  const call = (args) => ({ name: 'mcp__grafana__grafana_api_request', arguments: args })
+  for (const args of [
+    { endpoint: '/api/v1/slos' },
+    { endpoint: '/api/v1/slos', method: 'GET' },
+    { endpoint: '/api/plugins/grafana-slo-app/resources/v1/slo/slo-123', method: 'HEAD' },
+  ]) {
+    assert.equal(decide(call(args), defaults).action, 'pass', JSON.stringify(args))
+  }
+  for (const args of [
+    {},
+    { endpoint: null },
+    { endpoint: '/api/serviceaccounts' },
+    { endpoint: '/api/v1/slos?query=private' },
+    { endpoint: '/api/plugins/grafana-slo-app/resources/v1/slo/slo-123/rules' },
+    { endpoint: 'https://evil.example/api/v1/slos' },
+    { endpoint: '/api/v1/slos', method: 'POST' },
+    { endpoint: '/api/v1/slos', method: 'DELETE' },
+    { endpoint: '/api/v1/slos', body: '{}' },
+    { endpoint: '/api/v1/slos', headers: { 'X-Method': 'POST' } },
+    { endpoint: '/api/v1/slos', jq: '.[]' },
+    { endpoint: '/api/v1/slos', unexpected: true },
+  ]) {
+    assert.equal(decide(call(args), defaults).action, 'ask', JSON.stringify(args))
+  }
+  assert.equal(decide({ name: 'mcp__other__grafana_api_request', arguments: { endpoint: '/api/v1/slos' } }, defaults).action, 'ask')
+})
+
 test('the GitLab reads the verb rule gets wrong pass by default; GitLab writes still ask', () => {
   const defaults = { ...Config({}), chromeEnabled: true }
   for (const tool of ['list_merge_requests', 'get_merge_request', 'get_commit', 'validate_ci_file']) {
