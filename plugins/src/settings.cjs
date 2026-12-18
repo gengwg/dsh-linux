@@ -7,6 +7,7 @@
 // context plugin imports it, and Node refuses require() of an ES module that
 // is still loading (ERR_REQUIRE_ESM_RACE_CONDITION).
 const { closeSync, fsyncSync, openSync, readFileSync, writeFileSync, mkdirSync, renameSync, statSync, unlinkSync } = require('node:fs')
+const { randomUUID } = require('node:crypto')
 const { homedir } = require('node:os')
 const { dirname, isAbsolute, join } = require('node:path')
 
@@ -60,26 +61,29 @@ function readSettings(env = process.env) {
   throw error
 }
 
-const SETTINGS_LOCK_WAIT_ARRAY = new Int32Array(new SharedArrayBuffer(4))
-
 function acquireSettingsLock(path) {
   const lockPath = `${path}.lock`
   for (let attempt = 0; attempt < SETTINGS_LOCK_ATTEMPTS; attempt++) {
     try {
       const fd = openSync(lockPath, 'wx', 0o600)
-      return () => { closeSync(fd); unlinkSync(lockPath) }
+      const token = randomUUID()
+      writeFileSync(fd, token)
+      return () => {
+        closeSync(fd)
+        if (readFileSync(lockPath, 'utf8') === token) unlinkSync(lockPath)
+      }
     } catch (error) {
       if (error?.code !== 'EEXIST') throw error
       try {
         if (Date.now() - statSync(lockPath).mtimeMs > SETTINGS_LOCK_STALE_MS) {
-          unlinkSync(lockPath)
+          const owner = readFileSync(lockPath, 'utf8')
+          if (owner === readFileSync(lockPath, 'utf8')) unlinkSync(lockPath)
           continue
         }
       } catch (statError) {
         if (statError?.code === 'ENOENT') continue
         throw statError
       }
-      Atomics.wait(SETTINGS_LOCK_WAIT_ARRAY, 0, 0, SETTINGS_LOCK_WAIT_MS)
     }
   }
   throw new Error('another process is updating dsh-linux settings.json')
@@ -142,29 +146,29 @@ function defaultModel(env = process.env) {
 
 const DEFAULT_COMPACTION_SETTINGS = Object.freeze({ auto: true, thresholdRatio: 0.75, headroomTokens: 65536, retainRatio: 0.16 })
 const COMPACTION_FIELDS = ['auto', 'thresholdRatio', 'headroomTokens', 'retainRatio']
-const SETTINGS_LOCK_ATTEMPTS = 50
-const SETTINGS_LOCK_WAIT_MS = 10
+class CompactionSettingsValidationError extends TypeError {}
+const SETTINGS_LOCK_ATTEMPTS = 1
 // Critical sections are milliseconds. Only a crashed writer's lock is abandoned.
 const SETTINGS_LOCK_STALE_MS = 30_000
 let lastCompactionWarning
 
 function validateCompactionSettings(value) {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('compaction settings must be an object')
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new CompactionSettingsValidationError('compaction settings must be an object')
   const keys = Object.keys(value)
   if (keys.length !== COMPACTION_FIELDS.length || COMPACTION_FIELDS.some((key) => !Object.hasOwn(value, key))) {
-    throw new TypeError(`compaction settings must contain exactly ${COMPACTION_FIELDS.join(', ')}`)
+    throw new CompactionSettingsValidationError(`compaction settings must contain exactly ${COMPACTION_FIELDS.join(', ')}`)
   }
-  for (const key of keys) if (!COMPACTION_FIELDS.includes(key)) throw new TypeError(`unknown compaction setting "${key}"`)
-  if (typeof value.auto !== 'boolean') throw new TypeError('compaction auto must be a boolean')
+  for (const key of keys) if (!COMPACTION_FIELDS.includes(key)) throw new CompactionSettingsValidationError(`unknown compaction setting "${key}"`)
+  if (typeof value.auto !== 'boolean') throw new CompactionSettingsValidationError('compaction auto must be a boolean')
   for (const key of ['thresholdRatio', 'retainRatio']) {
     if (typeof value[key] !== 'number' || !Number.isFinite(value[key]) || value[key] <= 0 || value[key] > 1) {
-      throw new TypeError(`compaction ${key} must be a number in (0, 1]`)
+      throw new CompactionSettingsValidationError(`compaction ${key} must be a number in (0, 1]`)
     }
   }
   if (!Number.isInteger(value.headroomTokens) || value.headroomTokens < 1) {
-    throw new TypeError('compaction headroomTokens must be a positive integer')
+    throw new CompactionSettingsValidationError('compaction headroomTokens must be a positive integer')
   }
-  if (value.retainRatio >= value.thresholdRatio) throw new TypeError('compaction retainRatio must be less than thresholdRatio')
+  if (value.retainRatio >= value.thresholdRatio) throw new CompactionSettingsValidationError('compaction retainRatio must be less than thresholdRatio')
   return {
     auto: value.auto,
     thresholdRatio: value.thresholdRatio,
@@ -173,9 +177,9 @@ function validateCompactionSettings(value) {
   }
 }
 
-function compactionSettings(env = process.env, { onInvalid } = {}) {
+function compactionSettingsStatus(env = process.env, { onInvalid } = {}) {
   const stored = readSettings(env).compaction
-  try { return validateCompactionSettings(stored ?? DEFAULT_COMPACTION_SETTINGS) }
+  try { return { ...validateCompactionSettings(stored ?? DEFAULT_COMPACTION_SETTINGS), invalid: false } }
   catch (error) {
     const message = `dsh-linux: invalid compaction settings, using defaults: ${error instanceof Error ? error.message : String(error)}`
     if (onInvalid) onInvalid(message)
@@ -183,8 +187,13 @@ function compactionSettings(env = process.env, { onInvalid } = {}) {
       lastCompactionWarning = message
       console.warn(message)
     }
-    return { ...DEFAULT_COMPACTION_SETTINGS }
+    return { ...DEFAULT_COMPACTION_SETTINGS, invalid: true, warning: message }
   }
+}
+
+function compactionSettings(env = process.env, options = {}) {
+  const { invalid, warning, ...policy } = compactionSettingsStatus(env, options)
+  return policy
 }
 
 function writeCompactionSettings(value, env = process.env) {
@@ -227,4 +236,4 @@ function grafanaUrl(value) {
   return url.href.replace(/\/+$/, '')
 }
 
-module.exports = { grafanaUrl, isHostName, oncallSettings, PROVIDERS, DEFAULT_MODEL, detectProvider, settingsPath, readSettings, writeSettings, ollamaRoute, llmProviders, defaultModel, DEFAULT_COMPACTION_SETTINGS, compactionSettings, validateCompactionSettings, writeCompactionSettings }
+module.exports = { grafanaUrl, isHostName, oncallSettings, PROVIDERS, DEFAULT_MODEL, detectProvider, settingsPath, readSettings, writeSettings, ollamaRoute, llmProviders, defaultModel, DEFAULT_COMPACTION_SETTINGS, compactionSettings, compactionSettingsStatus, validateCompactionSettings, writeCompactionSettings, CompactionSettingsValidationError }

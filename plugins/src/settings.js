@@ -2,7 +2,7 @@
 import settings from './settings.cjs'
 import { HttpError, json, readJsonValue } from './agent-session-import/protocol.js'
 
-export const { grafanaUrl, isHostName, oncallSettings, PROVIDERS, DEFAULT_MODEL, detectProvider, settingsPath, readSettings, writeSettings, ollamaRoute, llmProviders, defaultModel, DEFAULT_COMPACTION_SETTINGS, compactionSettings, writeCompactionSettings } = settings
+export const { grafanaUrl, isHostName, oncallSettings, PROVIDERS, DEFAULT_MODEL, detectProvider, settingsPath, readSettings, writeSettings, ollamaRoute, llmProviders, defaultModel, DEFAULT_COMPACTION_SETTINGS, compactionSettings, compactionSettingsStatus, writeCompactionSettings } = settings
 
 export const name = 'dsh-linux-compaction-settings'
 export const inject = ['connection']
@@ -15,12 +15,12 @@ export function createCompactionSettingsFetch({ env = process.env } = {}) {
     try {
       const path = new URL(request.url).pathname
       if (path !== COMPACTION_SETTINGS_PATH) return json({ error: 'not found' }, 404)
-      if (request.method === 'GET') return json(compactionSettings(env))
+      if (request.method === 'GET') return json(compactionSettingsStatus(env))
       if (request.method !== 'PUT') return json({ error: 'method not allowed' }, 405)
       const value = await readJsonValue(request)
       let compaction
       try { compaction = writeCompactionSettings(value, env) } catch (error) {
-        if (error instanceof TypeError) throw new HttpError(400, errorText(error))
+        if (error instanceof settings.CompactionSettingsValidationError) throw new HttpError(400, errorText(error))
         throw error
       }
       return json({ saved: true, restartRequired: true, compaction })

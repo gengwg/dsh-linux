@@ -25,7 +25,7 @@ test('GET returns defaults and PUT saves a custom manual-only policy', async () 
   try {
     writeSettings({ providers: ['openrouter'] }, h.env)
     const fetch = createCompactionSettingsFetch({ env: h.env })
-    assert.deepEqual(await responseJson(await fetch(request('GET'))), { status: 200, body: DEFAULT_COMPACTION_SETTINGS })
+    assert.deepEqual(await responseJson(await fetch(request('GET'))), { status: 200, body: { ...DEFAULT_COMPACTION_SETTINGS, invalid: false } })
 
     const custom = { auto: false, thresholdRatio: 0.6, headroomTokens: 32768, retainRatio: 0.1 }
     assert.deepEqual(await responseJson(await fetch(request('PUT', JSON.stringify(custom)))), {
@@ -34,7 +34,19 @@ test('GET returns defaults and PUT saves a custom manual-only policy', async () 
     })
     assert.deepEqual(compactionSettings(h.env), custom)
     assert.deepEqual(readSettings(h.env).providers, ['openrouter'])
-    assert.deepEqual(await responseJson(await fetch(request('GET'))), { status: 200, body: custom })
+    assert.deepEqual(await responseJson(await fetch(request('GET'))), { status: 200, body: { ...custom, invalid: false } })
+  } finally { h.cleanup() }
+})
+
+test('GET surfaces an invalid stored policy instead of presenting it as valid', async () => {
+  const h = home()
+  try {
+    writeSettings({ compaction: { auto: true, thresholdRatio: 0.75, headroomTokens: 65536, retainRatio: 0.75 } }, h.env)
+    const fetch = createCompactionSettingsFetch({ env: h.env })
+    const result = await responseJson(await fetch(request('GET')))
+    assert.equal(result.status, 200)
+    assert.equal(result.body.invalid, true)
+    assert.match(result.body.warning, /invalid compaction settings/)
   } finally { h.cleanup() }
 })
 

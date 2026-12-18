@@ -61,6 +61,7 @@ window.__ModuleLoader__.load({
       'compaction.validation': 'Use whole percentages from 1 to 100 and positive whole headroom tokens. Keep recent context must be less than the trigger.',
       'compaction.loading': 'Loading compaction settings…',
       'compaction.error': 'Unable to reach DSH settings. Try again.',
+      'compaction.invalidStored': 'The stored policy is invalid. Review and save a valid policy to replace it.',
     }
     const compactionZh = {
       'compaction.title': '自动压缩',
@@ -78,6 +79,7 @@ window.__ModuleLoader__.load({
       'compaction.validation': '请输入 1 到 100 的整数百分比和正整数预留令牌数；保留比例必须小于触发比例。',
       'compaction.loading': '正在加载压缩设置…',
       'compaction.error': '无法连接 DSH 设置服务，请重试。',
+      'compaction.invalidStored': '存储的策略无效。请检查并保存有效策略以替换它。',
     }
 
     function sessionFileOf(address) {
@@ -107,13 +109,13 @@ window.__ModuleLoader__.load({
       const request = async (options = {}) => {
         const carrier = globalThis.__DSH_TRANSPORT__?.fetch ?? globalThis.fetch
         const response = await carrier(new URL(COMPACTION_PATH, document.baseURI).href, options)
-        const value = await response.json()
         if (!response.ok) {
+          const value = await response.json().catch(() => ({}))
           const error = new Error(value.error ?? `HTTP ${response.status}`)
           error.status = response.status
           throw error
         }
-        return value
+        return response.json()
       }
       return {
         get: () => request(),
@@ -201,6 +203,7 @@ window.__ModuleLoader__.load({
           baseline.current = { policy, form: loaded }
           setForm(loaded)
           setInitialized(true)
+          if (policy.invalid === true) setError('compaction.invalidStored')
         }).catch((cause) => {
           if (!mounted.current) return
           setError(compactionErrorText(cause))
@@ -257,7 +260,7 @@ window.__ModuleLoader__.load({
         numberRow('headroomTokens', 'compaction.headroom', t('compaction.headroomDescription')),
         numberRow('retainPercent', 'compaction.retain', t('compaction.retainDescription')),
         validation ? h('div', { role: 'alert', style: compactionStyles.error }, t(validation)) : null,
-        error ? h('div', { role: 'alert', style: compactionStyles.error }, error) : null,
+        error ? h('div', { role: 'alert', style: compactionStyles.error }, String(error).startsWith('compaction.') ? t(error) : error) : null,
         !initialized && error ? h(Button, { variant: 'outline', disabled: loading || saving, onClick: load }, t('compaction.retry')) : null,
         saved ? h('div', { role: 'status', style: compactionStyles.status }, t('compaction.saved')) : null,
         loading ? h('div', { style: compactionStyles.status }, t('compaction.loading')) : null,

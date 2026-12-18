@@ -36,7 +36,7 @@ async function loadClient(hook = hooks()) {
   const context = {
     __DSH_TRANSPORT__: transport,
     document: { baseURI: 'http://localhost/', head: { append() {} }, createElement: () => ({ dataset: {}, remove() {} }) },
-    URL, console,
+    URL, console, Response,
     setTimeout, clearTimeout, TextDecoder,
     window: { __DSH_TRANSPORT__: transport, __ModuleLoader__: { load(definition) { factory = definition.factory } } },
   }
@@ -267,4 +267,10 @@ test('fractional ratios survive loading and an auto-only save without rounding',
   saveButton.props.onClick()
   await flush()
   assert.deepEqual(JSON.parse(JSON.stringify(writes)), [{ auto: false, thresholdRatio: 0.754, headroomTokens: 32768, retainRatio: 0.164 }])
+})
+
+test('non-JSON HTTP errors retain status and use the localized fallback', async () => {
+  const { module, context } = await loadClient()
+  context.__DSH_TRANSPORT__.fetch = async () => new Response('<html>bad gateway</html>', { status: 502 })
+  await assert.rejects(module._createCompactionApi().get(), (error) => error.status === 502 && error.message === 'HTTP 502')
 })
