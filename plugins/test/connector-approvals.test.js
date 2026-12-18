@@ -98,7 +98,7 @@ test('Grafana API passes reviewed SLO reads and rejects other calls', () => {
   for (const args of [
     { endpoint: '/api/v1/slos' },
     { endpoint: '/api/v1/slos', method: 'GET' },
-    { endpoint: '/api/plugins/grafana-slo-app/resources/v1/slo/slo-123', method: 'HEAD' },
+    { endpoint: '/api/plugins/grafana-slo-app/resources/v1/slo/slo-123', method: 'GET' },
   ]) {
     assert.equal(decide(call(args), defaults).action, 'pass', JSON.stringify(args))
   }
@@ -108,7 +108,11 @@ test('Grafana API passes reviewed SLO reads and rejects other calls', () => {
     { endpoint: '/api/serviceaccounts' },
     { endpoint: '/api/v1/slos?query=private' },
     { endpoint: '/api/plugins/grafana-slo-app/resources/v1/slo/slo-123/rules' },
+    { endpoint: '/api/plugins/grafana-slo-app/resources/v1/slo/..' },
+    { endpoint: '/api/plugins/grafana-slo-app/resources/v1/slo/%2e%2e' },
+    { endpoint: '/api/v1/slos#fragment' },
     { endpoint: 'https://evil.example/api/v1/slos' },
+    { endpoint: '/api/v1/slos', method: 'HEAD' },
     { endpoint: '/api/v1/slos', method: 'POST' },
     { endpoint: '/api/v1/slos', method: 'DELETE' },
     { endpoint: '/api/v1/slos', body: '{}' },
@@ -252,6 +256,10 @@ test('glab API passes numeric-project pipeline reads with bounded query paramete
     api('projects/123/pipelines?ref=main%'),
     api('projects/123/pipelines?ref=a%26private_token%3Dx'),
     api('projects/123/pipelines?ref=..%2Fmain'),
+    api('projects/123/pipelines?ref=feature%2F.lock'),
+    api('projects/123/pipelines?ref=main.lock'),
+    api('projects/123/pipelines?ref=main.'),
+    api('projects/123/pipelines?ref=feature%2F%2Fmain'),
     api('projects/123/pipelines?ref=main&ref=other'),
     api('projects/123/pipelines?per_page=101'),
     api('projects/123/pipelines?page=0'),
@@ -294,6 +302,7 @@ test('glab MCP: reviewed reads accept a leading repo positional pair', () => {
     ['--repo'],
     ['--repo', 'https://evil.example/group/project'],
     ['--repo', 'group/project', 'delete'],
+    ['--repo', 'group/one', '--repo', 'group/two'],
     ['group/project', '--repo'],
     ['--repo', '--evil'],
   ]) {

@@ -24,7 +24,7 @@ function grafanaApiArgumentsAreReads(exec) {
   const args = exec.arguments
   if (!args || typeof args !== 'object' || Array.isArray(args)) return false
   if (Object.keys(args).some((key) => !['endpoint', 'method'].includes(key))) return false
-  if (args.method !== undefined && !['GET', 'HEAD'].includes(args.method)) return false
+  if (args.method !== undefined && args.method !== 'GET') return false
   if (typeof args.endpoint !== 'string') return false
   return args.endpoint === '/api/v1/slos'
     || /^\/api\/plugins\/grafana-slo-app\/resources\/v1\/slo\/[a-z0-9_-]+$/i.test(args.endpoint)
@@ -224,7 +224,7 @@ function glabApiPipelineQueryIsRead(query) {
   for (const [key, value] of new URLSearchParams(query)) {
     if (seen.has(key)) return false
     seen.add(key)
-    if (key === 'ref' && /^[a-z0-9][a-z0-9._\/-]*$/i.test(value) && !value.includes('..')) continue
+    if (key === 'ref' && glabRefIsRead(value)) continue
     if (['page', 'per_page'].includes(key) && /^[1-9]\d*$/.test(value)) {
       const number = Number(value)
       if (Number.isSafeInteger(number) && (key !== 'per_page' || number <= 100)) continue
@@ -232,6 +232,11 @@ function glabApiPipelineQueryIsRead(query) {
     return false
   }
   return true
+}
+
+function glabRefIsRead(value) {
+  if (!/^[a-z0-9][a-z0-9._\/-]*$/i.test(value) || value.includes('..')) return false
+  return value.split('/').every((part) => part && !part.startsWith('.') && !part.endsWith('.') && !part.endsWith('.lock'))
 }
 
 function glabApiEndpointIsRead(endpoint) {
