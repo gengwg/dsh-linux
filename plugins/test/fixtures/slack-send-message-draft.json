@@ -1,0 +1,13 @@
+{
+  "name": "slack_send_message_draft",
+  "description": "Creates a new message draft and displays it in 'Drafts & Sent' (optionally with a link to this conversation. One attached draft can exist for a conversation at any given time. If a draft is already attached to this conversation, the operation fails with error code 'attached_draft_exists'. There is no support for replying with an existing draft in a thread).",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "channel_id": { "type": "string" },
+      "thread_ts": { "type": "string" },
+      "message": { "type": "string" }
+    },
+    "required": ["channel_id", "message"]
+  }
+}
