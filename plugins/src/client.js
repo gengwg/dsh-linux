@@ -4,10 +4,12 @@ window.__ModuleLoader__.load({
     const React = require('react')
     const {
       Button, IconCheckOutlineRegular, IconCopyOutlineRegular, IconUploadOutlineMedium, IconUploadOutlineRegular,
-      Modal, Tooltip, writeClipboard,
+      Modal, Switch, Tooltip, writeClipboard,
     } = require('@deepseek-ai/dsh-client-ui-primitives')
     const h = React.createElement
     const NS = 'dshLinuxImport'
+    const COMPACTION_NS = 'dshLinuxCompaction'
+    const COMPACTION_PATH = '/api/dsh-linux-settings/compaction'
     const DOCUMENT_NS = 'dshLinuxDocumentCopy'
     const MARKDOWN_BODY_ID = '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/markdown'
     const PATH = '/api/dsh-linux-session-import'
@@ -43,6 +45,36 @@ window.__ModuleLoader__.load({
       copy: '复制 Markdown 源文本', copied: '已复制 Markdown 源文本', copyFailed: '复制失败',
       incomplete: '完整文件加载后即可复制',
     }
+    const compactionEn = {
+      'compaction.title': 'Automatic compaction',
+      'compaction.description': 'Condense older conversation as context pressure grows. This is lossy; originals stay in the session log. Manual /compact remains available.',
+      'compaction.trigger': 'Trigger at context window',
+      'compaction.headroom': 'Headroom (tokens)',
+      'compaction.retain': 'Keep recent context',
+      'compaction.triggerDescription': 'Pressure trigger: min(window × threshold, window − output reserve − headroom). More headroom means earlier compaction.',
+      'compaction.headroomDescription': 'Free space for output and summarization. Larger values compact earlier.',
+      'compaction.retainDescription': 'Percentage of window minus output reserve kept verbatim during pressure compaction.',
+      'compaction.save': 'Save changes', 'compaction.saving': 'Saving…',
+      'compaction.saved': 'Saved. Quit DSH with Stop tasks and quit, then relaunch to apply.',
+      'compaction.restart': 'Changes apply after you quit with Stop tasks and quit and relaunch DSH.',
+      'compaction.validation': 'Use whole percentages from 1 to 100 and positive whole headroom tokens. Keep recent context must be less than the trigger.',
+      'compaction.loading': 'Loading compaction settings…',
+    }
+    const compactionZh = {
+      'compaction.title': '自动压缩',
+      'compaction.description': '上下文压力增大时压缩较早的对话。压缩有损，原始内容保留在会话日志中，仍可随时使用 /compact。',
+      'compaction.trigger': '触发阈值（上下文窗口百分比）',
+      'compaction.headroom': '预留空间（令牌）',
+      'compaction.retain': '保留最近对话（百分比）',
+      'compaction.triggerDescription': '压力触发值：min(上下文窗口 × 阈值, 上下文窗口 − 输出预留 − 预留空间)。预留空间越大，压缩越早。',
+      'compaction.headroomDescription': '为输出和摘要预留的空间。数值越大，压缩越早。',
+      'compaction.retainDescription': '压力压缩时按上下文窗口减去输出预留后的百分比保留最近对话原文。',
+      'compaction.save': '保存更改', 'compaction.saving': '正在保存…',
+      'compaction.saved': '已保存。请选择“停止任务并退出”退出 DSH，然后重新启动以应用更改。',
+      'compaction.restart': '更改将在选择“停止任务并退出”并重新启动 DSH 后生效。',
+      'compaction.validation': '请输入 1 到 100 的整数百分比和正整数预留令牌数；保留比例必须小于触发比例。',
+      'compaction.loading': '正在加载压缩设置…',
+    }
 
     function sessionFileOf(address) {
       const prefix = 'dsh-resource://file/session/'
@@ -65,6 +97,128 @@ window.__ModuleLoader__.load({
         if (!result.ok) throw new Error(result.error.message)
         return new TextDecoder('utf-8', { fatal: true }).decode(result.value.data)
       }
+    }
+
+    function createCompactionApi() {
+      const request = async (options = {}) => {
+        const carrier = globalThis.__DSH_TRANSPORT__?.fetch ?? globalThis.fetch
+        const response = await carrier(new URL(COMPACTION_PATH, document.baseURI).href, options)
+        const value = await response.json()
+        if (!response.ok) throw new Error(value.error ?? `HTTP ${response.status}`)
+        return value
+      }
+      return {
+        get: () => request(),
+        put: (compaction) => request({
+          method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(compaction),
+        }),
+      }
+    }
+
+    const DEFAULT_COMPACTION_FORM = { auto: true, thresholdPercent: '75', headroomTokens: '65536', retainPercent: '16' }
+    const compactionErrorText = (error) => typeof error?.message === 'string' ? error.message : String(error)
+    const policyToForm = (policy) => ({
+      auto: policy.auto,
+      thresholdPercent: String(Math.round(policy.thresholdRatio * 100)),
+      headroomTokens: String(policy.headroomTokens),
+      retainPercent: String(Math.round(policy.retainRatio * 100)),
+    })
+    const formToPolicy = (form) => ({
+      auto: form.auto,
+      thresholdRatio: Number(form.thresholdPercent) / 100,
+      headroomTokens: Number(form.headroomTokens),
+      retainRatio: Number(form.retainPercent) / 100,
+    })
+    const validPercent = (value) => Number.isInteger(Number(value)) && Number(value) >= 1 && Number(value) <= 100 && String(Number(value)) === String(value).trim()
+    const compactionValidation = (form) => {
+      if (!validPercent(form.thresholdPercent) || !validPercent(form.retainPercent)) return 'compaction.validation'
+      if (!Number.isInteger(Number(form.headroomTokens)) || Number(form.headroomTokens) < 1 || String(Number(form.headroomTokens)) !== String(form.headroomTokens).trim()) return 'compaction.validation'
+      if (Number(form.retainPercent) >= Number(form.thresholdPercent)) return 'compaction.validation'
+      return ''
+    }
+
+    const compactionStyles = {
+      group: { display: 'flex', flexDirection: 'column' },
+      row: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 12, padding: '16px 0', borderBottom: '0.5px solid var(--dsw-alias-border-l2)' },
+      text: { flex: '1 1 240px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4, paddingRight: 24 },
+      title: { fontSize: 14, lineHeight: '22px', color: 'var(--dsw-alias-label-primary)' },
+      description: { fontSize: 12, lineHeight: '18px', color: 'var(--dsw-alias-label-tertiary)' },
+      input: { width: 112, height: 36, padding: '0 12px', border: 'none', borderRadius: 'var(--dsw-radius-md)', background: 'var(--dsw-alias-bg-module-platform)', color: 'var(--dsw-alias-label-primary)', font: 'inherit' },
+      status: { fontSize: 12, lineHeight: '18px', color: 'var(--dsw-alias-label-secondary)', padding: '12px 0' },
+      error: { fontSize: 12, lineHeight: '18px', color: 'var(--dsw-alias-state-error-primary)', padding: '12px 0' },
+    }
+
+    function CompactionText({ title, description }) {
+      return h('div', { style: compactionStyles.text },
+        h('div', { style: compactionStyles.title }, title),
+        h('div', { style: compactionStyles.description }, description))
+    }
+
+    function CompactionSettingsRow({ api, t }) {
+      const [form, setForm] = React.useState({ ...DEFAULT_COMPACTION_FORM })
+      const [loading, setLoading] = React.useState(true)
+      const [saving, setSaving] = React.useState(false)
+      const [saved, setSaved] = React.useState(false)
+      const [error, setError] = React.useState('')
+      const pending = React.useRef(false)
+      React.useEffect(() => {
+        let active = true
+        api.get().then((policy) => {
+          if (!active) return
+          setForm(policyToForm(policy))
+          setLoading(false)
+        }).catch((cause) => {
+          if (!active) return
+          setError(compactionErrorText(cause))
+          setLoading(false)
+        })
+        return () => { active = false }
+      }, [])
+
+      const update = (field, value) => {
+        setSaved(false)
+        setError('')
+        setForm((current) => ({ ...current, [field]: value }))
+      }
+      const validation = compactionValidation(form)
+      const save = () => {
+        if (pending.current || loading || validation) return
+        pending.current = true
+        setSaving(true)
+        setSaved(false)
+        setError('')
+        api.put(formToPolicy(form)).then(() => {
+          setSaved(true)
+        }).catch((cause) => {
+          setError(compactionErrorText(cause))
+        }).finally(() => {
+          pending.current = false
+          setSaving(false)
+        })
+      }
+      const numberRow = (field, label, suffix) => h('div', { style: compactionStyles.row },
+        h(CompactionText, { title: t(label), description: suffix ?? t('compaction.restart') }),
+        h('input', {
+          type: 'number', inputMode: 'numeric', min: 1, max: field === 'headroomTokens' ? undefined : 100, step: 1,
+          value: form[field], disabled: !form.auto || loading || saving,
+          'aria-label': t(label), style: compactionStyles.input,
+          onChange: (event) => update(field, event.target.value),
+        }))
+
+      return h('div', { style: compactionStyles.group },
+        h('div', { style: compactionStyles.row },
+          h(CompactionText, { title: t('compaction.title'), description: t('compaction.description') }),
+          h(Switch, { checked: form.auto, disabled: loading || saving, label: t('compaction.title'), onChange: (value) => update('auto', value) })),
+        numberRow('thresholdPercent', 'compaction.trigger', t('compaction.triggerDescription')),
+        numberRow('headroomTokens', 'compaction.headroom', t('compaction.headroomDescription')),
+        numberRow('retainPercent', 'compaction.retain', t('compaction.retainDescription')),
+        validation ? h('div', { role: 'alert', style: compactionStyles.error }, t(validation)) : null,
+        error ? h('div', { role: 'alert', style: compactionStyles.error }, error) : null,
+        saved ? h('div', { role: 'status', style: compactionStyles.status }, t('compaction.saved')) : null,
+        loading ? h('div', { style: compactionStyles.status }, t('compaction.loading')) : null,
+        h('div', { style: compactionStyles.row },
+          h(CompactionText, { title: t('compaction.save'), description: t('compaction.restart') }),
+          h(Button, { variant: 'primary', disabled: loading || saving || !!validation, onClick: save }, saving ? t('compaction.saving') : t('compaction.save'))))
     }
 
     async function copyDocumentText(content, read, write) {
@@ -286,9 +440,15 @@ window.__ModuleLoader__.load({
       inject: ['slots', 'locale', 'sessions', 'remote', 'remote.workspaceFiles'],
       apply(ctx) {
         const api = createImportApi(ctx)
+        const compactionApi = createCompactionApi()
         const readSource = createDocumentSourceReader(ctx.remote)
         ctx.locale.register(NS, { en, zh })
+        ctx.locale.register(COMPACTION_NS, { en: compactionEn, zh: compactionZh })
         ctx.locale.register(DOCUMENT_NS, { en: documentEn, zh: documentZh })
+        const disposeCompaction = ctx.slots.inject('settings.general.group.display.item', () => ctx.slots.register({
+          name: 'settings.general.group.display.item', id: 'dsh-linux-compaction', order: 50, locale: COMPACTION_NS,
+          inject: () => ({ api: compactionApi }),
+        }, CompactionSettingsRow))
         const disposeImport = ctx.slots.inject('sidebar.session.action', () => ctx.slots.register({
           name: 'sidebar.session.action', id: 'dsh-linux-agent-session-import', locale: NS, inject: () => ({ api }),
         }, ImportSessionsAction))
@@ -299,10 +459,12 @@ window.__ModuleLoader__.load({
         messageActions.dataset.dshLinux = 'message-actions'
         messageActions.textContent = MESSAGE_ACTIONS_CSS
         document.head.append(messageActions)
-        return () => { messageActions.remove(); disposeDocumentCopy(); disposeImport() }
+        return () => { messageActions.remove(); disposeCompaction(); disposeDocumentCopy(); disposeImport() }
       },
       _messageActionsCss: MESSAGE_ACTIONS_CSS,
       _createImportApi: createImportApi,
+      _createCompactionApi: createCompactionApi,
+      _CompactionSettingsRow: CompactionSettingsRow,
       _selectRecent: selectRecent,
       _copyDocumentText: copyDocumentText,
       _createDocumentSourceReader: createDocumentSourceReader,

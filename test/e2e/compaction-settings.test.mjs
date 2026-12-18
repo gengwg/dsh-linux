@@ -1,0 +1,93 @@
+// Automatic-compaction settings through the real desktop UI and a fresh Host.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { launchApp, MODIFIERS } from '../support/cdp.mjs'
+import { startMockLlm } from '../support/mock-llm.mjs'
+import { BUNDLES, skip, appCommand, makeHome, mockProviderPatch } from '../support/dsh-env.mjs'
+import { fakeZenity, clickExpr, openWorkspace, readJsonl } from '../support/app-ui.mjs'
+
+const settingsPath = (h) => join(h.home, '.config/dsh-linux/settings.json')
+const input = (label) => `document.querySelector('input[aria-label=${JSON.stringify(label)}]')`
+const saveButton = `[...document.querySelectorAll('button')].find((b) => b.innerText.includes('Save changes'))`
+const switchButton = `document.querySelector('[role=switch][aria-label="Automatic compaction"]')`
+
+async function setInput(page, label, value) {
+  const expression = `(() => {
+    const el = ${input(label)}
+    if (!el) return false
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, ${JSON.stringify(String(value))})
+    el.dispatchEvent(new Event('input', { bubbles: true }))
+    el.dispatchEvent(new Event('change', { bubbles: true }))
+    return el.value === ${JSON.stringify(String(value))}
+  })()`
+  assert.equal(await page.evaluate(expression), true, `${label} should accept ${value}`)
+}
+
+async function send(page, prompt, reply) {
+  await page.typeInto('[contenteditable=true]', prompt)
+  assert.ok(await page.evaluate(clickExpr('Send message')))
+  await page.waitFor(`document.body.innerText.includes(${JSON.stringify(reply)})`, { what: reply })
+}
+
+test('app: compaction settings save and drive a fresh Host', { skip }, async () => {
+  const h = makeHome({ bundles: BUNDLES, files: { 'proj/README.md': 'hello\n' } })
+  mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
+  writeFileSync(settingsPath(h), JSON.stringify({ setupDone: true }))
+  const log = join(h.home, 'mock-requests.jsonl')
+  const llm = await startMockLlm({ log, rules: [
+    { when: 'CONTEXT CHECKPOINT COMPACTION', reply: { text: 'E2E-COMPACTION-SUMMARY' } },
+    { when: 'first compaction settings message', reply: { text: 'E2E-FIRST-REPLY' } },
+    { when: 'second compaction settings message', reply: { text: 'E2E-SECOND-REPLY' } },
+  ] })
+  h.patch = mockProviderPatch(llm.url)
+  writeFileSync(join(h.dir, 'cordis.patch.yml'), h.patch)
+  const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+  delete env.DISPLAY
+  let app
+  try {
+    app = await launchApp({ env, command: appCommand })
+    let page = await app.attach((url) => url.startsWith('http://127.0.0.1'))
+    await openWorkspace(page)
+    await page.press(',', { code: 'Comma', keyCode: 188, modifiers: MODIFIERS.CTRL })
+    await page.waitFor('document.body.innerText.includes("Automatic compaction")', { what: 'the compaction settings row' })
+
+    await setInput(page, 'Keep recent context', 90)
+    await page.waitFor(`${saveButton}.disabled === true`, { what: 'invalid retention to disable Save' })
+    assert.equal(JSON.parse(readFileSync(settingsPath(h), 'utf8')).compaction, undefined)
+
+    await setInput(page, 'Trigger at context window', 60)
+    await setInput(page, 'Headroom (tokens)', 32768)
+    await setInput(page, 'Keep recent context', 10)
+    await page.evaluate(`${switchButton}.click()`)
+    await page.waitFor(`${switchButton}.getAttribute('aria-checked') === 'false'`, { what: 'automatic compaction off' })
+    await page.waitFor(`${saveButton}.disabled === false`, { what: 'a valid policy to enable Save' })
+    await page.evaluate(`${saveButton}.click()`)
+    await page.waitFor('document.body.innerText.includes("Saved. Quit DSH with Stop tasks and quit, then relaunch to apply.")', { what: 'the saved restart instruction' })
+    assert.deepEqual(JSON.parse(readFileSync(settingsPath(h), 'utf8')).compaction, {
+      auto: false, thresholdRatio: 0.6, headroomTokens: 32768, retainRatio: 0.1,
+    })
+
+    await app.kill()
+    app = undefined
+    app = await launchApp({ env, command: appCommand })
+    page = await app.attach((url) => url.startsWith('http://127.0.0.1'))
+    await openWorkspace(page)
+    await send(page, 'first compaction settings message', 'E2E-FIRST-REPLY')
+    await send(page, 'second compaction settings message', 'E2E-SECOND-REPLY')
+    const before = readJsonl(log)
+    assert.equal(before.filter((request) => JSON.stringify(request.messages).includes('CONTEXT CHECKPOINT COMPACTION')).length, 0)
+
+    await page.typeInto('[contenteditable=true]', '/compact')
+    assert.ok(await page.evaluate(clickExpr('Send message')))
+    await page.waitFor('document.body.innerText.includes("Compacted ")', { what: 'manual compaction with the saved policy' })
+    const compactionRequests = readJsonl(log).filter((request) => JSON.stringify(request.messages).includes('CONTEXT CHECKPOINT COMPACTION'))
+    assert.equal(compactionRequests.length, 1)
+    assert.equal(compactionRequests[0].max_completion_tokens, 32768)
+  } finally {
+    if (app) await app.kill()
+    await llm.close()
+    h.cleanup()
+  }
+})
