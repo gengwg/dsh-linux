@@ -90,6 +90,8 @@ export async function apply(ctx, config, internals = {}) {
     let expected = 0
     let cursor
     for (let pageNumber = 0; pageNumber < config.maxSearchPages; pageNumber += 1) {
+      await wait(config.retryDelayMs, exec.signal)
+      if (exec.signal.aborted) return { error: abortedResult() }
       const args = {
         keywords: [],
         filters: `in:<#${target.channel}> is:thread after:${after}`,

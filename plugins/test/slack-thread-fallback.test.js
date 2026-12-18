@@ -20,7 +20,7 @@ const firstPage = [
 const otherPage = block(`${baseSeconds + 20}.000001`, `${baseSeconds}.999999`, 1)
 const targetPage = block(TARGET, PARENT, 1)
 
-async function harness({ pages = [], privateChannels = [CHANNEL], maxSearchPages = 4, searchFailure, retryResult = failure, emptyResult = false, missingRetryResult = false, retryDelayMs = 0, onDelay, realDelay = false } = {}) {
+async function harness({ pages = [], privateChannels = [CHANNEL], maxSearchPages = 4, searchFailure, retryResult = failure, emptyResult = false, missingRetryResult = false, retryDelayMs = 0, onDelay, realDelay = false, attempts = 3 } = {}) {
   const listeners = []
   const searches = []
   const threadCalls = []
@@ -68,7 +68,7 @@ async function harness({ pages = [], privateChannels = [CHANNEL], maxSearchPages
     },
   }
   await apply(ctx, {
-    retryAttempts: 3,
+    retryAttempts: attempts,
     retryDelayMs,
     maxSearchPages,
     privateSearchChannels: privateChannels,
@@ -251,6 +251,35 @@ test('parent discovery stops after three pages without a parent', async () => {
   const result = await wrapper(exec(), async () => failure)
   assert.equal(result, failure)
   assert.equal(searches.length, 3)
+})
+
+test('pagination waits between search pages and honors the configured delay', async () => {
+  let waitCalls = 0
+  const { wrapper } = await harness({
+    attempts: 1,
+    retryResult: failure,
+    retryDelayMs: 1,
+    onDelay: async () => { waitCalls += 1 },
+    pages: [
+      { text: firstPage, next: 'PAGE2' },
+      { text: otherPage, next: 'PAGE3' },
+      { text: otherPage, next: 'PAGE4' },
+      { text: targetPage },
+    ],
+  })
+  const result = await wrapper(exec(), async () => failure)
+  assert.equal(result.isError, false)
+  assert.equal(waitCalls, 4)
+})
+
+test('abort during a page wait returns the full canonical abort result', async () => {
+  const { wrapper, searches } = await harness({ attempts: 1, retryDelayMs: 1, onDelay: async () => { controller.abort() } })
+  const controller = new AbortController()
+  const result = await wrapper(exec({ signal: controller.signal }), async () => failure)
+  assert.equal(result.isError, true)
+  assert.equal(result.error.info.code, 'ABORTED')
+  assert.equal(result.content[0].text, 'The operation was aborted.')
+  assert.equal(searches.length, 0)
 })
 
 test('missing call IDs get unique retry identifiers', async () => {
