@@ -66,6 +66,8 @@ const GLAB_UNSAFE_TEXT = /[\u0000-\u001f\u007f]/
 // the older shared flag set: a read flag on one command may not exist on another.
 // `jq` is not a read flag here: an arbitrary filter can consume the host's CPU
 // and memory, so it asks for approval like any other unreviewed argument.
+// `glab mcp serve` runs each command as an argv list, not through a shell, so
+// free-text values such as branch names are not shell-expanded.
 const GLAB_STRICT_READ_SCHEMAS = {
   glab_ci_trace: { positional: 'optionalText', flags: { branch: 'text', pipeline_id: 'positive' } },
   glab_incident_list: { flags: {
@@ -99,6 +101,8 @@ const GLAB_STRICT_READ_SCHEMAS = {
 function glabSafePathText(value) {
   if (typeof value !== 'string') return false
   const text = value.trim()
+  // Colons, a leading ~ and // appear in URLs, ssh remotes and local paths;
+  // rejecting them here keeps repo and group flags on plain GitLab paths.
   return text !== '' && !text.includes(':') && !text.startsWith('~') && !text.startsWith('//') && !text.startsWith('-') && !GLAB_UNSAFE_TEXT.test(text)
 }
 
