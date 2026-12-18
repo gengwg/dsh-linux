@@ -86,9 +86,10 @@ test('app: compaction settings save and drive a fresh Host', { skip }, async () 
     const pressurePrompt = `first compaction settings message\n${'x'.repeat(30000)}`
     await send(page, pressurePrompt, 'E2E-FIRST-REPLY')
     await send(page, 'second compaction settings message', 'E2E-SECOND-REPLY')
-    // Let any asynchronous pressure listener settle before asserting absence.
-    await new Promise((resolve) => setTimeout(resolve, 2000))
     const before = readJsonl(log)
+    // The second reply proves its request reached the provider. Any automatic
+    // pre-step compaction would have completed before that request, not later.
+    assert.ok(before.some((request) => JSON.stringify(request.messages).includes('second compaction settings message')))
     assert.equal(before.filter((request) => JSON.stringify(request.messages).includes('CONTEXT CHECKPOINT COMPACTION')).length, 0)
 
     await page.typeInto('[contenteditable=true]', '/compact')

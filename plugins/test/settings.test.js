@@ -3,7 +3,10 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { detectProvider, writeSettings, readSettings, llmProviders, defaultModel, DEFAULT_MODEL, settingsPath, oncallSettings, DEFAULT_COMPACTION_SETTINGS, compactionSettings, validateCompactionSettings, writeCompactionSettings } from '../src/settings.js'
+import { detectProvider, writeSettings, readSettings, llmProviders, defaultModel, DEFAULT_MODEL, settingsPath, oncallSettings, DEFAULT_COMPACTION_SETTINGS, compactionSettings, writeCompactionSettings } from '../src/settings.js'
+import settings from '../src/settings.cjs'
+
+const { validateCompactionSettings } = settings
 
 test('a pasted key picks its provider by prefix', () => {
   assert.equal(detectProvider('sk-or-v1-abcdef0123456789').id, 'openrouter')
@@ -83,6 +86,17 @@ test('a malformed settings file is backed up before a valid write recovers it', 
     writeCompactionSettings(valid, env)
     assert.deepEqual(compactionSettings(env), valid)
     assert.ok(readdirSync(join(dir, '.config/dsh-linux')).some((file) => file.startsWith('settings.json.corrupt-')))
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('non-parse read failures are not backed up or replaced', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'compaction-read-failure-'))
+  const env = { HOME: dir, XDG_CONFIG_HOME: join(dir, '.config') }
+  const valid = { auto: true, thresholdRatio: 0.75, headroomTokens: 65536, retainRatio: 0.16 }
+  try {
+    mkdirSync(settingsPath(env), { recursive: true })
+    assert.throws(() => writeCompactionSettings(valid, env), /EISDIR/)
+    assert.equal(readdirSync(join(dir, '.config/dsh-linux')).some((file) => file.startsWith('settings.json.corrupt-')), false)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 

@@ -6,7 +6,7 @@
 // CommonJS on purpose: the bundle's !!js expressions require() it while the
 // context plugin imports it, and Node refuses require() of an ES module that
 // is still loading (ERR_REQUIRE_ESM_RACE_CONDITION).
-const { closeSync, openSync, readFileSync, writeFileSync, mkdirSync, renameSync, statSync, unlinkSync } = require('node:fs')
+const { closeSync, fsyncSync, openSync, readFileSync, writeFileSync, mkdirSync, renameSync, statSync, unlinkSync } = require('node:fs')
 const { homedir } = require('node:os')
 const { dirname, isAbsolute, join } = require('node:path')
 
@@ -50,15 +50,20 @@ function readSettings(env = process.env) {
   try { value = JSON.parse(readFileSync(settingsPath(env), 'utf8')) }
   catch (error) {
     if (error?.code === 'ENOENT') return {}
-    throw new Error(`Unable to read dsh-linux settings.json: ${error instanceof Error ? error.message : String(error)}`)
+    const wrapped = new Error(`Unable to read dsh-linux settings.json: ${error instanceof Error ? error.message : String(error)}`)
+    wrapped.code = error?.code ?? 'ERR_SETTINGS_INVALID'
+    throw wrapped
   }
   if (value && typeof value === 'object' && !Array.isArray(value)) return value
-  throw new Error('dsh-linux settings.json must contain a JSON object')
+  const error = new Error('dsh-linux settings.json must contain a JSON object')
+  error.code = 'ERR_SETTINGS_INVALID'
+  throw error
 }
+
+const SETTINGS_LOCK_WAIT_ARRAY = new Int32Array(new SharedArrayBuffer(4))
 
 function acquireSettingsLock(path) {
   const lockPath = `${path}.lock`
-  const wait = new Int32Array(new SharedArrayBuffer(4))
   for (let attempt = 0; attempt < SETTINGS_LOCK_ATTEMPTS; attempt++) {
     try {
       const fd = openSync(lockPath, 'wx', 0o600)
@@ -74,10 +79,26 @@ function acquireSettingsLock(path) {
         if (statError?.code === 'ENOENT') continue
         throw statError
       }
-      Atomics.wait(wait, 0, 0, SETTINGS_LOCK_WAIT_MS)
+      Atomics.wait(SETTINGS_LOCK_WAIT_ARRAY, 0, 0, SETTINGS_LOCK_WAIT_MS)
     }
   }
   throw new Error('another process is updating dsh-linux settings.json')
+}
+
+let corruptBackupSequence = 0
+function backupCorruptSettings(path) {
+  const backup = `${path}.corrupt-${process.pid}-${++corruptBackupSequence}`
+  const tmp = `${backup}.tmp`
+  const fd = openSync(tmp, 'wx', 0o600)
+  try {
+    writeFileSync(fd, readFileSync(path))
+    fsyncSync(fd)
+  } finally { closeSync(fd) }
+  renameSync(tmp, backup)
+  const directory = openSync(dirname(path), 'r')
+  try { fsyncSync(directory) } finally { closeSync(directory) }
+  // This shared module has no Cordis logger; the shell and Host both use console.warn.
+  console.warn(`dsh-linux: moved unreadable settings.json to ${backup}`)
 }
 
 function writeSettings(change, env = process.env) {
@@ -87,12 +108,9 @@ function writeSettings(change, env = process.env) {
   try {
     let current
     try { current = readSettings(env) }
-    catch {
-      // Keep the bad file for diagnosis instead of deleting its contents or
-      // leaving every later writer permanently blocked by the same parse error.
-      const backup = `${path}.corrupt-${Date.now()}-${process.pid}`
-      renameSync(path, backup)
-      console.warn(`dsh-linux: moved unreadable settings.json to ${backup}`)
+    catch (error) {
+      if (error?.code !== 'ERR_SETTINGS_INVALID') throw error
+      backupCorruptSettings(path)
       current = {}
     }
     const next = { ...current, ...change }
