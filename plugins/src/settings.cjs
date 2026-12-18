@@ -80,6 +80,45 @@ function defaultModel(env = process.env) {
   return m && typeof m.provider === 'string' && typeof m.model === 'string' ? m : DEFAULT_MODEL
 }
 
+const DEFAULT_COMPACTION_SETTINGS = Object.freeze({ auto: true, thresholdRatio: 0.75, headroomTokens: 65536, retainRatio: 0.16 })
+const COMPACTION_FIELDS = ['auto', 'thresholdRatio', 'headroomTokens', 'retainRatio']
+
+function validateCompactionSettings(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('compaction settings must be an object')
+  const keys = Object.keys(value)
+  if (keys.length !== COMPACTION_FIELDS.length || COMPACTION_FIELDS.some((key) => !Object.hasOwn(value, key))) {
+    throw new TypeError(`compaction settings must contain exactly ${COMPACTION_FIELDS.join(', ')}`)
+  }
+  for (const key of keys) if (!COMPACTION_FIELDS.includes(key)) throw new TypeError(`unknown compaction setting "${key}"`)
+  if (typeof value.auto !== 'boolean') throw new TypeError('compaction auto must be a boolean')
+  for (const key of ['thresholdRatio', 'retainRatio']) {
+    if (typeof value[key] !== 'number' || !Number.isFinite(value[key]) || value[key] <= 0 || value[key] > 1) {
+      throw new TypeError(`compaction ${key} must be a number in (0, 1]`)
+    }
+  }
+  if (!Number.isInteger(value.headroomTokens) || value.headroomTokens < 1) {
+    throw new TypeError('compaction headroomTokens must be a positive integer when maxTokens is not configured')
+  }
+  if (value.retainRatio >= value.thresholdRatio) throw new TypeError('compaction retainRatio must be less than thresholdRatio')
+  return {
+    auto: value.auto,
+    thresholdRatio: value.thresholdRatio,
+    headroomTokens: value.headroomTokens,
+    retainRatio: value.retainRatio,
+  }
+}
+
+function compactionSettings(env = process.env) {
+  try { return validateCompactionSettings(readSettings(env).compaction ?? DEFAULT_COMPACTION_SETTINGS) }
+  catch { return { ...DEFAULT_COMPACTION_SETTINGS } }
+}
+
+function writeCompactionSettings(value, env = process.env) {
+  const candidate = validateCompactionSettings(value)
+  writeSettings({ compaction: candidate }, env)
+  return candidate
+}
+
 // ssh host names as ~/.ssh/config knows them; never an option.
 const HOST = /^[A-Za-z0-9][A-Za-z0-9._-]{0,252}$/
 const isHostName = (name) => typeof name === 'string' && HOST.test(name)
@@ -114,4 +153,4 @@ function grafanaUrl(value) {
   return url.href.replace(/\/+$/, '')
 }
 
-module.exports = { grafanaUrl, isHostName, oncallSettings, PROVIDERS, DEFAULT_MODEL, detectProvider, settingsPath, readSettings, writeSettings, ollamaRoute, llmProviders, defaultModel }
+module.exports = { grafanaUrl, isHostName, oncallSettings, PROVIDERS, DEFAULT_MODEL, detectProvider, settingsPath, readSettings, writeSettings, ollamaRoute, llmProviders, defaultModel, DEFAULT_COMPACTION_SETTINGS, compactionSettings, validateCompactionSettings, writeCompactionSettings }

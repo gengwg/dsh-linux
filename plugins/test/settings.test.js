@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { detectProvider, writeSettings, readSettings, llmProviders, defaultModel, DEFAULT_MODEL, settingsPath, oncallSettings } from '../src/settings.js'
+import { detectProvider, writeSettings, readSettings, llmProviders, defaultModel, DEFAULT_MODEL, settingsPath, oncallSettings, DEFAULT_COMPACTION_SETTINGS, compactionSettings, validateCompactionSettings, writeCompactionSettings } from '../src/settings.js'
 
 test('a pasted key picks its provider by prefix', () => {
   assert.equal(detectProvider('sk-or-v1-abcdef0123456789').id, 'openrouter')
@@ -94,6 +94,55 @@ test('oncall workspace expands ~ and drops what is not an absolute path', () => 
     for (const [workspace, expected] of cases) {
       writeSettings({ oncall: { hosts: [], workspace } }, env)
       assert.deepEqual(oncallSettings(env), expected, JSON.stringify(workspace))
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('compaction settings default to the Linux policy and round-trip a custom policy', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'compaction-settings-'))
+  const env = { HOME: dir, XDG_CONFIG_HOME: join(dir, '.config') }
+  try {
+    assert.deepEqual(compactionSettings(env), DEFAULT_COMPACTION_SETTINGS)
+    assert.deepEqual(compactionSettings(env), { auto: true, thresholdRatio: 0.75, headroomTokens: 65536, retainRatio: 0.16 })
+    assert.notEqual(compactionSettings(env), compactionSettings(env))
+
+    writeSettings({ providers: ['openrouter'], oncall: { hosts: [] } }, env)
+    const custom = { auto: false, thresholdRatio: 0.6, headroomTokens: 32768, retainRatio: 0.1 }
+    assert.deepEqual(writeCompactionSettings(custom, env), custom)
+    assert.deepEqual(compactionSettings(env), custom)
+    assert.deepEqual(readSettings(env).providers, ['openrouter'])
+    assert.deepEqual(readSettings(env).oncall, { hosts: [] })
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('compaction settings reject invalid candidates without changing the saved policy', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'compaction-validation-'))
+  const env = { HOME: dir, XDG_CONFIG_HOME: join(dir, '.config') }
+  const valid = { auto: true, thresholdRatio: 0.75, headroomTokens: 65536, retainRatio: 0.16 }
+  const invalid = [
+    undefined, null, [], {}, { auto: true },
+    { ...valid, auto: 'true' },
+    { ...valid, thresholdRatio: 0 }, { ...valid, thresholdRatio: 1.01 },
+    { ...valid, thresholdRatio: NaN }, { ...valid, thresholdRatio: Infinity }, { ...valid, thresholdRatio: '0.75' },
+    { ...valid, headroomTokens: 0 }, { ...valid, headroomTokens: -1 },
+    { ...valid, headroomTokens: 1.5 }, { ...valid, headroomTokens: '65536' },
+    { ...valid, retainRatio: 0 }, { ...valid, retainRatio: 1.01 },
+    { ...valid, retainRatio: NaN }, { ...valid, retainRatio: '0.16' },
+    { ...valid, retainRatio: valid.thresholdRatio }, { ...valid, retainRatio: 0.8 },
+    { ...valid, unknown: true },
+  ]
+  try {
+    for (const candidate of invalid) assert.throws(() => validateCompactionSettings(candidate), TypeError, JSON.stringify(candidate))
+    assert.deepEqual(writeCompactionSettings(valid, env), valid)
+    const before = readSettings(env)
+    for (const candidate of invalid) {
+      assert.throws(() => writeCompactionSettings(candidate, env), TypeError, JSON.stringify(candidate))
+      assert.deepEqual(readSettings(env), before, JSON.stringify(candidate))
+    }
+
+    for (const stored of invalid) {
+      writeSettings({ compaction: stored }, env)
+      assert.deepEqual(compactionSettings(env), DEFAULT_COMPACTION_SETTINGS, JSON.stringify(stored))
     }
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
