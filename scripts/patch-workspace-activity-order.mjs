@@ -7,11 +7,13 @@ const PACKAGE = 'node_modules/@deepseek-ai/dsh-client-ui-workspace'
 const EXPECTED = {
   'src/client/rows/WorkspaceBrowser.tsx': {
     pristine: 'f5f2a8dec1b759d785503054d2a51fbbb8fdf2f5899c27b99838feeb0d516f2e',
-    patched: '86feef8bd99d98b8c9adb6ac7bfe6e32b872b95165b39b16d2eaf931d39b45b0',
+    intermediate: '54d476272453427043ada14b8ff444e80ccc2c9a466abc74113ffb298aaaacfc',
+    patched: ['86feef8bd99d98b8c9adb6ac7bfe6e32b872b95165b39b16d2eaf931d39b45b0', 'fb15a56fde4fe9c04c6489d6a94d6b6491805b9654c4d7f348b3a61baa5d1652'],
   },
   'lib/client.js': {
     pristine: '72586b2d0f3f15abe8565846eea854ba69efc78662b6bbc2f05e1b385b3340ce',
-    patched: 'bfe147a8ddff478332dae87a20d95b5780e0c5d51bc8e3de10235d99f7c6dc73',
+    intermediate: '2d251f3409b20a1cbadec50a212c844cb2d33f4e10d41560c84736202905d132',
+    patched: ['bfe147a8ddff478332dae87a20d95b5780e0c5d51bc8e3de10235d99f7c6dc73', 'f785edf4a90648b34c07bc5c83eb225f8127568e0a03a3adfd3c90865e729aa6'],
   },
 }
 const sha256 = text => createHash('sha256').update(text).digest('hex')
@@ -72,15 +74,15 @@ export function patchWorkspaceActivityOrder(runtimeRoot) {
     const original = readFileSync(path, 'utf8')
     const expected = EXPECTED[relative]
     const beforeHash = sha256(original)
-    if (beforeHash === expected.patched) {
+    if (expected.patched.includes(beforeHash)) {
       updates.set(path, original)
       return
     }
-    if (beforeHash !== expected.pristine) {
+    if (beforeHash !== expected.pristine && beforeHash !== expected.intermediate) {
       throw new Error(`${relative}: workspace activity order content anchor is unrecognized`)
     }
     const updated = transform(original, relative)
-    if (sha256(updated) !== expected.patched) {
+    if (!expected.patched.includes(sha256(updated))) {
       throw new Error(`${relative}: workspace activity order patched content hash mismatch`)
     }
     updates.set(path, updated)
@@ -139,10 +141,12 @@ export function patchWorkspaceActivityOrder(runtimeRoot) {
         'const activeSessionOrders=(0,react.useMemo)(()=>Object.fromEntries([...orderedWorkspaces.map(workspace=>[workspace.workspaceId,workspace.sessionIds]),[``,orderedUngroupedSessionIds],[FLAT_SESSION_ORDER_KEY,orderedFlatSessionIds]]),[orderedFlatSessionIds,orderedUngroupedSessionIds,orderedWorkspaces]);const reorderWorkspace=(0,react.useCallback)(async(workspaceId,beforeWorkspaceId)=>{if(orderBy===`updated`){const desired=workspaceOrderAfterDrop(recencyWorkspaces,workspaceId,beforeWorkspaceId);try{await applyWorkspaceOrder(desired,insertWorkspaceBefore)}catch(error){try{await applyWorkspaceOrder(storedWorkspaces,insertWorkspaceBefore)}catch(rollbackError){console.warn(`Workspace order rollback failed:`,rollbackError)}throw error}actions.setOrderBy(`manual`,activeSessionOrders);return}return insertWorkspaceBefore(workspaceId,beforeWorkspaceId)},[actions,activeSessionOrders,insertWorkspaceBefore,orderBy,recencyWorkspaces,storedWorkspaces]);(0,react.useEffect)(()=>{',
         file, 'bundle Manual drag wrapper')
     }
-    text = replaceOnce(text,
-      'insertWorkspaceBefore,revealSessionId,onSessionRevealed:acknowledgeSessionReveal',
-      'insertWorkspaceBefore:reorderWorkspace,revealSessionId,onSessionRevealed:acknowledgeSessionReveal',
-      file, 'bundle Manual drag binding')
+    if (!text.includes('insertWorkspaceBefore:reorderWorkspace,moveSessionToWorkspace,revealSessionId')) {
+      text = replaceOnce(text,
+        'insertWorkspaceBefore,revealSessionId,onSessionRevealed:acknowledgeSessionReveal',
+        'insertWorkspaceBefore:reorderWorkspace,revealSessionId,onSessionRevealed:acknowledgeSessionReveal',
+        file, 'bundle Manual drag binding')
+    }
     return text
   })
 

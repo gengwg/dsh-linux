@@ -214,6 +214,8 @@ check('regenerate presets from upstream', () => {
   if (t.status !== 0) return { ok: false, detail: t.stderr.slice(-300) }
   const w = sh(process.execPath, [join(work, 'scripts/patch-workspace-activity-order.mjs'), join(work, 'runtime')], { cwd: work })
   if (w.status !== 0) return { ok: false, detail: w.stderr.slice(-300) }
+  const m = sh(process.execPath, [join(work, 'scripts/patch-session-workspace-move.mjs'), join(work, 'runtime')], { cwd: work })
+  if (m.status !== 0) return { ok: false, detail: m.stderr.slice(-300) }
   const f = sh(process.execPath, [join(work, 'scripts/patch-model-failover.mjs'), join(work, 'runtime')], { cwd: work })
   return { ok: f.status === 0, detail: f.status === 0 ? undefined : f.stderr.slice(-300) }
 })
