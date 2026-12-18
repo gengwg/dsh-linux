@@ -62,6 +62,8 @@ function withRow(plugins, id, change) {
 // errors and models otherwise keep retrying them or ask for tokens.
 const SANDBOX_NOTE = 'The shell runs in a sandbox that hides the user\'s logins and keys, so CLIs that use them (gcx, glab, gh, git over ssh, cloud CLIs) fail there with auth errors, and keys saved in Keys and connectors do not reach them. For those services use the connector tools (named mcp__<server>__<tool>); when a skill names a CLI or another app\'s tool, use the matching connector tool. If no connector covers it, say what is missing; do not retry the CLI or ask the user for more tokens.'
 
+const SETTINGS = "process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/settings.cjs')"
+
 function adapt(config, { id, name, description, order, persona, extra = [], cursor = false }) {
   const out = rebase(clone(config))
   Object.assign(out, { id, name, description, order })
@@ -75,6 +77,17 @@ function adapt(config, { id, name, description, order, persona, extra = [], curs
       })
     })
   }
+  withRow(out.plugins, 'compaction', (row) => {
+    withRow(row.config, 'compaction-basic', (basic) => {
+      basic.config = {
+        ...basic.config,
+        auto: new Js(`${SETTINGS}.compactionSettings().auto`),
+        thresholdRatio: new Js(`${SETTINGS}.compactionSettings().thresholdRatio`),
+        headroomTokens: new Js(`${SETTINGS}.compactionSettings().headroomTokens`),
+        retainRatio: new Js(`${SETTINGS}.compactionSettings().retainRatio`),
+      }
+    })
+  })
   withRow(out.plugins, 'skill-filesystem', (row) => {
     row.config ??= {}
     row.config.customSkillDirs = [...(row.config.customSkillDirs ?? []), CLAUDE_SKILLS]
@@ -124,7 +137,6 @@ const research = adapt(standard.config, {
 })
 
 // On-call: hidden unless settings.json has an `oncall` object (read at load).
-const SETTINGS = "process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/settings.cjs')"
 const oncall = adapt(standard.config, {
   id: 'oncall', name: 'On-call', order: 6,
   description: 'For your on-call shift: briefing, alert checks, read-only diagnostics on your hosts.',
