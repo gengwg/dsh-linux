@@ -20,6 +20,10 @@
     - id: dsh-linux-agent-session-import
       name: dsh-linux-plugins
 
+    # Read and validate automatic-compaction preferences from General Settings.
+    - id: dsh-linux-compaction-settings
+      name: dsh-linux-plugins/settings
+
     # Connector writes (send, post, create, delete) ask first; reads never do.
     - id: dsh-linux-connector-approvals
       name: dsh-linux-plugins/connector-approvals
