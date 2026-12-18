@@ -415,12 +415,12 @@ export function decide(exec, config) {
   if (config.trustedServers.some((server) => matchesServer(exec.name, server))) return { action: 'pass' }
   if (config.askTools.includes(exec.name)) return { action: 'ask', parsed }
   if (parsed.tool === LOADER) return { action: 'pass' }
-  if (parsed.tool === 'grafana_api_request' && matchesServer(exec.name, 'grafana')) {
-    return grafanaApiArgumentsAreReads(exec) ? { action: 'pass' } : { action: 'ask', parsed }
-  }
   if (config.readTools.includes(exec.name)) {
     if (parsed.tool.startsWith('glab_') && !glabArgumentsAreReads(exec, parsed.tool)) return { action: 'ask', parsed }
     return { action: 'pass' }
+  }
+  if (parsed.tool === 'grafana_api_request' && matchesServer(exec.name, 'grafana')) {
+    return grafanaApiArgumentsAreReads(exec) ? { action: 'pass' } : { action: 'ask', parsed }
   }
   // glab prefixes every command with glab_, so a later "get", "list" or
   // "read" is not proof of safety. Only the reviewed full names above pass.

@@ -119,6 +119,8 @@ test('Grafana API passes reviewed SLO reads and rejects other calls', () => {
     assert.equal(decide(call(args), defaults).action, 'ask', JSON.stringify(args))
   }
   assert.equal(decide({ name: 'mcp__other__grafana_api_request', arguments: { endpoint: '/api/v1/slos' } }, defaults).action, 'ask')
+  const customRead = { ...defaults, readTools: ['mcp__grafana__grafana_api_request'] }
+  assert.equal(decide(call({ endpoint: '/api/org' }), customRead).action, 'pass', 'an operator readTools grant keeps its existing precedence')
 })
 
 test('the GitLab reads the verb rule gets wrong pass by default; GitLab writes still ask', () => {
