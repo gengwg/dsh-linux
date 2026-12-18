@@ -6,7 +6,7 @@ const CHANNEL = 'C0123456789'
 const PARENT = String(179608451 * 10) + '.652169'
 const TARGET = String(179736978 * 10 + 9) + '.149569'
 const failure = { isError: true, error: { message: 'execution_failed: thread_not_found' }, content: [{ type: 'text', text: 'Error: execution_failed: thread_not_found' }] }
-const success = { isError: false, value: { ok: true }, content: [{ type: 'text', text: 'ok' }] }
+const success = { isError: false, value: { content: [{ type: 'text', text: 'ok' }] }, content: [{ type: 'text', text: 'ok' }] }
 
 function block(ts, root, index, replyCount) {
   return `### Result ${index} of 20\nMessage_ts: ${ts}\n${replyCount === undefined ? '' : `Reply count: ${replyCount}\n`}Permalink: [link](https://example.slack.com/archives/${CHANNEL}/p${ts.replace('.', '')}?thread_ts=${root}&cid=${CHANNEL})\nText: > message ${index}`
@@ -20,9 +20,10 @@ const firstPage = [
 const otherPage = block(`${baseSeconds + 20}.000001`, `${baseSeconds}.999999`, 1)
 const targetPage = block(TARGET, PARENT, 1)
 
-async function harness({ pages = [], privateChannels = [CHANNEL], maxSearchPages = 4, searchFailure } = {}) {
+async function harness({ pages = [], privateChannels = [CHANNEL], maxSearchPages = 4, searchFailure, retryResult = failure, emptyResult = false, retryDelayMs = 0, onDelay } = {}) {
   const listeners = []
   const searches = []
+  const threadCalls = []
   const ctx = {
     on(event, listener) {
       assert.equal(event, 'tools/execute')
@@ -33,7 +34,13 @@ async function harness({ pages = [], privateChannels = [CHANNEL], maxSearchPages
       async execute(input) {
         const call = input.calls[0]
         const args = JSON.parse(call.arguments)
+        if (call.name === 'mcp__slack__slack_read_thread') {
+          threadCalls.push({ name: call.name, args })
+          const result = await listeners[0](exec({ callId: call.id, arguments: args }), async () => retryResult)
+          return { results: [{ callId: call.id, result }], additionalContexts: [], concluded: false }
+        }
         searches.push({ name: call.name, args })
+        if (emptyResult) return { results: [], additionalContexts: [], concluded: false }
         if (searchFailure) {
           if (searchFailure instanceof Error) throw searchFailure
           return { results: [{ callId: call.id, result: searchFailure }], additionalContexts: [], concluded: false }
@@ -61,11 +68,11 @@ async function harness({ pages = [], privateChannels = [CHANNEL], maxSearchPages
   }
   await apply(ctx, {
     retryAttempts: 3,
-    retryDelayMs: 0,
+    retryDelayMs,
     maxSearchPages,
     privateSearchChannels: privateChannels,
-  }, { delay: async () => {} })
-  return { wrapper: listeners[0], searches }
+  }, { delay: onDelay ?? (async () => {}) })
+  return { wrapper: listeners[0], searches, threadCalls }
 }
 
 function exec(overrides = {}) {
@@ -86,19 +93,22 @@ test('passes through unrelated tools and non-thread failures', async () => {
 })
 
 test('retries a transient thread failure without searching', async () => {
-  const { wrapper, searches } = await harness()
+  const { wrapper, searches, threadCalls } = await harness({ retryResult: success })
   let attempts = 0
   const result = await wrapper(exec(), async () => {
     attempts += 1
-    return attempts === 2 ? success : failure
+    if (attempts > 1) throw new Error('next() called multiple times')
+    return failure
   })
-  assert.equal(result, success)
-  assert.equal(attempts, 2)
+  assert.equal(result.isError, false)
+  assert.equal(attempts, 1)
+  assert.equal(threadCalls.length, 1)
   assert.equal(searches.length, 0)
 })
 
 test('search fallback returns the parent and all replies across four pages', async () => {
-  const { wrapper, searches } = await harness({
+  const { wrapper, searches, threadCalls } = await harness({
+    retryResult: failure,
     pages: [
       { text: firstPage, next: 'PAGE2' },
       { text: otherPage, next: 'PAGE3' },
@@ -108,7 +118,8 @@ test('search fallback returns the parent and all replies across four pages', asy
   })
   let attempts = 0
   const result = await wrapper(exec(), async () => { attempts += 1; return failure })
-  assert.equal(attempts, 3)
+  assert.equal(attempts, 1)
+  assert.equal(threadCalls.length, 2)
   assert.equal(result.isError, false)
   assert.equal(result.value.structuredContent.complete, true)
   assert.equal(result.value.structuredContent.messages.length, 17)
@@ -189,4 +200,39 @@ test('thread dispatch exceptions propagate without invoking fallback search', as
   const { wrapper, searches } = await harness()
   await assert.rejects(wrapper(exec(), async () => { throw new Error('dispatch failed') }), /dispatch failed/)
   assert.equal(searches.length, 0)
+})
+
+test('aborted signals stop before another thread dispatch or search', async () => {
+  const { wrapper, searches } = await harness()
+  const controller = new AbortController()
+  controller.abort()
+  const result = await wrapper(exec({ signal: controller.signal }), async () => { throw new Error('must not dispatch') })
+  assert.equal(result.isError, true)
+  assert.equal(searches.length, 0)
+})
+
+test('malformed channel ids never reach the fallback search', async () => {
+  const { wrapper, searches } = await harness()
+  const result = await wrapper(exec({ arguments: { channel_id: `${CHANNEL} is:thread`, message_ts: PARENT } }), async () => failure)
+  assert.equal(result, failure)
+  assert.equal(searches.length, 0)
+})
+
+test('abort during retry delay returns the canonical abort instead of thread_not_found', async () => {
+  const { wrapper, threadCalls } = await harness({ retryDelayMs: 1 })
+  const controller = new AbortController()
+  const result = await wrapper(exec({ signal: controller.signal }), async () => {
+    controller.abort()
+    return failure
+  })
+  assert.equal(result.error.info.code, 'ABORTED')
+  assert.equal(threadCalls.length, 0)
+})
+
+test('an empty search batch surfaces a distinct search error', async () => {
+  const { wrapper, searches } = await harness({ emptyResult: true })
+  const result = await wrapper(exec(), async () => failure)
+  assert.equal(result.isError, true)
+  assert.match(result.error.message, /Slack search returned no result/)
+  assert.equal(searches.length, 1)
 })

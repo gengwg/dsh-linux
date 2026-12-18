@@ -31,6 +31,7 @@ function targetFrom(args) {
   const channel = args.channel_id
   const messageTs = args.message_ts
   if (typeof channel !== 'string' || typeof messageTs !== 'string') return
+  if (!/^[CGD][A-Z0-9]+$/.test(channel)) return
   if (!/^\d{10}\.\d{6}$/.test(messageTs)) return
   return { channel, messageTs }
 }
@@ -56,14 +57,25 @@ function delay(ms, signal) {
   })
 }
 
+function abortedResult() {
+  return {
+    isError: true,
+    error: { message: 'The operation was aborted.', info: { name: 'AbortError', code: 'ABORTED' } },
+    content: [{ type: 'text', text: 'The operation was aborted.' }],
+  }
+}
+
 export async function apply(ctx, config, internals = {}) {
   const execute = internals.execute ?? ((input) => ctx.tools.execute(input))
   const wait = internals.delay ?? delay
+  // Fresh dispatches skip only this wrapper; downstream timeout and policy wrappers still run.
+  const retryCallIds = new Set()
 
   async function searchThread(exec, target) {
     const searchName = config.privateSearchChannels.includes(target.channel) ? PRIVATE_SEARCH : PUBLIC_SEARCH
     const afterMs = Number(target.messageTs) * 1000 - ONE_DAY_MS
     if (!Number.isFinite(afterMs)) return { messages: [], complete: false }
+    // Include the parent's day and every later reply; there is deliberately no end bound.
     const after = new Date(afterMs).toISOString().slice(0, 10)
     const messages = new Map()
     let expected = 0
@@ -91,8 +103,16 @@ export async function apply(ctx, config, internals = {}) {
         signal: exec.signal,
       })
       const result = batch.results[0]?.result
-      if (!result) return { messages: [], complete: false }
-      if (result.isError) return result
+      if (!result) {
+        return {
+          error: {
+            isError: true,
+            error: { message: 'Slack search returned no result' },
+            content: [{ type: 'text', text: 'Slack search returned no result' }],
+          },
+        }
+      }
+      if (result.isError) return { error: result }
       const page = searchPageValue(result)
       for (const block of page.text.split(/(?=^### Result \d+ of \d+$)/m)) {
         const isParent = block.includes(`Message_ts: ${target.messageTs}`)
@@ -114,19 +134,41 @@ export async function apply(ctx, config, internals = {}) {
   }
 
   ctx.on('tools/execute', async (exec, next) => {
+    if (retryCallIds.has(exec.callId)) return next()
     if (exec.name !== THREAD_TOOL) return next()
     let lastFailure
     for (let attempt = 0; attempt < config.retryAttempts; attempt += 1) {
-      const result = await next()
+      if (exec.signal?.aborted) return abortedResult()
+      let result
+      if (attempt === 0) {
+        result = await next()
+      } else {
+        const callId = `slack-thread-retry-${exec.callId ?? 'call'}-${attempt}`
+        retryCallIds.add(callId)
+        try {
+          result = (await execute({
+            calls: [{
+              type: 'tool-call',
+              id: callId,
+              name: THREAD_TOOL,
+              arguments: JSON.stringify(exec.arguments),
+            }],
+            agent: exec.agent,
+            signal: exec.signal,
+          })).results[0]?.result
+        } finally {
+          retryCallIds.delete(callId)
+        }
+      }
       if (!result.isError) return result
       if (!isThreadNotFound(result)) return result
-      lastFailure = result
+      lastFailure ??= result
       if (attempt + 1 < config.retryAttempts) await wait(config.retryDelayMs, exec.signal)
     }
     const target = targetFrom(exec.arguments)
     if (!target) return lastFailure
     const fallback = await searchThread(exec, target)
-    if (fallback.isError) return fallback
+    if (fallback.error) return fallback.error
     if (!fallback.complete) return lastFailure
     return {
       isError: false,
