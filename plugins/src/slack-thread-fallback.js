@@ -1,6 +1,8 @@
 import z from '@deepseek-ai/schemastery'
 import { randomUUID } from 'node:crypto'
 
+const CHANNEL_ID_PATTERN = /^[CGD][A-Z0-9]+$/
+
 export const name = 'dsh-linux-slack-thread-fallback'
 export const inject = ['tools']
 
@@ -8,7 +10,7 @@ export const Config = z.object({
   retryAttempts: z.number().step(1).min(1).max(5).default(3),
   retryDelayMs: z.number().min(0).max(10_000).default(250),
   maxSearchPages: z.number().step(1).min(1).max(100).default(20),
-  privateSearchChannels: z.array(z.string().pattern(/^[CGD][A-Z0-9]+$/)).default([]),
+  privateSearchChannels: z.array(z.string().pattern(CHANNEL_ID_PATTERN)).default([]),
 })
 
 const THREAD_TOOL = 'mcp__slack__slack_read_thread'
@@ -32,7 +34,7 @@ function targetFrom(args) {
   const channel = args.channel_id
   const messageTs = args.message_ts
   if (typeof channel !== 'string' || typeof messageTs !== 'string') return
-  if (!/^[CGD][A-Z0-9]+$/.test(channel)) return
+  if (!CHANNEL_ID_PATTERN.test(channel)) return
   if (!/^\d{10}\.\d{6}$/.test(messageTs)) return
   return { channel, messageTs }
 }
@@ -50,11 +52,12 @@ function searchPageValue(result) {
 function delay(ms, signal) {
   if (ms === 0 || signal.aborted) return Promise.resolve()
   return new Promise((resolve) => {
+    let timer
     const onAbort = () => {
       clearTimeout(timer)
       resolve()
     }
-    const timer = setTimeout(() => {
+    timer = setTimeout(() => {
       signal.removeEventListener('abort', onAbort)
       resolve()
     }, ms)
@@ -76,7 +79,7 @@ export async function apply(ctx, config, internals = {}) {
   // Fresh dispatches skip only this wrapper; downstream timeout and policy wrappers still run.
   const retryCallIds = new Set()
 
-  async function searchThread(exec, target) {
+  async function searchThread(exec, target, originalFailure) {
     // Public-and-private search is restricted to explicitly allowlisted channels.
     const searchName = config.privateSearchChannels.includes(target.channel) ? PRIVATE_SEARCH : PUBLIC_SEARCH
     const afterMs = Number(target.messageTs) * 1000 - ONE_DAY_MS
@@ -113,7 +116,7 @@ export async function apply(ctx, config, internals = {}) {
         return {
           error: {
             isError: true,
-            error: { message: 'Slack search returned no result' },
+            error: { message: 'Slack search returned no result', cause: originalFailure?.error },
             content: [{ type: 'text', text: 'Slack search returned no result' }],
           },
         }
@@ -132,6 +135,10 @@ export async function apply(ctx, config, internals = {}) {
         }
       }
       if (expected > 0 && messages.size >= expected) return { messages: [...messages.values()], complete: true }
+      if (expected === 0 && pageNumber >= 2) {
+        ctx.logger?.warn?.('slack-thread-fallback: parent was not found within the first three search pages')
+        break
+      }
       const next = String(page.pagination ?? '').match(/cursor `([^`]+)`/)?.[1]
       if (!next || next === cursor) {
         ctx.logger?.warn?.('slack-thread-fallback: search pagination ended before the thread was complete')
@@ -183,9 +190,12 @@ export async function apply(ctx, config, internals = {}) {
     }
     const target = targetFrom(exec.arguments)
     if (!target) return lastFailure
-    const fallback = await searchThread(exec, target)
+    const fallback = await searchThread(exec, target, lastFailure)
     if (fallback.error) return fallback.error
-    if (!fallback.complete) return lastFailure
+    if (!fallback.complete) {
+      ctx.logger?.warn?.('slack-thread-fallback: search returned an incomplete thread')
+      return lastFailure
+    }
     return {
       isError: false,
       value: {

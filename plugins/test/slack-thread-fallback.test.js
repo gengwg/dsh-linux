@@ -235,7 +235,22 @@ test('an empty search batch surfaces a distinct search error', async () => {
   const result = await wrapper(exec(), async () => failure)
   assert.equal(result.isError, true)
   assert.match(result.error.message, /Slack search returned no result/)
+  assert.equal(result.error.cause, failure.error)
   assert.equal(searches.length, 1)
+})
+
+test('parent discovery stops after three pages without a parent', async () => {
+  const { wrapper, searches } = await harness({
+    pages: [
+      { text: otherPage, next: 'PAGE2' },
+      { text: otherPage, next: 'PAGE3' },
+      { text: otherPage, next: 'PAGE4' },
+      { text: otherPage, next: 'PAGE5' },
+    ],
+  })
+  const result = await wrapper(exec(), async () => failure)
+  assert.equal(result, failure)
+  assert.equal(searches.length, 3)
 })
 
 test('missing call IDs get unique retry identifiers', async () => {
