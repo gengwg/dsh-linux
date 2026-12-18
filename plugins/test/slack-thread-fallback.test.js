@@ -219,6 +219,37 @@ test('quoted message metadata cannot forge a complete thread', async () => {
   assert.equal(searches.length, 2)
 })
 
+test('a quoted thread link cannot override the message permalink identity', async () => {
+  const unrelatedTs = `${baseSeconds + 1}.000001`
+  const { wrapper, searches } = await harness({
+    attempts: 1,
+    maxSearchPages: 1,
+    pages: [{
+      text: `${block(PARENT, PARENT, 1, 1)}\n\n### Result 2 of 2\nMessage_ts: ${unrelatedTs}\nReply count: 0\nPermalink: [link](https://example.slack.com/archives/${CHANNEL}/p${unrelatedTs.replace('.', '')}?thread_ts=${unrelatedTs}&cid=${CHANNEL})\nThread: [View thread](https://example.slack.com/archives/${CHANNEL}/p${PARENT.replace('.', '')}?thread_ts=${PARENT}&cid=${CHANNEL})\nText: > unrelated parent`,
+    }],
+  })
+  const result = await wrapper(exec(), async () => failure)
+  assert.equal(result, failure)
+  assert.equal(searches.length, 1)
+})
+
+test('a truncated parent cannot produce a complete result', async () => {
+  const truncatedParent = block(PARENT, PARENT, 1, 0).replace('Text: > message 1', 'Text: > See full message')
+  const { wrapper } = await harness({ attempts: 1, pages: [{ text: truncatedParent }] })
+  const result = await wrapper(exec(), async () => failure)
+  assert.equal(result, failure)
+})
+
+test('a truncated reply cannot produce a complete result', async () => {
+  const truncatedReply = targetPage.replace('Text: > message 1', 'Text: > See full message')
+  const { wrapper } = await harness({
+    attempts: 1,
+    pages: [{ text: `${block(PARENT, PARENT, 1, 1)}\n\n${truncatedReply}` }],
+  })
+  const result = await wrapper(exec(), async () => failure)
+  assert.equal(result, failure)
+})
+
 test('search cancellation and approval failures replace the original thread error', async () => {
   const searchFailure = { isError: true, error: { message: 'The operation was aborted.', info: { name: 'ABORTED', code: 'ABORTED' } }, content: [] }
   const { wrapper, searches } = await harness({ searchFailure })

@@ -25,6 +25,11 @@ function resultText(result) {
   ].filter(Boolean).join('\n')
 }
 
+function hasTruncationMarker(block) {
+  return /(?:^|\s)(?:See full message|…|\.\.\.)(?=\s|$)/m.test(block)
+    || /\b(?:truncated|truncation|truncating)\b/i.test(block)
+}
+
 function isThreadNotFound(result) {
   return result?.isError === true && resultText(result).includes('thread_not_found')
 }
@@ -128,9 +133,13 @@ export async function apply(ctx, config, internals = {}) {
       const page = searchPageValue(result)
       for (const block of page.text.split(/(?=^### Result \d+ of \d+$)/m)) {
         const timestamp = block.match(/^Message_ts: (\d{10}\.\d{6})$/m)?.[1]
-        const isParent = timestamp === target.messageTs
-        const threadTs = block.match(/^Thread:.*thread_ts=(\d{10}\.\d{6})/m)?.[1]
-        if ((isParent || threadTs === target.messageTs) && timestamp && !messages.has(timestamp)) {
+        const permalink = block.match(/^Permalink:.*\/archives\/([^/]+)\/p(\d{16})(?:[?)\s]|$)/m)
+        const permalinkThreadTs = block.match(/^Permalink:.*[?&]thread_ts=(\d{10}\.\d{6})(?:[)&\s]|$)/m)?.[1]
+        const selfIdentity = permalink?.[1] === target.channel && permalink[2] === timestamp?.replace('.', '')
+        const isParent = selfIdentity && timestamp === target.messageTs
+          && (permalinkThreadTs === undefined || permalinkThreadTs === target.messageTs)
+        if (selfIdentity && (isParent || permalinkThreadTs === target.messageTs) && timestamp && !messages.has(timestamp)) {
+          if (hasTruncationMarker(block)) return { messages: [], complete: false }
           messages.set(timestamp, block)
           if (isParent) {
             const replyCount = block.match(/^Reply count: (\d+)$/m)?.[1]
