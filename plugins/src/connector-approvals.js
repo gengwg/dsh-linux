@@ -27,7 +27,7 @@ function grafanaApiArgumentsAreReads(exec) {
   if (args.method !== undefined && args.method !== 'GET') return false
   if (typeof args.endpoint !== 'string') return false
   return args.endpoint === '/api/v1/slos'
-    || /^\/api\/plugins\/grafana-slo-app\/resources\/v1\/slo\/[a-z0-9_-]+$/i.test(args.endpoint)
+    || /^\/api\/plugins\/grafana-slo-app\/resources\/v1\/slo\/[a-z0-9_-]{1,255}$/i.test(args.endpoint)
 }
 
 // GitHub reads whose nouns the verb rule treats as writes. Other GitHub reads

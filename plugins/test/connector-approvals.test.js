@@ -110,6 +110,7 @@ test('Grafana API passes reviewed SLO reads and rejects other calls', () => {
     { endpoint: '/api/plugins/grafana-slo-app/resources/v1/slo/slo-123/rules' },
     { endpoint: '/api/plugins/grafana-slo-app/resources/v1/slo/..' },
     { endpoint: '/api/plugins/grafana-slo-app/resources/v1/slo/%2e%2e' },
+    { endpoint: `/api/plugins/grafana-slo-app/resources/v1/slo/${'a'.repeat(256)}` },
     { endpoint: '/api/v1/slos#fragment' },
     { endpoint: 'https://evil.example/api/v1/slos' },
     { endpoint: '/api/v1/slos', method: 'HEAD' },
@@ -279,6 +280,7 @@ test('glab API passes only simple numeric-project branch reads', () => {
   assert.equal(decide(api('projects/123/repository/branches/main'), defaults).action, 'pass')
   assert.equal(decide(api('projects/123/repository/branches/release-1.2', { method: 'HEAD' }), defaults).action, 'pass')
   assert.equal(decide(api('projects/123/repository/branches/feature%2Fapi'), defaults).action, 'pass')
+  assert.equal(decide(api('projects/123/repository/branches/feature%2fapi'), defaults).action, 'pass')
   for (const endpoint of [
     'projects/:fullpath/repository/branches/main',
     'projects/123/repository/branches/feature/api',
