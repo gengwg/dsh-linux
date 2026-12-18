@@ -33,8 +33,10 @@ function scratchRoot() {
   return base
 }
 
-export function mockProviderPatch(baseURL) {
+export function mockProviderPatch(baseURL, { defaultAuto = false } = {}) {
   return `
+- id: dsh-linux-default-auto
+  disabled: ${!defaultAuto}
 - id: agent-default-model
   config:
     provider: mock

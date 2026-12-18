@@ -20,6 +20,7 @@
     "./opencode-skills": "./src/opencode-skills.js",
     "./oncall-hosts": "./src/oncall-hosts.js",
     "./teamwork": "./src/teamwork.js",
+    "./default-auto": "./src/default-auto.js",
     "./network-retry": "./src/network-retry.js",
     "./rename-command": "./src/rename-command.js",
     "./slack-thread-fallback": "./src/slack-thread-fallback.js",
