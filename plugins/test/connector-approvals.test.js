@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { classify, decide, parseMcpName, preview, apply, Config } from '../src/connector-approvals.js'
 
 const config = { trustedServers: ['memory'], readTools: [], askTools: [], maxPreviewChars: 600 }
@@ -128,6 +129,13 @@ test('Slack drafts pass without posting; messages, schedules and other Slack wri
   assert.equal(decide({ name: 'mcp__other__slack_send_message_draft' }, defaults).action, 'ask')
   const explicit = { ...defaults, askTools: ['mcp__slack__slack_send_message_draft'] }
   assert.equal(decide({ name: 'mcp__slack__slack_send_message_draft' }, explicit).action, 'ask')
+})
+
+test('Slack draft exception follows the connector no-share contract', () => {
+  const tool = JSON.parse(readFileSync(new URL('./fixtures/slack-send-message-draft.json', import.meta.url), 'utf8'))
+  assert.match(tool.description, /Drafts & Sent/)
+  assert.match(tool.description, /attached_draft_exists/)
+  assert.match(tool.description, /fails with error code/)
 })
 
 test('glab MCP: only explicitly reviewed reads and the on-demand loader pass', () => {

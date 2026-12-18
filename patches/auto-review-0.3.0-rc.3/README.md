@@ -15,8 +15,10 @@ installed DSH 0.3.0-rc.3 runtime.
 
 ## API adaptations from upstream
 
-The installed 0.3.0-rc.3 uses `ctx.tools.get(name, scope)` instead of the upstream's
-`ctx.tools.executable(name, scope, toolSet)`. The overlay uses the installed API.
+The installed 0.3.0-rc.3 exposes the actual scoped tool definition as
+`exec.definition`. The overlay checks that value instead of the upstream's
+`ctx.tools.executable(name, scope, toolSet)`, so Native and PTC inner calls both
+use the definition selected before policy, including unmarked scoped shadows.
 
 ## Files
 
