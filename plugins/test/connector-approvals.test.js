@@ -103,19 +103,185 @@ test('the GitLab reads the verb rule gets wrong pass by default; GitLab writes s
   assert.equal(decide({ name: 'mcp__other__get_merge_request' }, defaults).action, 'ask')
 })
 
+test('GitHub reads pass even when their nouns are write verbs; GitHub writes still ask', () => {
+  const defaults = { ...Config({}), chromeEnabled: true }
+  const reads = [
+    'get_commit', 'get_file_contents', 'get_label', 'get_latest_release', 'get_me', 'get_release_by_tag', 'get_tag',
+    'get_team_members', 'get_teams', 'issue_read', 'list_branches', 'list_commits', 'list_issue_fields',
+    'list_issue_types', 'list_issues', 'list_pull_requests', 'list_releases', 'list_repository_collaborators',
+    'list_tags', 'pull_request_read', 'search_code', 'search_commits', 'search_issues', 'search_pull_requests',
+    'search_repositories', 'search_users', 'ui_get',
+  ]
+  for (const tool of reads) assert.equal(decide({ name: `mcp__github__${tool}` }, defaults).action, 'pass', tool)
+  for (const tool of ['add_issue_comment', 'create_branch', 'create_issue', 'create_or_update_file', 'create_pull_request', 'create_tag', 'delete_file', 'merge_pull_request', 'run_secret_scanning', 'update_issue']) {
+    assert.equal(decide({ name: `mcp__github__${tool}` }, defaults).action, 'ask', tool)
+  }
+  assert.equal(decide({ name: 'mcp__other__get_tag' }, defaults).action, 'ask')
+})
+
+test('Slack drafts pass without posting; messages, schedules and other Slack writes still ask', () => {
+  const defaults = { ...Config({}), chromeEnabled: true }
+  assert.equal(decide({ name: 'mcp__slack__slack_send_message_draft' }, defaults).action, 'pass')
+  for (const tool of ['slack_send_message', 'slack_schedule_message', 'slack_create_canvas', 'slack_update_canvas', 'slack_complete_file_upload', 'slack_create_list', 'slack_update_list', 'slack_add_list_record', 'slack_update_list_record', 'slack_add_list_comment', 'slack_update_list_comment', 'slack_create_conversation', 'slack_add_reaction']) {
+    assert.equal(decide({ name: `mcp__slack__${tool}` }, defaults).action, 'ask', tool)
+  }
+  assert.equal(decide({ name: 'mcp__other__slack_send_message_draft' }, defaults).action, 'ask')
+  const explicit = { ...defaults, askTools: ['mcp__slack__slack_send_message_draft'] }
+  assert.equal(decide({ name: 'mcp__slack__slack_send_message_draft' }, explicit).action, 'ask')
+})
+
 test('glab MCP: only explicitly reviewed reads and the on-demand loader pass', () => {
   const defaults = { ...Config({}), chromeEnabled: true }
   const reads = [
     'load_tools',
     'glab_mr_list', 'glab_mr_view', 'glab_mr_diff', 'glab_mr_approvers', 'glab_mr_issues',
     'glab_issue_list', 'glab_issue_view', 'glab_ci_list', 'glab_ci_get', 'glab_ci_status',
-    'glab_repo_list', 'glab_repo_search', 'glab_repo_view', 'glab_version',
+    'glab_ci_trace', 'glab_incident_list', 'glab_iteration_list', 'glab_label_list',
+    'glab_release_list', 'glab_release_view', 'glab_repo_contributors',
+    'glab_repo_list', 'glab_repo_search', 'glab_repo_view', 'glab_schedule_list',
+    'glab_todo_list', 'glab_user_events', 'glab_version',
   ]
   for (const tool of reads) assert.equal(decide({ name: `mcp__gitlab__${tool}` }, defaults).action, 'pass', tool)
-  for (const tool of ['glab_api', 'glab_mr_update', 'glab_mr_merge', 'glab_ci_artifact', 'glab_release_download', 'glab_securefile_get', 'glab_token_list', 'glab_mcp_serve', 'glab_auth_status', 'glab_ci_lint', 'glab_ci_config_compile', 'glab_ci_trace', 'glab_user_events', 'glab_todo_list', 'glab_incident_list', 'glab_incident_view', 'glab_issue_board_view', 'glab_iteration_list', 'glab_label_get', 'glab_label_list', 'glab_milestone_get', 'glab_milestone_list', 'glab_release_list', 'glab_release_view', 'glab_repo_contributors', 'glab_schedule_list', 'glab_search_semantic', 'glab_future_read']) {
+  for (const tool of ['glab_api', 'glab_incident_view', 'glab_issue_board_view', 'glab_label_get', 'glab_milestone_get', 'glab_milestone_list', 'glab_search_semantic', 'glab_mr_update', 'glab_mr_merge', 'glab_ci_artifact', 'glab_release_download', 'glab_securefile_get', 'glab_token_list', 'glab_mcp_serve', 'glab_auth_status', 'glab_ci_lint', 'glab_ci_config_compile', 'glab_future_read']) {
     assert.equal(decide({ name: `mcp__gitlab__${tool}` }, defaults).action, 'ask', tool)
   }
   assert.equal(decide({ name: 'mcp__other__glab_mr_list' }, defaults).action, 'ask')
+})
+
+test('glab API passes only the reviewed user endpoint as a bodyless GET or HEAD', () => {
+  const defaults = { ...Config({}), chromeEnabled: true }
+  const api = (args) => ({ name: 'mcp__gitlab__glab_api', arguments: args })
+  for (const args of [
+    { args: ['user'] },
+    { args: ['user'], flags: { method: 'GET', include: true, paginate: true, silent: false, output: 'ndjson' }, limit: 50, offset: 0 },
+    { args: ['user'], flags: { method: 'HEAD' } },
+  ]) {
+    assert.equal(decide(api(args), defaults).action, 'pass', JSON.stringify(args))
+  }
+  for (const args of [
+    {},
+    { args: [] },
+    { args: ['user', 'projects'] },
+    { args: ['--delete'] },
+    { args: ['projects/123/releases'] },
+    { args: ['projects/:fullpath/repository/branches/main'] },
+    { args: ['personal_access_tokens'] },
+    { args: ['projects/123/variables'] },
+    { args: ['projects/123/secure_files/1/download'] },
+    { args: ['projects/123/ci/lint?dry_run=true&include_jobs=true'] },
+    { args: ['https://evil.example/user'] },
+    { args: ['//evil.example/user'] },
+    { args: ['user'], flags: { method: 'POST' } },
+    { args: ['user'], flags: { method: 'PUT' } },
+    { args: ['user'], flags: { method: 'PATCH' } },
+    { args: ['user'], flags: { method: 'DELETE' } },
+    { args: ['user'], flags: { method: 'GET', field: ['query=@/etc/passwd'] } },
+    { args: ['user'], flags: { method: 'GET', raw_field: ['query=x'] } },
+    { args: ['user'], flags: { form: ['file=@/etc/passwd'] } },
+    { args: ['user'], flags: { input: '/etc/passwd' } },
+    { args: ['user'], flags: { hostname: 'evil.example' } },
+    { args: ['user'], flags: { header: ['X-HTTP-Method-Override: POST'] } },
+    { args: ['user'], flags: { include: 'true' } },
+    { args: ['user'], flags: { paginate: 1 } },
+    { args: ['user'], flags: { output: 'text' } },
+    { args: ['user'], limit: 1e100 },
+    { args: ['user'], offset: 1e100 },
+    { args: ['user'], unexpected: true },
+  ]) {
+    assert.equal(decide(api(args), defaults).action, 'ask', JSON.stringify(args))
+  }
+})
+
+test('glab MCP: reviewed read tools validate their actual positional schemas', () => {
+  const defaults = { ...Config({}), chromeEnabled: true }
+  for (const [tool, positional] of [
+    ['glab_ci_trace', '123'],
+    ['glab_ci_trace', 'lint'],
+    ['glab_incident_view', '7'],
+    ['glab_label_get', '42'],
+    ['glab_milestone_get', '4'],
+    ['glab_release_view', 'v1.2.3'],
+  ]) {
+    assert.equal(decide({ name: `mcp__gitlab__${tool}`, arguments: { args: [positional] } }, defaults).action, 'pass', tool)
+    assert.equal(decide({ name: `mcp__gitlab__${tool}`, arguments: { args: [positional, 'delete'] } }, defaults).action, 'ask', tool)
+  }
+  for (const tool of ['glab_incident_view', 'glab_label_get', 'glab_milestone_get']) {
+    assert.equal(decide({ name: `mcp__gitlab__${tool}`, arguments: { args: ['not-an-id'] } }, defaults).action, 'ask', tool)
+    assert.equal(decide({ name: `mcp__gitlab__${tool}`, arguments: { args: [7] } }, defaults).action, 'ask', tool)
+  }
+  for (const tool of ['glab_ci_trace', 'glab_todo_list', 'glab_release_list']) {
+    assert.equal(decide({ name: `mcp__gitlab__${tool}`, arguments: null }, defaults).action, 'ask', tool)
+  }
+  for (const tool of ['glab_incident_list', 'glab_iteration_list', 'glab_label_list', 'glab_milestone_list', 'glab_release_list', 'glab_repo_contributors', 'glab_schedule_list', 'glab_search_semantic', 'glab_todo_list', 'glab_user_events']) {
+    assert.equal(decide({ name: `mcp__gitlab__${tool}`, arguments: { args: ['unexpected'] } }, defaults).action, 'ask', tool)
+  }
+})
+
+test('glab MCP: new read tools accept only their documented read flags', () => {
+  const defaults = { ...Config({}), chromeEnabled: true }
+  const call = (tool, flags) => ({ name: `mcp__gitlab__${tool}`, arguments: { flags } })
+  assert.equal(decide(call('glab_ci_trace', { branch: 'main', pipeline_id: 1 }), defaults).action, 'pass')
+  for (const flags of [{ output: 'json' }, { page: 1 }, { live: true }, { pipeline_id: 0 }]) {
+    assert.equal(decide(call('glab_ci_trace', flags), defaults).action, 'ask', JSON.stringify(flags))
+  }
+  assert.equal(decide(call('glab_repo_contributors', { repo: 'gitlab-org/cli', order: 'commits', sort: 'desc' }), defaults).action, 'pass')
+  assert.equal(decide(call('glab_repo_contributors', { repo: 'https://evil.example/group/project' }), defaults).action, 'ask')
+  assert.equal(decide(call('glab_repo_contributors', { repo: 'git@evil.example:group/project' }), defaults).action, 'ask')
+  assert.equal(decide(call('glab_repo_contributors', { repo: '~/group/project' }), defaults).action, 'ask')
+  assert.equal(decide(call('glab_user_events', { all: true, output: 'json', page: 1, per_page: 100 }), defaults).action, 'pass')
+  assert.equal(decide(call('glab_user_events', { repo: 'gitlab-org/cli' }), defaults).action, 'ask')
+  assert.equal(decide(call('glab_todo_list', { action: 'assigned', state: 'pending', type: 'Issue' }), defaults).action, 'pass')
+  for (const [tool, flags] of [
+    ['glab_todo_list', { state: 'delete' }],
+    ['glab_todo_list', { action: 'drop' }],
+    ['glab_todo_list', { type: 'Delete' }],
+    ['glab_repo_contributors', { order: 'delete' }],
+    ['glab_repo_contributors', { sort: 'drop' }],
+    ['glab_incident_list', { order: 'delete' }],
+    ['glab_incident_list', { sort: 'drop' }],
+    ['glab_incident_list', { in: 'delete' }],
+    ['glab_incident_list', { group: 'git@evil.example:group' }],
+    ['glab_incident_list', { group: '~/group' }],
+    ['glab_incident_list', { group: 'group:sub' }],
+    ['glab_incident_list', { jq: '. | .[]' }],
+  ]) {
+    assert.equal(decide(call(tool, flags), defaults).action, 'ask', `${tool} ${JSON.stringify(flags)}`)
+  }
+  assert.equal(decide(call('glab_incident_view', { comments: true, system_logs: true, page: 1, per_page: 100 }), defaults).action, 'ask', 'the required incident ID is still required with flags')
+  assert.equal(decide({ name: 'mcp__gitlab__glab_incident_view', arguments: { args: ['7'], flags: { comments: true, system_logs: true, page: 1, per_page: 100 } } }, defaults).action, 'pass')
+  assert.equal(decide({ name: 'mcp__gitlab__glab_incident_view', arguments: { args: ['7'], flags: { web: true } } }, defaults).action, 'ask')
+  assert.equal(decide(call('glab_release_view', { web: true }), defaults).action, 'ask')
+})
+
+test('glab MCP: semantic and milestone reads enforce required flags and relationships', () => {
+  const defaults = { ...Config({}), chromeEnabled: true }
+  const call = (tool, flags) => ({ name: `mcp__gitlab__${tool}`, arguments: { flags } })
+  assert.equal(decide(call('glab_search_semantic', { query: 'approval classifier', limit: 0, knn: 100 }), defaults).action, 'pass')
+  for (const flags of [{}, { query: '' }, { query: 'x', limit: 101 }, { query: 'x', knn: -1 }, { query: 'x', directory_path: 1 }]) {
+    assert.equal(decide(call('glab_search_semantic', flags), defaults).action, 'ask', JSON.stringify(flags))
+  }
+  for (const tool of ['glab_milestone_get', 'glab_milestone_list']) {
+    const scoped = (flags) => tool === 'glab_milestone_get'
+      ? { name: `mcp__gitlab__${tool}`, arguments: { args: ['4'], flags } }
+      : call(tool, flags)
+    assert.equal(decide(scoped({ project: 'gitlab-org/cli' }), defaults).action, 'pass', tool)
+    assert.equal(decide(scoped({ group: 'gitlab-org' }), defaults).action, 'pass', tool)
+    assert.equal(decide(scoped({ project: 'gitlab-org/cli', group: 'gitlab-org' }), defaults).action, 'ask', tool)
+  }
+  assert.equal(decide(call('glab_milestone_list', { project: 'gitlab-org/cli', state: 'active' }), defaults).action, 'pass')
+  assert.equal(decide(call('glab_milestone_list', { project: 'gitlab-org/cli', state: 'delete' }), defaults).action, 'ask')
+  assert.equal(decide(call('glab_incident_list', { in: 'title,description', order: 'updated_at', sort: 'asc' }), defaults).action, 'pass')
+  assert.equal(decide(call('glab_incident_list', { epic: 0, group: 'gitlab-org' }), defaults).action, 'pass')
+  assert.equal(decide(call('glab_incident_list', { epic: 1, group: 'gitlab-org', page: 1 }), defaults).action, 'pass')
+  for (const flags of [
+    { author: 'a', not_author: 'b' },
+    { assignee: 'a', not_assignee: 'b' },
+    { output: 'json', output_format: 'ids' },
+    { epic: 1 },
+    { epic: 1, group: 'gitlab-org', page: 2 },
+  ]) {
+    assert.equal(decide(call('glab_incident_list', flags), defaults).action, 'ask', JSON.stringify(flags))
+  }
 })
 
 test('glab MCP: read-only names still validate every argument', () => {
@@ -133,9 +299,12 @@ test('glab MCP: read-only names still validate every argument', () => {
     { flags: { 'per-page': 1 } },
     { flags: { per_page: -1 } },
     { flags: { per_page: 1.5 } },
+    { flags: { per_page: 1e100 } },
     { flags: { per_page: 101 } },
     { flags: { output: '/tmp/result.json' } },
     { flags: { repo: 'https://evil.example/group/project' } },
+    { flags: { repo: 'git@evil.example:group/project' } },
+    { flags: { repo: '~/group/project' } },
     { flags: { repo: '--evil' } },
     { flags: { repo: 'group/..' } },
     { flags: { repo: 'group/../project' } },
