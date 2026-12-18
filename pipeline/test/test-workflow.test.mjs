@@ -42,3 +42,8 @@ test('every desktop leg passes its matrix shard to the e2e runner', () => {
 test('workflow conditions reject unsupported clauses', () => {
   assert.throws(() => runsIn({ if: "matrix.shards == 'desktop'" }, { suite: 'desktop' }), /unsupported if clause/)
 })
+
+test('pipeline timeout covers the real apply operation', () => {
+  assert.match(readFileSync(join(repo, 'pipeline/test/pipeline.test.mjs'), 'utf8'), /timeout: 900_000/)
+  assert.match(scripts['test:pipeline'], /--test-timeout=900000/)
+})
