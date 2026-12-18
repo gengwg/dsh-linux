@@ -119,15 +119,11 @@ test('GitHub reads pass even when their nouns are write verbs; GitHub writes sti
   assert.equal(decide({ name: 'mcp__other__get_tag' }, defaults).action, 'ask')
 })
 
-test('Slack drafts pass without posting; messages, schedules and other Slack writes still ask', () => {
+test('Slack drafts still ask along with messages, schedules and other Slack writes', () => {
   const defaults = { ...Config({}), chromeEnabled: true }
-  assert.equal(decide({ name: 'mcp__slack__slack_send_message_draft' }, defaults).action, 'pass')
-  for (const tool of ['slack_send_message', 'slack_schedule_message', 'slack_create_canvas', 'slack_update_canvas', 'slack_complete_file_upload', 'slack_create_list', 'slack_update_list', 'slack_add_list_record', 'slack_update_list_record', 'slack_add_list_comment', 'slack_update_list_comment', 'slack_create_conversation', 'slack_add_reaction']) {
+  for (const tool of ['slack_send_message_draft', 'slack_send_message', 'slack_schedule_message', 'slack_create_canvas', 'slack_update_canvas', 'slack_complete_file_upload', 'slack_create_list', 'slack_update_list', 'slack_add_list_record', 'slack_update_list_record', 'slack_add_list_comment', 'slack_update_list_comment', 'slack_create_conversation', 'slack_add_reaction']) {
     assert.equal(decide({ name: `mcp__slack__${tool}` }, defaults).action, 'ask', tool)
   }
-  assert.equal(decide({ name: 'mcp__other__slack_send_message_draft' }, defaults).action, 'ask')
-  const explicit = { ...defaults, askTools: ['mcp__slack__slack_send_message_draft'] }
-  assert.equal(decide({ name: 'mcp__slack__slack_send_message_draft' }, explicit).action, 'ask')
 })
 
 test('glab MCP: only explicitly reviewed reads and the on-demand loader pass', () => {
@@ -184,6 +180,8 @@ test('glab API passes only the reviewed user endpoint as a bodyless GET or HEAD'
     { args: ['user'], flags: { include: 'true' } },
     { args: ['user'], flags: { paginate: 1 } },
     { args: ['user'], flags: { output: 'text' } },
+    { args: ['user'], limit: 1e100 },
+    { args: ['user'], offset: 1e100 },
     { args: ['user'], unexpected: true },
   ]) {
     assert.equal(decide(api(args), defaults).action, 'ask', JSON.stringify(args))
@@ -238,6 +236,10 @@ test('glab MCP: new read tools accept only their documented read flags', () => {
     ['glab_incident_list', { order: 'delete' }],
     ['glab_incident_list', { sort: 'drop' }],
     ['glab_incident_list', { in: 'delete' }],
+    ['glab_incident_list', { group: 'git@evil.example:group' }],
+    ['glab_incident_list', { group: '~/group' }],
+    ['glab_incident_list', { group: 'group:sub' }],
+    ['glab_incident_list', { jq: '. | .[]' }],
   ]) {
     assert.equal(decide(call(tool, flags), defaults).action, 'ask', `${tool} ${JSON.stringify(flags)}`)
   }
@@ -266,6 +268,7 @@ test('glab MCP: semantic and milestone reads enforce required flags and relation
   assert.equal(decide(call('glab_milestone_list', { project: 'gitlab-org/cli', state: 'delete' }), defaults).action, 'ask')
   assert.equal(decide(call('glab_incident_list', { in: 'title,description', order: 'updated_at', sort: 'asc' }), defaults).action, 'pass')
   assert.equal(decide(call('glab_incident_list', { epic: 0, group: 'gitlab-org' }), defaults).action, 'pass')
+  assert.equal(decide(call('glab_incident_list', { epic: 1, group: 'gitlab-org', page: 1 }), defaults).action, 'pass')
   for (const flags of [
     { author: 'a', not_author: 'b' },
     { assignee: 'a', not_assignee: 'b' },
@@ -292,6 +295,7 @@ test('glab MCP: read-only names still validate every argument', () => {
     { flags: { 'per-page': 1 } },
     { flags: { per_page: -1 } },
     { flags: { per_page: 1.5 } },
+    { flags: { per_page: 1e100 } },
     { flags: { per_page: 101 } },
     { flags: { output: '/tmp/result.json' } },
     { flags: { repo: 'https://evil.example/group/project' } },
