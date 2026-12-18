@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { apply } from '../src/slack-thread-fallback.js'
+import { apply, Config } from '../src/slack-thread-fallback.js'
 
 const CHANNEL = 'C0123456789'
 const PARENT = String(179608451 * 10) + '.652169'
@@ -20,7 +20,7 @@ const firstPage = [
 const otherPage = block(`${baseSeconds + 20}.000001`, `${baseSeconds}.999999`, 1)
 const targetPage = block(TARGET, PARENT, 1)
 
-async function harness({ pages = [], privateChannels = [CHANNEL], maxSearchPages = 4, searchFailure, retryResult = failure, emptyResult = false, retryDelayMs = 0, onDelay } = {}) {
+async function harness({ pages = [], privateChannels = [CHANNEL], maxSearchPages = 4, searchFailure, retryResult = failure, emptyResult = false, missingRetryResult = false, retryDelayMs = 0, onDelay, realDelay = false } = {}) {
   const listeners = []
   const searches = []
   const threadCalls = []
@@ -35,7 +35,8 @@ async function harness({ pages = [], privateChannels = [CHANNEL], maxSearchPages
         const call = input.calls[0]
         const args = JSON.parse(call.arguments)
         if (call.name === 'mcp__slack__slack_read_thread') {
-          threadCalls.push({ name: call.name, args })
+          threadCalls.push({ id: call.id, name: call.name, args })
+          if (missingRetryResult) return { results: [], additionalContexts: [], concluded: false }
           const result = await listeners[0](exec({ callId: call.id, arguments: args }), async () => retryResult)
           return { results: [{ callId: call.id, result }], additionalContexts: [], concluded: false }
         }
@@ -71,7 +72,7 @@ async function harness({ pages = [], privateChannels = [CHANNEL], maxSearchPages
     retryDelayMs,
     maxSearchPages,
     privateSearchChannels: privateChannels,
-  }, { delay: onDelay ?? (async () => {}) })
+  }, { delay: onDelay ?? (realDelay ? undefined : async () => {}) })
   return { wrapper: listeners[0], searches, threadCalls }
 }
 
@@ -235,4 +236,36 @@ test('an empty search batch surfaces a distinct search error', async () => {
   assert.equal(result.isError, true)
   assert.match(result.error.message, /Slack search returned no result/)
   assert.equal(searches.length, 1)
+})
+
+test('missing call IDs get unique retry identifiers', async () => {
+  const { wrapper: first, threadCalls: firstCalls } = await harness({ pages: [{ text: block(PARENT, PARENT, 1, 0) }] })
+  await first(exec({ callId: undefined }), async () => failure)
+  const { wrapper: second, threadCalls: secondCalls } = await harness({ pages: [{ text: block(PARENT, PARENT, 1, 0) }] })
+  await second(exec({ callId: undefined }), async () => failure)
+  assert.notEqual(firstCalls[0].id, secondCalls[0].id)
+})
+
+test('missing retry results become a structured error instead of TypeError', async () => {
+  const { wrapper } = await harness({ missingRetryResult: true, maxSearchPages: 1, pages: [{ text: block(PARENT, PARENT, 1) }] })
+  const result = await wrapper(exec(), async () => failure)
+  assert.equal(result.isError, true)
+  assert.match(result.error.message, /Slack thread retry returned no result/)
+})
+
+test('retry delay removes its abort listener after firing', async () => {
+  const { wrapper } = await harness({ retryResult: success, retryDelayMs: 1, realDelay: true })
+  const signal = {
+    aborted: false,
+    listener: null,
+    addEventListener(name, listener) { if (name === 'abort') this.listener = listener },
+    removeEventListener(name, listener) { if (name === 'abort' && this.listener === listener) this.listener = null },
+  }
+  const result = await wrapper(exec({ signal }), async () => failure)
+  assert.equal(result.isError, false)
+  assert.equal(signal.listener, null)
+})
+
+test('private search channel config rejects malformed IDs', () => {
+  assert.throws(() => Config.parse({ privateSearchChannels: ['bad channel'] }))
 })

@@ -1,4 +1,5 @@
 import z from '@deepseek-ai/schemastery'
+import { randomUUID } from 'node:crypto'
 
 export const name = 'dsh-linux-slack-thread-fallback'
 export const inject = ['tools']
@@ -7,7 +8,7 @@ export const Config = z.object({
   retryAttempts: z.number().step(1).min(1).max(5).default(3),
   retryDelayMs: z.number().min(0).max(10_000).default(250),
   maxSearchPages: z.number().step(1).min(1).max(100).default(20),
-  privateSearchChannels: z.array(z.string()).default([]),
+  privateSearchChannels: z.array(z.string().pattern(/^[CGD][A-Z0-9]+$/)).default([]),
 })
 
 const THREAD_TOOL = 'mcp__slack__slack_read_thread'
@@ -49,11 +50,15 @@ function searchPageValue(result) {
 function delay(ms, signal) {
   if (ms === 0 || signal.aborted) return Promise.resolve()
   return new Promise((resolve) => {
-    const timer = setTimeout(resolve, ms)
-    signal.addEventListener('abort', () => {
+    const onAbort = () => {
       clearTimeout(timer)
       resolve()
-    }, { once: true })
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    signal.addEventListener('abort', onAbort, { once: true })
   })
 }
 
@@ -72,6 +77,7 @@ export async function apply(ctx, config, internals = {}) {
   const retryCallIds = new Set()
 
   async function searchThread(exec, target) {
+    // Public-and-private search is restricted to explicitly allowlisted channels.
     const searchName = config.privateSearchChannels.includes(target.channel) ? PRIVATE_SEARCH : PUBLIC_SEARCH
     const afterMs = Number(target.messageTs) * 1000 - ONE_DAY_MS
     if (!Number.isFinite(afterMs)) return { messages: [], complete: false }
@@ -127,7 +133,10 @@ export async function apply(ctx, config, internals = {}) {
       }
       if (expected > 0 && messages.size >= expected) return { messages: [...messages.values()], complete: true }
       const next = String(page.pagination ?? '').match(/cursor `([^`]+)`/)?.[1]
-      if (!next || next === cursor) break
+      if (!next || next === cursor) {
+        ctx.logger?.warn?.('slack-thread-fallback: search pagination ended before the thread was complete')
+        break
+      }
       cursor = next
     }
     return { messages: [...messages.values()], complete: expected > 0 && messages.size >= expected }
@@ -143,7 +152,7 @@ export async function apply(ctx, config, internals = {}) {
       if (attempt === 0) {
         result = await next()
       } else {
-        const callId = `slack-thread-retry-${exec.callId ?? 'call'}-${attempt}`
+        const callId = `slack-thread-retry-${exec.callId ?? randomUUID()}-${attempt}`
         retryCallIds.add(callId)
         try {
           result = (await execute({
@@ -158,6 +167,13 @@ export async function apply(ctx, config, internals = {}) {
           })).results[0]?.result
         } finally {
           retryCallIds.delete(callId)
+        }
+      }
+      if (!result) {
+        return {
+          isError: true,
+          error: { message: 'Slack thread retry returned no result' },
+          content: [{ type: 'text', text: 'Slack thread retry returned no result' }],
         }
       }
       if (!result.isError) return result
