@@ -25,6 +25,11 @@ export const GRAFANA_READ_TOOLS = [
 export const GITHUB_READ_TOOLS = ['get_commit', 'get_label', 'get_latest_release', 'get_release_by_tag', 'get_tag']
   .map((tool) => `mcp__github__${tool}`)
 
+// Slack saves this draft only in the user's Drafts & sent. It does not post or
+// notify, and the connector refuses to replace an existing attached draft.
+export const SLACK_UNSHARED_WRITE_TOOLS = ['slack_send_message_draft']
+  .map((tool) => `mcp__slack__${tool}`)
+
 // GitLab reads the verb rule gets wrong: "merge" and "commit" are write verbs,
 // "validate" is unknown. validate_ci_file only lints the YAML it is given.
 export const GITLAB_READ_TOOLS = ['list_merge_requests', 'get_merge_request', 'get_commit', 'validate_ci_file']
@@ -223,7 +228,7 @@ function glabArgumentsAreReads(exec, tool) {
 export const Config = z.object({
   trustedServers: z.array(z.string()).default(['memory'])
     .description('MCP server names whose tools never ask, such as the local memory store.'),
-  readTools: z.array(z.string()).default([...GRAFANA_READ_TOOLS, ...GITHUB_READ_TOOLS, ...GITLAB_READ_TOOLS, ...GLAB_READ_TOOLS])
+  readTools: z.array(z.string()).default([...GRAFANA_READ_TOOLS, ...GITHUB_READ_TOOLS, ...SLACK_UNSHARED_WRITE_TOOLS, ...GITLAB_READ_TOOLS, ...GLAB_READ_TOOLS])
     .description('Full tool names (mcp__server__tool) to treat as reads regardless of their name.'),
   askTools: z.array(z.string()).default([])
     .description('Full tool names that always ask, even when their name looks like a read.'),

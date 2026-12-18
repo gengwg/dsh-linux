@@ -119,11 +119,15 @@ test('GitHub reads pass even when their nouns are write verbs; GitHub writes sti
   assert.equal(decide({ name: 'mcp__other__get_tag' }, defaults).action, 'ask')
 })
 
-test('Slack drafts still ask along with messages, schedules and other Slack writes', () => {
+test('Slack drafts pass without posting; messages, schedules and other Slack writes still ask', () => {
   const defaults = { ...Config({}), chromeEnabled: true }
-  for (const tool of ['slack_send_message_draft', 'slack_send_message', 'slack_schedule_message', 'slack_create_canvas', 'slack_update_canvas', 'slack_complete_file_upload', 'slack_create_list', 'slack_update_list', 'slack_add_list_record', 'slack_update_list_record', 'slack_add_list_comment', 'slack_update_list_comment', 'slack_create_conversation', 'slack_add_reaction']) {
+  assert.equal(decide({ name: 'mcp__slack__slack_send_message_draft' }, defaults).action, 'pass')
+  for (const tool of ['slack_send_message', 'slack_schedule_message', 'slack_create_canvas', 'slack_update_canvas', 'slack_complete_file_upload', 'slack_create_list', 'slack_update_list', 'slack_add_list_record', 'slack_update_list_record', 'slack_add_list_comment', 'slack_update_list_comment', 'slack_create_conversation', 'slack_add_reaction']) {
     assert.equal(decide({ name: `mcp__slack__${tool}` }, defaults).action, 'ask', tool)
   }
+  assert.equal(decide({ name: 'mcp__other__slack_send_message_draft' }, defaults).action, 'ask')
+  const explicit = { ...defaults, askTools: ['mcp__slack__slack_send_message_draft'] }
+  assert.equal(decide({ name: 'mcp__slack__slack_send_message_draft' }, explicit).action, 'ask')
 })
 
 test('glab MCP: only explicitly reviewed reads and the on-demand loader pass', () => {
