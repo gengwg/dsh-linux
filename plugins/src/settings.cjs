@@ -6,7 +6,7 @@
 // CommonJS on purpose: the bundle's !!js expressions require() it while the
 // context plugin imports it, and Node refuses require() of an ES module that
 // is still loading (ERR_REQUIRE_ESM_RACE_CONDITION).
-const { readFileSync, writeFileSync, mkdirSync, renameSync } = require('node:fs')
+const { closeSync, openSync, readFileSync, writeFileSync, mkdirSync, renameSync, statSync, unlinkSync } = require('node:fs')
 const { homedir } = require('node:os')
 const { dirname, isAbsolute, join } = require('node:path')
 
@@ -47,18 +47,50 @@ function settingsPath(env = process.env) {
 function readSettings(env = process.env) {
   // A hand-edited file holding null, a list or a number must not break the profile's !!js rows.
   let value
-  try { value = JSON.parse(readFileSync(settingsPath(env), 'utf8')) } catch { return {} }
-  return value && typeof value === 'object' && !Array.isArray(value) ? value : {}
+  try { value = JSON.parse(readFileSync(settingsPath(env), 'utf8')) }
+  catch (error) {
+    if (error?.code === 'ENOENT') return {}
+    throw new Error(`Unable to read dsh-linux settings.json: ${error instanceof Error ? error.message : String(error)}`)
+  }
+  if (value && typeof value === 'object' && !Array.isArray(value)) return value
+  throw new Error('dsh-linux settings.json must contain a JSON object')
+}
+
+function acquireSettingsLock(path) {
+  const lockPath = `${path}.lock`
+  const wait = new Int32Array(new SharedArrayBuffer(4))
+  for (let attempt = 0; attempt < 50; attempt++) {
+    try {
+      const fd = openSync(lockPath, 'wx', 0o600)
+      return () => { closeSync(fd); unlinkSync(lockPath) }
+    } catch (error) {
+      if (error?.code !== 'EEXIST') throw error
+      try {
+        if (Date.now() - statSync(lockPath).mtimeMs > 30000) {
+          unlinkSync(lockPath)
+          continue
+        }
+      } catch (statError) {
+        if (statError?.code === 'ENOENT') continue
+        throw statError
+      }
+      Atomics.wait(wait, 0, 0, 10)
+    }
+  }
+  throw new Error('another process is updating dsh-linux settings.json')
 }
 
 function writeSettings(change, env = process.env) {
   const path = settingsPath(env)
-  const next = { ...readSettings(env), ...change }
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
-  const tmp = `${path}.${process.pid}.tmp`
-  writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 })
-  renameSync(tmp, path)
-  return next
+  const release = acquireSettingsLock(path)
+  try {
+    const next = { ...readSettings(env), ...change }
+    const tmp = `${path}.${process.pid}.tmp`
+    writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 })
+    renameSync(tmp, path)
+    return next
+  } finally { release() }
 }
 
 /** A local Ollama server's OpenAI-compatible route, serving the chosen model. */
@@ -82,7 +114,7 @@ function defaultModel(env = process.env) {
 
 const DEFAULT_COMPACTION_SETTINGS = Object.freeze({ auto: true, thresholdRatio: 0.75, headroomTokens: 65536, retainRatio: 0.16 })
 const COMPACTION_FIELDS = ['auto', 'thresholdRatio', 'headroomTokens', 'retainRatio']
-let warnedInvalidCompaction = false
+let lastCompactionWarning
 
 function validateCompactionSettings(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('compaction settings must be an object')
@@ -110,12 +142,13 @@ function validateCompactionSettings(value) {
 }
 
 function compactionSettings(env = process.env, { onInvalid } = {}) {
-  try { return validateCompactionSettings(readSettings(env).compaction ?? DEFAULT_COMPACTION_SETTINGS) }
+  const stored = readSettings(env).compaction
+  try { return validateCompactionSettings(stored ?? DEFAULT_COMPACTION_SETTINGS) }
   catch (error) {
     const message = `dsh-linux: invalid compaction settings, using defaults: ${error instanceof Error ? error.message : String(error)}`
     if (onInvalid) onInvalid(message)
-    else if (!warnedInvalidCompaction) {
-      warnedInvalidCompaction = true
+    else if (lastCompactionWarning !== message) {
+      lastCompactionWarning = message
       console.warn(message)
     }
     return { ...DEFAULT_COMPACTION_SETTINGS }

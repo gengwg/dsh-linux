@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, statSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { detectProvider, writeSettings, readSettings, llmProviders, defaultModel, DEFAULT_MODEL, settingsPath, oncallSettings, DEFAULT_COMPACTION_SETTINGS, compactionSettings, validateCompactionSettings, writeCompactionSettings } from '../src/settings.js'
@@ -44,20 +44,33 @@ test('route generation leaves provider retry policies unchanged', () => {
   } finally { rmSync(home, { recursive: true, force: true }) }
 })
 
-test('a settings file that is not an object reads as empty', async () => {
-  const { mkdtempSync, mkdirSync: mk, writeFileSync: wf, rmSync: rm } = await import('node:fs')
-  const { tmpdir } = await import('node:os')
-  const { join: j } = await import('node:path')
-  const dir = mkdtempSync(j(tmpdir(), 'settings-null-'))
+test('a missing settings file reads empty; malformed and non-object files fail closed', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'settings-null-'))
   try {
-    mk(j(dir, 'dsh-linux'), { recursive: true })
-    for (const text of ['null', '[1]', '5', '"x"']) {
-      wf(j(dir, 'dsh-linux/settings.json'), text)
-      assert.deepEqual(readSettings({ XDG_CONFIG_HOME: dir }), {}, text)
-      assert.doesNotThrow(() => llmProviders({ XDG_CONFIG_HOME: dir }), text)
-      assert.doesNotThrow(() => defaultModel({ XDG_CONFIG_HOME: dir }), text)
+    assert.deepEqual(readSettings({ XDG_CONFIG_HOME: dir }), {})
+    mkdirSync(join(dir, 'dsh-linux'), { recursive: true })
+    for (const text of ['null', '[1]', '5', '"x"', '{bad']) {
+      writeFileSync(join(dir, 'dsh-linux/settings.json'), text)
+      assert.throws(() => readSettings({ XDG_CONFIG_HOME: dir }), /settings\.json/, text)
+      assert.throws(() => llmProviders({ XDG_CONFIG_HOME: dir }), /settings\.json/, text)
+      assert.throws(() => defaultModel({ XDG_CONFIG_HOME: dir }), /settings\.json/, text)
     }
-  } finally { rm(dir, { recursive: true, force: true }) }
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('a held settings lock rejects conflicting writes without losing the saved policy', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'compaction-lock-'))
+  const env = { HOME: dir, XDG_CONFIG_HOME: join(dir, '.config') }
+  const original = { auto: false, thresholdRatio: 0.6, headroomTokens: 32768, retainRatio: 0.1 }
+  const other = { auto: true, thresholdRatio: 0.7, headroomTokens: 16384, retainRatio: 0.12 }
+  try {
+    writeCompactionSettings(original, env)
+    mkdirSync(`${settingsPath(env)}.lock`)
+    assert.throws(() => writeCompactionSettings(other, env), /another process/)
+    assert.deepEqual(compactionSettings(env), original)
+    rmSync(`${settingsPath(env)}.lock`, { recursive: true })
+    assert.deepEqual(writeCompactionSettings(other, env), other)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
 test('oncall: an object turns the mode on; bad hosts are dropped, never fatal', () => {

@@ -8,7 +8,9 @@ const t = (key) => key
 
 function hooks(initial = {}) {
   let cursor = 0
+  let refCursor = 0
   const states = []
+  const refs = []
   const effects = []
   const React = {
     Fragment: 'Fragment',
@@ -19,9 +21,13 @@ function hooks(initial = {}) {
       return [states[index], (value) => { states[index] = typeof value === 'function' ? value(states[index]) : value }]
     },
     useEffect(fn) { effects.push(fn) },
-    useRef(value) { return { current: value } },
+    useRef(value) {
+      const index = refCursor++
+      if (!(index in refs)) refs[index] = { current: value }
+      return refs[index]
+    },
   }
-  return { React, states, effects, reset() { cursor = 0 } }
+  return { React, states, effects, reset() { cursor = 0; refCursor = 0 } }
 }
 
 async function loadClient(hook = hooks()) {
@@ -154,7 +160,7 @@ test('Save converts percentages and permits only one in-flight write', async () 
   let resolve
   const api = {
     async get() { throw new Error('unused') },
-    put(value) { writes.push(value); return new Promise((done) => { resolve = done }) },
+    put(value) { writes.push(value); return new Promise((done) => { resolve = () => done({ saved: true, restartRequired: true, compaction: value }) }) },
   }
   const tree = module._CompactionSettingsRow({ api, t })
   const save = one(tree, (node) => node.props?.variant === 'primary')
@@ -237,6 +243,28 @@ test('a failed initial GET disables writes and Retry loads the unseen policy', a
 
 test('headroom copy warns about route-specific invalid budgets', async () => {
   const { module } = await loadClient()
-  assert.match(module._compactionEn['compaction.headroomDescription'], /reduce|no usable pressure budget/i)
+  assert.match(module._compactionEn['compaction.headroomDescription'], /model-specific budget errors|no usable pressure budget/i)
   assert.match(module._compactionZh['compaction.headroomDescription'], /减少|降低|减小/)
+})
+
+test('fractional ratios survive loading and an auto-only save without rounding', async () => {
+  const hook = hooks()
+  const { module } = await loadClient(hook)
+  const writes = []
+  const api = {
+    async get() { return { auto: true, thresholdRatio: 0.754, headroomTokens: 32768, retainRatio: 0.164 } },
+    async put(value) { writes.push(value); return { saved: true, restartRequired: true, compaction: value } },
+  }
+  const tree = module._CompactionSettingsRow({ api, t })
+  hook.effects[0]()
+  await flush()
+  assert.deepEqual(JSON.parse(JSON.stringify(hook.states[0])), { auto: true, thresholdPercent: '75.4', headroomTokens: '32768', retainPercent: '16.4' })
+
+  const loadedTree = module._CompactionSettingsRow({ api, t })
+  one(loadedTree, (node) => typeof node.type === 'function' && node.props.checked !== undefined).props.onChange(false)
+  const editedTree = module._CompactionSettingsRow({ api, t })
+  const saveButton = one(editedTree, (node) => node.props?.variant === 'primary')
+  saveButton.props.onClick()
+  await flush()
+  assert.deepEqual(JSON.parse(JSON.stringify(writes)), [{ auto: false, thresholdRatio: 0.754, headroomTokens: 32768, retainRatio: 0.164 }])
 })

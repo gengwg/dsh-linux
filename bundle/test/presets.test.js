@@ -95,7 +95,7 @@ test('the composed profile evaluates the saved compaction policy', async () => {
 })
 
 class FixtureJs { constructor(src) { this.src = src } }
-const fixtureYamlOptions = { customTags: [{ tag: 'tag:yaml.org,2002:js', identify: (value) => value instanceof FixtureJs, resolve: (src) => new FixtureJs(src) }], lineWidth: 0, aliasDuplicateObjects: false }
+const fixtureYamlOptions = { customTags: [{ tag: 'tag:yaml.org,2002:js', identify: (value) => value instanceof FixtureJs, resolve: (src) => new FixtureJs(src), stringify: (item) => JSON.stringify(item.value.src) }], lineWidth: 0, aliasDuplicateObjects: false }
 const root = new URL('../..', import.meta.url).pathname
 const generator = new URL('../scripts/gen-presets.mjs', import.meta.url).pathname
 
@@ -135,4 +135,9 @@ test('generation rejects upstream retainTokens instead of emitting conflicting r
   try {
     assert.throws(() => execFileSync(process.execPath, [generator, scratch, output], { cwd: root, stdio: 'pipe' }), /retainTokens/)
   } finally { rmSync(scratch, { recursive: true, force: true }) }
+})
+
+test('fixture serialization preserves expression source', () => {
+  const value = YAML.parse(`disabled: !!js "process.platform === 'win32'"`, fixtureYamlOptions)
+  assert.match(YAML.stringify(value, fixtureYamlOptions), /process\.platform === 'win32'/)
 })

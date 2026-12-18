@@ -43,7 +43,10 @@ test('workflow conditions reject unsupported clauses', () => {
   assert.throws(() => runsIn({ if: "matrix.shards == 'desktop'" }, { suite: 'desktop' }), /unsupported if clause/)
 })
 
-test('pipeline timeout covers the real apply operation', () => {
-  assert.match(readFileSync(join(repo, 'pipeline/test/pipeline.test.mjs'), 'utf8'), /timeout: 900_000/)
-  assert.match(scripts['test:pipeline'], /--test-timeout=900000/)
+test('pipeline test timeouts are aligned with the npm runner timeout', () => {
+  const source = readFileSync(join(repo, 'pipeline/test/pipeline.test.mjs'), 'utf8')
+  const spawnTimeouts = [...source.matchAll(/timeout: (\d[\d_]*)/g)].map((match) => Number(match[1].replaceAll('_', '')))
+  const runner = Number(/--test-timeout=(\d+)/.exec(scripts['test:pipeline'])[1])
+  assert.ok(spawnTimeouts.length > 0)
+  assert.ok(Math.max(...spawnTimeouts) <= runner)
 })

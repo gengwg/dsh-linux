@@ -24,6 +24,7 @@ export function createCompactionSettingsFetch({ env = process.env } = {}) {
       return json({ saved: true, restartRequired: true, compaction })
     } catch (error) {
       const status = error instanceof HttpError ? error.status : 500
+      if (status === 500) console.error('dsh-linux compaction settings route failed', error)
       return json({ error: status === 500 ? 'Unable to read or save compaction settings. Try again.' : errorText(error) }, status)
     }
   }

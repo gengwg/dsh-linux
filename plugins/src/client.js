@@ -52,7 +52,7 @@ window.__ModuleLoader__.load({
       'compaction.headroom': 'Headroom (tokens)',
       'compaction.retain': 'Keep recent context',
       'compaction.triggerDescription': 'Pressure trigger: min(window × threshold, window − output reserve − headroom). More headroom means earlier compaction.',
-      'compaction.headroomDescription': 'Free space for output and summarization. Larger values compact earlier; if that leaves no usable pressure budget for your model, reduce it.',
+      'compaction.headroomDescription': 'Free space for output and summarization. Larger values compact earlier; the engine reports model-specific budget errors when headroom leaves no usable pressure budget, so reduce it.',
       'compaction.retainDescription': 'Percentage of window minus output reserve kept verbatim during pressure compaction.',
       'compaction.save': 'Save changes', 'compaction.saving': 'Saving…',
       'compaction.retry': 'Retry',
@@ -69,7 +69,7 @@ window.__ModuleLoader__.load({
       'compaction.headroom': '预留空间（令牌）',
       'compaction.retain': '保留最近对话（百分比）',
       'compaction.triggerDescription': '压力触发值：min(上下文窗口 × 阈值, 上下文窗口 − 输出预留 − 预留空间)。预留空间越大，压缩越早。',
-      'compaction.headroomDescription': '为输出和摘要预留的空间。数值越大，压缩越早；如果导致模型没有可用的压力预算，请降低该数值。',
+      'compaction.headroomDescription': '为输出和摘要预留的空间。数值越大，压缩越早；如果预留空间导致模型没有可用的压力预算，引擎会报告相应模型的预算错误，请降低该数值。',
       'compaction.retainDescription': '压力压缩时按上下文窗口减去输出预留后的百分比保留最近对话原文。',
       'compaction.save': '保存更改', 'compaction.saving': '正在保存…',
       'compaction.retry': '重试',
@@ -125,22 +125,39 @@ window.__ModuleLoader__.load({
 
     const DEFAULT_COMPACTION_FORM = { auto: true, thresholdPercent: '', headroomTokens: '', retainPercent: '' }
     const compactionErrorText = (error) => error?.status >= 400 && error.status < 500 ? error.message : 'compaction.error'
+    const ratioToPercent = (ratio) => {
+      if (ratio === 1) return '100'
+      const text = String(ratio).includes('e') ? ratio.toFixed(20) : String(ratio)
+      const [whole, fractional = ''] = text.split('.')
+      const fraction = fractional.replace(/0+$/, '')
+      const digits = `${whole}${fraction}`.padEnd(whole.length + 2, '0')
+      const point = whole.length + 2
+      const result = `${digits.slice(0, point)}.${digits.slice(point)}`.replace(/^0+(?=\d)/, '')
+      return result.endsWith('.') ? result.slice(0, -1) : result
+    }
     const policyToForm = (policy) => ({
       auto: policy.auto,
-      thresholdPercent: String(Math.round(policy.thresholdRatio * 100)),
+      thresholdPercent: ratioToPercent(policy.thresholdRatio),
       headroomTokens: String(policy.headroomTokens),
-      retainPercent: String(Math.round(policy.retainRatio * 100)),
+      retainPercent: ratioToPercent(policy.retainRatio),
     })
-    const formToPolicy = (form) => ({
+    const formToPolicy = (form, baseline) => ({
       auto: form.auto,
-      thresholdRatio: Number(form.thresholdPercent) / 100,
-      headroomTokens: Number(form.headroomTokens),
-      retainRatio: Number(form.retainPercent) / 100,
+      thresholdRatio: baseline?.form.thresholdPercent === form.thresholdPercent
+        ? baseline.policy.thresholdRatio : Number(form.thresholdPercent) / 100,
+      headroomTokens: baseline?.form.headroomTokens === form.headroomTokens
+        ? baseline.policy.headroomTokens : Number(form.headroomTokens),
+      retainRatio: baseline?.form.retainPercent === form.retainPercent
+        ? baseline.policy.retainRatio : Number(form.retainPercent) / 100,
     })
-    const validPercent = (value) => Number.isInteger(Number(value)) && Number(value) >= 1 && Number(value) <= 100 && String(Number(value)) === String(value).trim()
+    const validPercent = (value) => {
+      if (typeof value !== 'string' || !/^\d+(?:\.\d+)?$/.test(value.trim())) return false
+      const number = Number(value)
+      return Number.isFinite(number) && number > 0 && number <= 100
+    }
     const compactionValidation = (form) => {
       if (!validPercent(form.thresholdPercent) || !validPercent(form.retainPercent)) return 'compaction.validation'
-      if (!Number.isInteger(Number(form.headroomTokens)) || Number(form.headroomTokens) < 1 || String(Number(form.headroomTokens)) !== String(form.headroomTokens).trim()) return 'compaction.validation'
+      if (!Number.isSafeInteger(Number(form.headroomTokens)) || Number(form.headroomTokens) < 1 || !/^\d+$/.test(form.headroomTokens.trim())) return 'compaction.validation'
       if (Number(form.retainPercent) >= Number(form.thresholdPercent)) return 'compaction.validation'
       return ''
     }
@@ -172,6 +189,7 @@ window.__ModuleLoader__.load({
       const pending = React.useRef(false)
       const mounted = React.useRef(true)
       const loadPending = React.useRef(false)
+      const baseline = React.useRef(null)
       const load = () => {
         if (loadPending.current) return
         loadPending.current = true
@@ -179,7 +197,9 @@ window.__ModuleLoader__.load({
         setError('')
         api.get().then((policy) => {
           if (!mounted.current) return
-          setForm(policyToForm(policy))
+          const loaded = policyToForm(policy)
+          baseline.current = { policy, form: loaded }
+          setForm(loaded)
           setInitialized(true)
         }).catch((cause) => {
           if (!mounted.current) return
@@ -208,7 +228,10 @@ window.__ModuleLoader__.load({
         setSaving(true)
         setSaved(false)
         setError('')
-        api.put(formToPolicy(form)).then(() => {
+        api.put(formToPolicy(form, baseline.current)).then((result) => {
+          const loaded = policyToForm(result.compaction)
+          baseline.current = { policy: result.compaction, form: loaded }
+          setForm(loaded)
           setSaved(true)
         }).catch((cause) => {
           setError(compactionErrorText(cause))

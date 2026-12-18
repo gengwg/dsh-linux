@@ -55,6 +55,7 @@ test('app: compaction settings save and drive a fresh Host', { skip }, async () 
     await openWorkspace(page)
     await page.press(',', { code: 'Comma', keyCode: 188, modifiers: MODIFIERS.CTRL })
     await page.waitFor('document.body.innerText.includes("Automatic compaction")', { what: 'the compaction settings row' })
+    await page.waitFor(`${saveButton}.disabled === false`, { what: 'the initial settings read to finish' })
 
     await setInput(page, 'Keep recent context', 90)
     await page.waitFor(`${saveButton}.disabled === true`, { what: 'invalid retention to disable Save' })
