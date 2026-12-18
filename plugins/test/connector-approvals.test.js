@@ -216,8 +216,8 @@ test('glab MCP: reviewed read tools validate their actual positional schemas', (
 test('glab MCP: new read tools accept only their documented read flags', () => {
   const defaults = { ...Config({}), chromeEnabled: true }
   const call = (tool, flags) => ({ name: `mcp__gitlab__${tool}`, arguments: { flags } })
-  assert.equal(decide(call('glab_ci_trace', { branch: 'main', pipeline_id: 0 }), defaults).action, 'pass')
-  for (const flags of [{ output: 'json' }, { page: 1 }, { live: true }]) {
+  assert.equal(decide(call('glab_ci_trace', { branch: 'main', pipeline_id: 1 }), defaults).action, 'pass')
+  for (const flags of [{ output: 'json' }, { page: 1 }, { live: true }, { pipeline_id: 0 }]) {
     assert.equal(decide(call('glab_ci_trace', flags), defaults).action, 'ask', JSON.stringify(flags))
   }
   assert.equal(decide(call('glab_repo_contributors', { repo: 'gitlab-org/cli', order: 'commits', sort: 'desc' }), defaults).action, 'pass')

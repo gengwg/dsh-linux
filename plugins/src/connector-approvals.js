@@ -67,7 +67,7 @@ const GLAB_UNSAFE_TEXT = /[\u0000-\u001f\u007f]/
 // `jq` is not a read flag here: an arbitrary filter can consume the host's CPU
 // and memory, so it asks for approval like any other unreviewed argument.
 const GLAB_STRICT_READ_SCHEMAS = {
-  glab_ci_trace: { positional: 'optionalText', flags: { branch: 'text', pipeline_id: 'nonNegative' } },
+  glab_ci_trace: { positional: 'optionalText', flags: { branch: 'text', pipeline_id: 'positive' } },
   glab_incident_list: { flags: {
     all: 'boolean', assignee: 'text', author: 'text', closed: 'boolean', confidential: 'boolean',
     epic: 'nonNegative', group: 'scope', in: ['title', 'description', 'title,description', 'description,title'],
@@ -123,6 +123,7 @@ function glabStrictFlagIsRead(rule, value) {
   if (rule === 'boolean') return typeof value === 'boolean'
   if (rule === 'page') return Number.isSafeInteger(value) && value >= 1
   if (rule === 'perPage') return Number.isSafeInteger(value) && value >= 1 && value <= 100
+  if (rule === 'positive') return Number.isSafeInteger(value) && value >= 1
   if (rule === 'nonNegative') return Number.isSafeInteger(value) && value >= 0
   if (rule === 'upTo100') return Number.isSafeInteger(value) && value >= 0 && value <= 100
   if (rule === 'scope') return glabSafePathText(value)
@@ -130,9 +131,7 @@ function glabStrictFlagIsRead(rule, value) {
   return false
 }
 
-function glabStrictArgumentsAreReads(exec, tool) {
-  const schema = GLAB_STRICT_READ_SCHEMAS[tool]
-  const args = exec.arguments === undefined ? {} : exec.arguments
+function glabEnvelopeIsValid(args) {
   if (!args || typeof args !== 'object' || Array.isArray(args)) return false
   if (args.args !== undefined && !Array.isArray(args.args)) return false
   if (args.flags !== undefined && (!args.flags || typeof args.flags !== 'object' || Array.isArray(args.flags))) return false
@@ -140,6 +139,13 @@ function glabStrictArgumentsAreReads(exec, tool) {
     if (key === 'args' || key === 'flags') continue
     if (!['limit', 'offset'].includes(key) || !Number.isSafeInteger(value) || value < 0) return false
   }
+  return true
+}
+
+function glabStrictArgumentsAreReads(exec, tool) {
+  const schema = GLAB_STRICT_READ_SCHEMAS[tool]
+  const args = exec.arguments === undefined ? {} : exec.arguments
+  if (!glabEnvelopeIsValid(args)) return false
   const positionals = args.args ?? []
   if (schema.positional === 'id') {
     if (positionals.length !== 1 || typeof positionals[0] !== 'string' || !/^[1-9]\d*$/.test(positionals[0])) return false
@@ -188,13 +194,8 @@ function glabApiArgumentsAreReads(exec) {
   // Only GET/HEAD of the exact current-user endpoint is a read; every other
   // endpoint, method, body flag or positional must ask.
   const args = exec.arguments
-  if (!args || typeof args !== 'object' || Array.isArray(args)) return false
+  if (!glabEnvelopeIsValid(args)) return false
   if (!Array.isArray(args.args) || args.args.length !== 1 || args.args[0] !== 'user') return false
-  if (args.flags !== undefined && (!args.flags || typeof args.flags !== 'object' || Array.isArray(args.flags))) return false
-  for (const [key, value] of Object.entries(args)) {
-    if (key === 'args' || key === 'flags') continue
-    if (!['limit', 'offset'].includes(key) || !Number.isSafeInteger(value) || value < 0) return false
-  }
   for (const [flag, value] of Object.entries(args.flags ?? {})) {
     if (flag === 'method' && !['GET', 'HEAD'].includes(value)) return false
     if (['include', 'paginate', 'silent'].includes(flag) && typeof value !== 'boolean') return false
