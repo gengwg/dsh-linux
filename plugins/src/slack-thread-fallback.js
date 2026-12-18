@@ -74,6 +74,7 @@ function abortedResult() {
 }
 
 export async function apply(ctx, config, internals = {}) {
+  // Execute through DSH so downstream authorization, approval, and timeout wrappers still gate search.
   const execute = internals.execute ?? ((input) => ctx.tools.execute(input))
   const wait = internals.delay ?? delay
   // Fresh dispatches skip only this wrapper; downstream timeout and policy wrappers still run.
@@ -126,12 +127,13 @@ export async function apply(ctx, config, internals = {}) {
       if (result.isError) return { error: result }
       const page = searchPageValue(result)
       for (const block of page.text.split(/(?=^### Result \d+ of \d+$)/m)) {
-        const isParent = block.includes(`Message_ts: ${target.messageTs}`)
-        const timestamp = block.match(/Message_ts: (\d{10}\.\d{6})/)?.[1]
-        if ((isParent || block.includes(`thread_ts=${target.messageTs}`)) && timestamp && !messages.has(timestamp)) {
+        const timestamp = block.match(/^Message_ts: (\d{10}\.\d{6})$/m)?.[1]
+        const isParent = timestamp === target.messageTs
+        const threadTs = block.match(/^Thread:.*thread_ts=(\d{10}\.\d{6})/m)?.[1]
+        if ((isParent || threadTs === target.messageTs) && timestamp && !messages.has(timestamp)) {
           messages.set(timestamp, block)
           if (isParent) {
-            const replyCount = block.match(/Reply count: (\d+)/)?.[1]
+            const replyCount = block.match(/^Reply count: (\d+)$/m)?.[1]
             if (replyCount !== undefined) expected = Number(replyCount) + 1
           }
         }
@@ -189,6 +191,7 @@ export async function apply(ctx, config, internals = {}) {
       if (!isThreadNotFound(result)) return result
       lastFailure ??= result
       if (attempt + 1 < config.retryAttempts) await wait(config.retryDelayMs, exec.signal)
+      if (exec.signal?.aborted) return abortedResult()
     }
     const target = targetFrom(exec.arguments)
     if (!target) return lastFailure

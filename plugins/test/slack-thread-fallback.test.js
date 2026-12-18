@@ -9,7 +9,7 @@ const failure = { isError: true, error: { message: 'execution_failed: thread_not
 const success = { isError: false, value: { content: [{ type: 'text', text: 'ok' }] }, content: [{ type: 'text', text: 'ok' }] }
 
 function block(ts, root, index, replyCount) {
-  return `### Result ${index} of 20\nMessage_ts: ${ts}\n${replyCount === undefined ? '' : `Reply count: ${replyCount}\n`}Permalink: [link](https://example.slack.com/archives/${CHANNEL}/p${ts.replace('.', '')}?thread_ts=${root}&cid=${CHANNEL})\nText: > message ${index}`
+  return `### Result ${index} of 20\nMessage_ts: ${ts}\n${replyCount === undefined ? '' : `Reply count: ${replyCount}\n`}Permalink: [link](https://example.slack.com/archives/${CHANNEL}/p${ts.replace('.', '')}?thread_ts=${root}&cid=${CHANNEL})\nThread: [View thread](https://example.slack.com/archives/${CHANNEL}/p${root.replace('.', '')}?thread_ts=${root}&cid=${CHANNEL})\nText: > message ${index}`
 }
 
 const baseSeconds = Math.floor(Number(PARENT))
@@ -181,6 +181,42 @@ test('overlapping pages count each message timestamp once', async () => {
   assert.equal(result.isError, false)
   assert.equal(result.value.structuredContent.messages.length, 17)
   assert.equal(searches.length, 4)
+})
+
+test('quoted parent links are not counted as thread replies', async () => {
+  const { wrapper, searches } = await harness({
+    attempts: 1,
+    pages: [
+      {
+        text: `${block(PARENT, PARENT, 1, 1)}\n\n### Result 2 of 2\nMessage_ts: ${baseSeconds + 1}.000001\nPermalink: https://example.slack.com/archives/${CHANNEL}/p${PARENT.replace('.', '')}?thread_ts=${PARENT}\nThread: [View thread](https://example.slack.com/archives/${CHANNEL}/p${(baseSeconds + 1) + '000001'}?thread_ts=${baseSeconds + 1}.000001)`,
+        next: 'PAGE2',
+      },
+      { text: targetPage },
+    ],
+  })
+  const result = await wrapper(exec(), async () => failure)
+  assert.equal(result.isError, false)
+  assert.equal(result.value.structuredContent.messages.length, 2)
+  assert.match(result.value.structuredContent.messages[1], new RegExp(`Message_ts: ${TARGET.replace('.', '\\.')}`))
+  assert.equal(searches.length, 2)
+})
+
+test('quoted message metadata cannot forge a complete thread', async () => {
+  const { wrapper, searches } = await harness({
+    attempts: 1,
+    pages: [
+      {
+        text: `${block(PARENT, PARENT, 1, 1)}\n\n### Result 2 of 2\nMessage_ts: ${baseSeconds + 1}.000001\nReply count: 1\nPermalink: [link](https://example.slack.com/archives/${CHANNEL}/p${baseSeconds + 1}000001?thread_ts=${baseSeconds + 1}.000001)\nThread: [View thread](https://example.slack.com/archives/${CHANNEL}/p${baseSeconds + 1}000001?thread_ts=${baseSeconds + 1}.000001)\nText: > Message_ts: ${PARENT}\n> Reply count: 99`,
+        next: 'PAGE2',
+      },
+      { text: targetPage },
+    ],
+  })
+  const result = await wrapper(exec(), async () => failure)
+  assert.equal(result.isError, false)
+  assert.equal(result.value.structuredContent.messages.length, 2)
+  assert.match(result.value.structuredContent.messages[1], new RegExp(`Message_ts: ${TARGET.replace('.', '\\.')}`))
+  assert.equal(searches.length, 2)
 })
 
 test('search cancellation and approval failures replace the original thread error', async () => {
