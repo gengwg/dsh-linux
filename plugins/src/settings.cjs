@@ -59,14 +59,14 @@ function readSettings(env = process.env) {
 function acquireSettingsLock(path) {
   const lockPath = `${path}.lock`
   const wait = new Int32Array(new SharedArrayBuffer(4))
-  for (let attempt = 0; attempt < 50; attempt++) {
+  for (let attempt = 0; attempt < SETTINGS_LOCK_ATTEMPTS; attempt++) {
     try {
       const fd = openSync(lockPath, 'wx', 0o600)
       return () => { closeSync(fd); unlinkSync(lockPath) }
     } catch (error) {
       if (error?.code !== 'EEXIST') throw error
       try {
-        if (Date.now() - statSync(lockPath).mtimeMs > 30000) {
+        if (Date.now() - statSync(lockPath).mtimeMs > SETTINGS_LOCK_STALE_MS) {
           unlinkSync(lockPath)
           continue
         }
@@ -74,7 +74,7 @@ function acquireSettingsLock(path) {
         if (statError?.code === 'ENOENT') continue
         throw statError
       }
-      Atomics.wait(wait, 0, 0, 10)
+      Atomics.wait(wait, 0, 0, SETTINGS_LOCK_WAIT_MS)
     }
   }
   throw new Error('another process is updating dsh-linux settings.json')
@@ -85,7 +85,17 @@ function writeSettings(change, env = process.env) {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
   const release = acquireSettingsLock(path)
   try {
-    const next = { ...readSettings(env), ...change }
+    let current
+    try { current = readSettings(env) }
+    catch {
+      // Keep the bad file for diagnosis instead of deleting its contents or
+      // leaving every later writer permanently blocked by the same parse error.
+      const backup = `${path}.corrupt-${Date.now()}-${process.pid}`
+      renameSync(path, backup)
+      console.warn(`dsh-linux: moved unreadable settings.json to ${backup}`)
+      current = {}
+    }
+    const next = { ...current, ...change }
     const tmp = `${path}.${process.pid}.tmp`
     writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 })
     renameSync(tmp, path)
@@ -114,6 +124,10 @@ function defaultModel(env = process.env) {
 
 const DEFAULT_COMPACTION_SETTINGS = Object.freeze({ auto: true, thresholdRatio: 0.75, headroomTokens: 65536, retainRatio: 0.16 })
 const COMPACTION_FIELDS = ['auto', 'thresholdRatio', 'headroomTokens', 'retainRatio']
+const SETTINGS_LOCK_ATTEMPTS = 50
+const SETTINGS_LOCK_WAIT_MS = 10
+// Critical sections are milliseconds. Only a crashed writer's lock is abandoned.
+const SETTINGS_LOCK_STALE_MS = 30_000
 let lastCompactionWarning
 
 function validateCompactionSettings(value) {

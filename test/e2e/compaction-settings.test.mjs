@@ -41,12 +41,13 @@ test('app: compaction settings save and drive a fresh Host', { skip }, async () 
     { when: 'first compaction settings message', reply: { text: 'E2E-FIRST-REPLY' } },
     { when: 'second compaction settings message', reply: { text: 'E2E-SECOND-REPLY' } },
   ] })
-  h.patch = mockProviderPatch(llm.url).replace(
-    '          - id: mock-model\n',
-    '          - id: mock-model\n            contextWindow: 200000\n            maxTokens: 4096\n',
-  )
+  const basePatch = mockProviderPatch(llm.url)
+  const marker = '          - id: mock-model\n'
+  assert.ok(basePatch.includes(marker), 'mock provider patch must contain the mock-model entry')
+  h.patch = basePatch.replace(marker, `${marker}            contextWindow: 200000\n            maxTokens: 4096\n`)
   writeFileSync(join(h.dir, 'cordis.patch.yml'), h.patch)
   const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+  // Run headless with file-backed credentials so no desktop keyring is needed.
   delete env.DISPLAY
   let app
   try {
@@ -85,6 +86,8 @@ test('app: compaction settings save and drive a fresh Host', { skip }, async () 
     const pressurePrompt = `first compaction settings message\n${'x'.repeat(30000)}`
     await send(page, pressurePrompt, 'E2E-FIRST-REPLY')
     await send(page, 'second compaction settings message', 'E2E-SECOND-REPLY')
+    // Let any asynchronous pressure listener settle before asserting absence.
+    await new Promise((resolve) => setTimeout(resolve, 2000))
     const before = readJsonl(log)
     assert.equal(before.filter((request) => JSON.stringify(request.messages).includes('CONTEXT CHECKPOINT COMPACTION')).length, 0)
 

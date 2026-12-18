@@ -69,7 +69,7 @@ function withRow(plugins, id, change) {
 // errors and models otherwise keep retrying them or ask for tokens.
 const SANDBOX_NOTE = 'The shell runs in a sandbox that hides the user\'s logins and keys, so CLIs that use them (gcx, glab, gh, git over ssh, cloud CLIs) fail there with auth errors, and keys saved in Keys and connectors do not reach them. For those services use the connector tools (named mcp__<server>__<tool>); when a skill names a CLI or another app\'s tool, use the matching connector tool. If no connector covers it, say what is missing; do not retry the CLI or ask the user for more tokens.'
 
-const SETTINGS = "process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/settings.cjs')"
+const SETTINGS = `${BASE_REQUIRE}('dsh-linux-plugins/settings.cjs')`
 const COMPACTION = `${SETTINGS}.compactionSettings()`
 
 function adapt(config, { id, name, description, order, persona, extra = [], cursor = false }) {
@@ -90,7 +90,9 @@ function adapt(config, { id, name, description, order, persona, extra = [], curs
       if (basic.config?.retainTokens !== undefined) {
         throw new Error(`upstream preset compaction-basic uses retainTokens; choose a compatible retention migration before generating local retainRatio in gen-presets.mjs against @deepseek-ai/dsh-web-app@${webAppVersion}`)
       }
-      basic.config = new Js(`((policy) => ({ ...${jsLiteral(basic.config ?? {})}, auto: policy.auto, thresholdRatio: policy.thresholdRatio, headroomTokens: policy.headroomTokens, retainRatio: policy.retainRatio }))(${COMPACTION})`)
+      const existing = basic.config ?? {}
+      const spread = Object.keys(existing).length ? `...${jsLiteral(existing)}, ` : ''
+      basic.config = new Js(`((policy) => ({ ${spread}auto: policy.auto, thresholdRatio: policy.thresholdRatio, headroomTokens: policy.headroomTokens, retainRatio: policy.retainRatio }))(${COMPACTION})`)
     })
   })
   withRow(out.plugins, 'skill-filesystem', (row) => {

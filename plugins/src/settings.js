@@ -18,9 +18,11 @@ export function createCompactionSettingsFetch({ env = process.env } = {}) {
       if (request.method === 'GET') return json(compactionSettings(env))
       if (request.method !== 'PUT') return json({ error: 'method not allowed' }, 405)
       const value = await readJsonValue(request)
-      let candidate
-      try { candidate = validateCompactionSettings(value) } catch (error) { throw new HttpError(400, errorText(error)) }
-      const compaction = writeCompactionSettings(candidate, env)
+      let compaction
+      try { compaction = writeCompactionSettings(value, env) } catch (error) {
+        if (error instanceof TypeError) throw new HttpError(400, errorText(error))
+        throw error
+      }
       return json({ saved: true, restartRequired: true, compaction })
     } catch (error) {
       const status = error instanceof HttpError ? error.status : 500
@@ -32,6 +34,7 @@ export function createCompactionSettingsFetch({ env = process.env } = {}) {
 
 export function apply(ctx) {
   const fetch = createCompactionSettingsFetch()
+  // The shared connection enforces Host/Origin checks, credentials, and owner-only peers.
   return ctx.effect(() => ctx.connection.fetch.register({
     path: COMPACTION_SETTINGS_PATH,
     methods: ['GET', 'PUT'],

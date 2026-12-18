@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { detectProvider, writeSettings, readSettings, llmProviders, defaultModel, DEFAULT_MODEL, settingsPath, oncallSettings, DEFAULT_COMPACTION_SETTINGS, compactionSettings, validateCompactionSettings, writeCompactionSettings } from '../src/settings.js'
@@ -70,6 +70,19 @@ test('a held settings lock rejects conflicting writes without losing the saved p
     assert.deepEqual(compactionSettings(env), original)
     rmSync(`${settingsPath(env)}.lock`, { recursive: true })
     assert.deepEqual(writeCompactionSettings(other, env), other)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('a malformed settings file is backed up before a valid write recovers it', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'compaction-corrupt-recovery-'))
+  const env = { HOME: dir, XDG_CONFIG_HOME: join(dir, '.config') }
+  const valid = { auto: false, thresholdRatio: 0.6, headroomTokens: 32768, retainRatio: 0.1 }
+  try {
+    mkdirSync(join(dir, '.config/dsh-linux'), { recursive: true })
+    writeFileSync(settingsPath(env), '{bad')
+    writeCompactionSettings(valid, env)
+    assert.deepEqual(compactionSettings(env), valid)
+    assert.ok(readdirSync(join(dir, '.config/dsh-linux')).some((file) => file.startsWith('settings.json.corrupt-')))
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 

@@ -68,6 +68,7 @@ test('every generated preset reads the shared compaction policy and preserves co
     const { basic, command, pruner } = compactionRows(byId(id).config)
     assert.equal(typeof basic.config, 'string', id)
     assert.equal((basic.config.match(/\.compactionSettings\(\)/g) ?? []).length, 1, `${id} evaluates settings once`)
+    assert.ok(!basic.config.includes('{  }'), `${id} has no empty config spread`)
     for (const field of fields) assert.match(basic.config, new RegExp(`${field}: policy\\.${field}`), `${id}.${field}`)
     assert.equal(command.name, '@deepseek-ai/dsh-command-compact', id)
     assert.deepEqual(pruner.config, { thresholdChars: 8192, headChars: 4096, tailChars: 1024 }, id)
