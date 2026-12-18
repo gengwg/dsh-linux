@@ -253,7 +253,7 @@ test('glab MCP: semantic and milestone reads enforce required flags and relation
   const defaults = { ...Config({}), chromeEnabled: true }
   const call = (tool, flags) => ({ name: `mcp__gitlab__${tool}`, arguments: { flags } })
   assert.equal(decide(call('glab_search_semantic', { query: 'approval classifier', limit: 0, knn: 100 }), defaults).action, 'pass')
-  for (const flags of [{ query: '' }, { query: 'x', limit: 101 }, { query: 'x', knn: -1 }, { query: 'x', directory_path: 1 }]) {
+  for (const flags of [{}, { query: '' }, { query: 'x', limit: 101 }, { query: 'x', knn: -1 }, { query: 'x', directory_path: 1 }]) {
     assert.equal(decide(call('glab_search_semantic', flags), defaults).action, 'ask', JSON.stringify(flags))
   }
   for (const tool of ['glab_milestone_get', 'glab_milestone_list']) {

@@ -151,7 +151,9 @@ function glabStrictArgumentsAreReads(exec, tool) {
     const rule = schema.flags[flag]
     if (!rule || !glabStrictFlagIsRead(rule, value)) return false
   }
+  // The loop above only validates flags that are present, so check required flags here.
   if (tool === 'glab_search_semantic' && !glabSafeText(flags.query)) return false
+  // Cobra mutual-exclusion and required-flag rules, per command.
   if (tool === 'glab_milestone_get' && flags.project !== undefined && flags.group !== undefined) return false
   if (tool === 'glab_milestone_list' && (flags.project === undefined) === (flags.group === undefined)) return false
   if (tool === 'glab_incident_list') {
@@ -183,6 +185,8 @@ function glabPositionalsAreReads(tool, args) {
 }
 
 function glabApiArgumentsAreReads(exec) {
+  // Only GET/HEAD of the exact current-user endpoint is a read; every other
+  // endpoint, method, body flag or positional must ask.
   const args = exec.arguments
   if (!args || typeof args !== 'object' || Array.isArray(args)) return false
   if (!Array.isArray(args.args) || args.args.length !== 1 || args.args[0] !== 'user') return false
