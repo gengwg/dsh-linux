@@ -22,6 +22,7 @@
     "./teamwork": "./src/teamwork.js",
     "./network-retry": "./src/network-retry.js",
     "./rename-command": "./src/rename-command.js",
+    "./slack-thread-fallback": "./src/slack-thread-fallback.js",
     "./cursor-ask-acp": "./src/cursor-ask-acp.cjs",
     "./agent-session-import": "./src/agent-session-import/index.js",
     "./client": "./src/client.js",
