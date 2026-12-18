@@ -7,7 +7,8 @@ DSH Linux starts each fresh root session with the experimental `auto` permission
 ## Goals and non-goals
 
 - Mount upstream Auto review in the default DSH Linux composition.
-- Select Auto after upstream permission initialization for fresh root agents.
+- Select Auto after upstream permission initialization only for fresh, unseeded root agents.
+- Preserve seeded fork, side-conversation, and rewind policies.
 - Preserve resumed, cleared, compacted, and delegated-child session behavior.
 - Let users switch an existing session away from Auto.
 - Do not change the current session, upstream's General-settings UI, or upstream packages.

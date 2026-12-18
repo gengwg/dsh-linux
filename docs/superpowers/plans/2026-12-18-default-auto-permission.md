@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - No new dependencies and no upstream package edits.
-- Only `startup` root agents default to Auto; `resume`, `clear`, `compact`, and subagents do not.
+- Only unseeded `startup` root agents default to Auto; seeded forks/side/rewind sessions, `resume`, `clear`, `compact`, and subagents do not.
 - Explicit headless permission flags still apply after creation and therefore win.
 - Leave the upstream General-settings default selector unchanged.
 - Run `scripts/setup.sh` before `npm test`; never push directly to `main`.
@@ -22,6 +22,7 @@
 
 - Fresh root creation records Auto before the first model turn; covered by the unit and desktop E2E tests.
 - Resume/clear/compact and subagent creation perform no selection; covered by parameterized unit tests.
+- Seeded root/side/rewind creation performs no selection; covered by parameterized unit tests and the real fork E2E.
 - Auto registration precedes the Linux creation hook; covered by bundle-order assertions and the desktop E2E test.
 - Unrelated mock scenarios keep deterministic Workspace Write behavior; covered by the default opt-out in `mockProviderPatch` and the full suite.
 - A user can still switch the live session later; covered by asserting the plugin registers no permission-selection listener or setter beyond creation.
@@ -51,5 +52,5 @@
 - [x] **Step 3: Verify RED.** Run `node --test plugins/test/default-auto.test.js bundle/test/default-auto.test.js`; expect module/row failures. Run `node --test --test-concurrency=1 --test-timeout=300000 test/e2e/default-auto.test.mjs`; expect the Auto selection/reviewer assertions to fail.
 - [x] **Step 4: Implement the minimal plugin and wiring.** Add the lifecycle listener, package export, and ordered bundle rows. Add the test-only profile opt-out to `mockProviderPatch` without changing production configuration semantics. Update the existing sandbox-default README wording so it does not misrepresent Auto.
 - [x] **Step 5: Verify GREEN.** Rerun both focused commands from Step 3 and confirm all pass.
-- [ ] **Step 6: Verify the branch.** Run `npm test`, inspect every failure and the final diff, request a fresh-context review, and fix all Critical or Important findings.
+- [x] **Step 6: Verify the branch.** Run `npm test`, inspect every failure and the final diff, request a fresh-context review, and fix all Critical or Important findings.
 - [ ] **Step 7: Commit and open the PR.** Commit the source, tests, design, and plan with an imperative subject; push `default-auto-permission` and open a PR with before/after evidence and the full-suite result.
