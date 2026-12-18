@@ -1,8 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { cpSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { makeHome, runDsh } from '../../test/support/dsh-env.mjs'
 import { writeCompactionSettings } from '../../plugins/src/settings.js'
 
@@ -86,4 +89,47 @@ test('the composed profile evaluates the saved compaction policy', async () => {
     process.env = previousEnv
     h.cleanup()
   }
+})
+
+class FixtureJs { constructor(src) { this.src = src } }
+const fixtureYamlOptions = { customTags: [{ tag: 'tag:yaml.org,2002:js', identify: (value) => value instanceof FixtureJs, resolve: (src) => new FixtureJs(src) }], lineWidth: 0, aliasDuplicateObjects: false }
+const root = new URL('../..', import.meta.url).pathname
+const generator = new URL('../scripts/gen-presets.mjs', import.meta.url).pathname
+
+function runtimeWithCompactionConfig(config) {
+  const scratch = mkdtempSync(join(tmpdir(), 'compaction-preset-runtime-'))
+  mkdirSync(join(scratch, 'node_modules/@deepseek-ai'), { recursive: true })
+  writeFileSync(join(scratch, 'package.json'), '{}\n')
+  const modules = join(root, 'runtime/node_modules')
+  symlinkSync(join(modules, 'yaml'), join(scratch, 'node_modules/yaml'), 'dir')
+  cpSync(join(modules, '@deepseek-ai/dsh'), join(scratch, 'node_modules/@deepseek-ai/dsh'), { recursive: true })
+  cpSync(join(modules, '@deepseek-ai/dsh-web-app'), join(scratch, 'node_modules/@deepseek-ai/dsh-web-app'), { recursive: true })
+  const standardFile = join(scratch, 'node_modules/@deepseek-ai/dsh-web-app/presets/standard.patch.yml')
+  const doc = YAML.parse(readFileSync(standardFile, 'utf8'), fixtureYamlOptions)
+  const standard = doc.flatMap((patch) => patch.insert ?? []).find((row) => row.id === 'preset-standard')
+  const { basic } = compactionRows(standard.config)
+  basic.config = { ...basic.config, ...config }
+  writeFileSync(standardFile, YAML.stringify(doc, fixtureYamlOptions))
+  return scratch
+}
+
+test('generation preserves a compatible upstream compaction config addition', () => {
+  const scratch = runtimeWithCompactionConfig({ maxOverflowRetries: 3 })
+  const output = join(scratch, 'presets.yml')
+  try {
+    execFileSync(process.execPath, [generator, scratch, output], { cwd: root, stdio: 'pipe' })
+    const generated = YAML.parse(readFileSync(output, 'utf8'), yamlOptions)
+    const standard = generated.find((row) => row.id === 'preset-standard')
+    const { basic } = compactionRows(standard.config)
+    assert.equal(basic.config.maxOverflowRetries, 3)
+    for (const field of fields) assert.match(basic.config[field], new RegExp(`\\.compactionSettings\\(\\)\\.${field}$`))
+  } finally { rmSync(scratch, { recursive: true, force: true }) }
+})
+
+test('generation rejects upstream retainTokens instead of emitting conflicting retention', () => {
+  const scratch = runtimeWithCompactionConfig({ retainTokens: 1024 })
+  const output = join(scratch, 'presets.yml')
+  try {
+    assert.throws(() => execFileSync(process.execPath, [generator, scratch, output], { cwd: root, stdio: 'pipe' }), /retainTokens/)
+  } finally { rmSync(scratch, { recursive: true, force: true }) }
 })

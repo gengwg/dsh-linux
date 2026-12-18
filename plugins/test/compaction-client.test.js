@@ -21,7 +21,7 @@ function hooks(initial = {}) {
     useEffect(fn) { effects.push(fn) },
     useRef(value) { return { current: value } },
   }
-  return { React, states, effects }
+  return { React, states, effects, reset() { cursor = 0 } }
 }
 
 async function loadClient(hook = hooks()) {
@@ -41,6 +41,10 @@ async function loadClient(hook = hooks()) {
     if (id === '@deepseek-ai/dsh-client-ui-primitives') return new Proxy(primitives, { get: (target, key) => target[key] ?? (() => {}) })
     throw new Error(`unexpected module ${id}`)
   })
+  if (module._CompactionSettingsRow) {
+    const component = module._CompactionSettingsRow
+    module._CompactionSettingsRow = (props) => { hook.reset(); return component(props) }
+  }
   return { module, hook, context }
 }
 
@@ -115,7 +119,7 @@ test('the row loads the policy and stages edits without writing them', async () 
 
 test('auto false preserves but disables numeric inputs', async () => {
   const api = { async get() { throw new Error('unused') }, async put() {} }
-  const hook = hooks({ 0: { ...FORM, auto: false }, 1: false })
+  const hook = hooks({ 0: { ...FORM, auto: false }, 1: false, 5: true })
   const loaded = await loadClient(hook)
   const rendered = loaded.module._CompactionSettingsRow({ api, t })
   for (const input of nodes(rendered, (node) => node.type === 'input')) assert.equal(input.props.disabled, true)
@@ -124,7 +128,7 @@ test('auto false preserves but disables numeric inputs', async () => {
 })
 
 test('retention greater than or equal to the trigger blocks saving', async () => {
-  const hook = hooks({ 0: { ...FORM, retainPercent: '75' }, 1: false })
+  const hook = hooks({ 0: { ...FORM, retainPercent: '75' }, 1: false, 5: true })
   const { module } = await loadClient(hook)
   let puts = 0
   const tree = module._CompactionSettingsRow({ api: { async get() {}, async put() { puts += 1 } }, t })
@@ -137,7 +141,7 @@ test('retention greater than or equal to the trigger blocks saving', async () =>
 })
 
 test('Save converts percentages and permits only one in-flight write', async () => {
-  const hook = hooks({ 0: { auto: false, thresholdPercent: '60', headroomTokens: '32768', retainPercent: '10' }, 1: false })
+  const hook = hooks({ 0: { auto: false, thresholdPercent: '60', headroomTokens: '32768', retainPercent: '10' }, 1: false, 5: true })
   const { module } = await loadClient(hook)
   const writes = []
   let resolve
@@ -155,7 +159,7 @@ test('Save converts percentages and permits only one in-flight write', async () 
   assert.equal(hook.states[2], false)
   assert.equal(hook.states[3], true)
 
-  const savedHook = hooks({ 1: false, 3: true })
+  const savedHook = hooks({ 1: false, 3: true, 5: true })
   const loaded = await loadClient(savedHook)
   const savedTree = loaded.module._CompactionSettingsRow({ api, t })
   assert.match(text(savedTree), /compaction.saved/)
@@ -172,7 +176,7 @@ test('read and write failures are visible without a saved claim', async () => {
   assert.equal(readHook.states[4], 'read failed')
   assert.doesNotMatch(text(tree), /compaction.saved/)
 
-  const writeHook = hooks({ 1: false })
+  const writeHook = hooks({ 1: false, 5: true })
   const loaded = await loadClient(writeHook)
   const rendered = loaded.module._CompactionSettingsRow({ api: { async get() {}, async put() { throw new Error('write failed') } }, t })
   one(rendered, (node) => node.props?.variant === 'primary').props.onClick()
@@ -183,11 +187,49 @@ test('read and write failures are visible without a saved claim', async () => {
 })
 
 test('the row explains headroom precedence and the retention denominator', async () => {
-  const hook = hooks({ 1: false })
+  const hook = hooks({ 1: false, 5: true })
   const { module } = await loadClient(hook)
   const tree = module._CompactionSettingsRow({ api: { async get() {}, async put() {} }, t })
   const descriptions = nodes(tree, (node) => typeof node.props?.description === 'string').map((node) => node.props.description).join(' ')
   assert.match(descriptions, /compaction\.triggerDescription/)
   assert.match(descriptions, /compaction\.headroomDescription/)
   assert.match(descriptions, /compaction\.retainDescription/)
+})
+
+test('a failed initial GET disables writes and Retry loads the unseen policy', async () => {
+  const hook = hooks()
+  const { module } = await loadClient(hook)
+  let gets = 0
+  let puts = 0
+  const api = {
+    async get() {
+      gets += 1
+      if (gets === 1) throw new Error('offline')
+      return { auto: false, thresholdRatio: 0.6, headroomTokens: 32768, retainRatio: 0.1 }
+    },
+    async put() { puts += 1 },
+  }
+  const tree = module._CompactionSettingsRow({ api, t })
+  hook.effects[0]()
+  await flush()
+  const save = one(tree, (node) => node.props?.variant === 'primary')
+  assert.equal(save.props.disabled, true)
+  save.props.onClick()
+  assert.equal(puts, 0)
+
+  const failedTree = module._CompactionSettingsRow({ api, t })
+  const retry = one(failedTree, (node) => node.props?.variant === 'outline')
+  retry.props.onClick()
+  await flush()
+  assert.equal(gets, 2)
+  assert.equal(hook.states[5], true)
+  const loadedTree = module._CompactionSettingsRow({ api, t })
+  assert.equal(one(loadedTree, (node) => node.props?.variant === 'primary').props.disabled, false)
+  assert.deepEqual(JSON.parse(JSON.stringify(hook.states[0])), { auto: false, thresholdPercent: '60', headroomTokens: '32768', retainPercent: '10' })
+})
+
+test('headroom copy warns about route-specific invalid budgets', async () => {
+  const { module } = await loadClient()
+  assert.match(module._compactionEn['compaction.headroomDescription'], /reduce|no usable pressure budget/i)
+  assert.match(module._compactionZh['compaction.headroomDescription'], /减少|降低|减小/)
 })

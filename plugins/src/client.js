@@ -52,9 +52,10 @@ window.__ModuleLoader__.load({
       'compaction.headroom': 'Headroom (tokens)',
       'compaction.retain': 'Keep recent context',
       'compaction.triggerDescription': 'Pressure trigger: min(window × threshold, window − output reserve − headroom). More headroom means earlier compaction.',
-      'compaction.headroomDescription': 'Free space for output and summarization. Larger values compact earlier.',
+      'compaction.headroomDescription': 'Free space for output and summarization. Larger values compact earlier; if that leaves no usable pressure budget for your model, reduce it.',
       'compaction.retainDescription': 'Percentage of window minus output reserve kept verbatim during pressure compaction.',
       'compaction.save': 'Save changes', 'compaction.saving': 'Saving…',
+      'compaction.retry': 'Retry',
       'compaction.saved': 'Saved. Quit DSH with Stop tasks and quit, then relaunch to apply.',
       'compaction.restart': 'Changes apply after you quit with Stop tasks and quit and relaunch DSH.',
       'compaction.validation': 'Use whole percentages from 1 to 100 and positive whole headroom tokens. Keep recent context must be less than the trigger.',
@@ -67,9 +68,10 @@ window.__ModuleLoader__.load({
       'compaction.headroom': '预留空间（令牌）',
       'compaction.retain': '保留最近对话（百分比）',
       'compaction.triggerDescription': '压力触发值：min(上下文窗口 × 阈值, 上下文窗口 − 输出预留 − 预留空间)。预留空间越大，压缩越早。',
-      'compaction.headroomDescription': '为输出和摘要预留的空间。数值越大，压缩越早。',
+      'compaction.headroomDescription': '为输出和摘要预留的空间。数值越大，压缩越早；如果导致模型没有可用的压力预算，请降低该数值。',
       'compaction.retainDescription': '压力压缩时按上下文窗口减去输出预留后的百分比保留最近对话原文。',
       'compaction.save': '保存更改', 'compaction.saving': '正在保存…',
+      'compaction.retry': '重试',
       'compaction.saved': '已保存。请选择“停止任务并退出”退出 DSH，然后重新启动以应用更改。',
       'compaction.restart': '更改将在选择“停止任务并退出”并重新启动 DSH 后生效。',
       'compaction.validation': '请输入 1 到 100 的整数百分比和正整数预留令牌数；保留比例必须小于触发比例。',
@@ -160,19 +162,32 @@ window.__ModuleLoader__.load({
       const [saving, setSaving] = React.useState(false)
       const [saved, setSaved] = React.useState(false)
       const [error, setError] = React.useState('')
+      const [initialized, setInitialized] = React.useState(false)
       const pending = React.useRef(false)
-      React.useEffect(() => {
-        let active = true
+      const mounted = React.useRef(true)
+      const loadPending = React.useRef(false)
+      const load = () => {
+        if (loadPending.current) return
+        loadPending.current = true
+        setLoading(true)
+        setError('')
         api.get().then((policy) => {
-          if (!active) return
+          if (!mounted.current) return
           setForm(policyToForm(policy))
-          setLoading(false)
+          setInitialized(true)
         }).catch((cause) => {
-          if (!active) return
+          if (!mounted.current) return
           setError(compactionErrorText(cause))
-          setLoading(false)
+          setInitialized(false)
+        }).finally(() => {
+          loadPending.current = false
+          if (mounted.current) setLoading(false)
         })
-        return () => { active = false }
+      }
+      React.useEffect(() => {
+        mounted.current = true
+        load()
+        return () => { mounted.current = false }
       }, [])
 
       const update = (field, value) => {
@@ -182,7 +197,7 @@ window.__ModuleLoader__.load({
       }
       const validation = compactionValidation(form)
       const save = () => {
-        if (pending.current || loading || validation) return
+        if (pending.current || loading || !initialized || validation) return
         pending.current = true
         setSaving(true)
         setSaved(false)
@@ -200,7 +215,7 @@ window.__ModuleLoader__.load({
         h(CompactionText, { title: t(label), description: suffix ?? t('compaction.restart') }),
         h('input', {
           type: 'number', inputMode: 'numeric', min: 1, max: field === 'headroomTokens' ? undefined : 100, step: 1,
-          value: form[field], disabled: !form.auto || loading || saving,
+          value: form[field], disabled: !form.auto || loading || saving || !initialized,
           'aria-label': t(label), style: compactionStyles.input,
           onChange: (event) => update(field, event.target.value),
         }))
@@ -208,17 +223,18 @@ window.__ModuleLoader__.load({
       return h('div', { style: compactionStyles.group },
         h('div', { style: compactionStyles.row },
           h(CompactionText, { title: t('compaction.title'), description: t('compaction.description') }),
-          h(Switch, { checked: form.auto, disabled: loading || saving, label: t('compaction.title'), onChange: (value) => update('auto', value) })),
+          h(Switch, { checked: form.auto, disabled: loading || saving || !initialized, label: t('compaction.title'), onChange: (value) => update('auto', value) })),
         numberRow('thresholdPercent', 'compaction.trigger', t('compaction.triggerDescription')),
         numberRow('headroomTokens', 'compaction.headroom', t('compaction.headroomDescription')),
         numberRow('retainPercent', 'compaction.retain', t('compaction.retainDescription')),
         validation ? h('div', { role: 'alert', style: compactionStyles.error }, t(validation)) : null,
         error ? h('div', { role: 'alert', style: compactionStyles.error }, error) : null,
+        !initialized && error ? h(Button, { variant: 'outline', disabled: loading || saving, onClick: load }, t('compaction.retry')) : null,
         saved ? h('div', { role: 'status', style: compactionStyles.status }, t('compaction.saved')) : null,
         loading ? h('div', { style: compactionStyles.status }, t('compaction.loading')) : null,
         h('div', { style: compactionStyles.row },
           h(CompactionText, { title: t('compaction.save'), description: t('compaction.restart') }),
-          h(Button, { variant: 'primary', disabled: loading || saving || !!validation, onClick: save }, saving ? t('compaction.saving') : t('compaction.save'))))
+          h(Button, { variant: 'primary', disabled: loading || saving || !initialized || !!validation, onClick: save }, saving ? t('compaction.saving') : t('compaction.save'))))
     }
 
     async function copyDocumentText(content, read, write) {
@@ -465,6 +481,8 @@ window.__ModuleLoader__.load({
       _createImportApi: createImportApi,
       _createCompactionApi: createCompactionApi,
       _CompactionSettingsRow: CompactionSettingsRow,
+      _compactionEn: compactionEn,
+      _compactionZh: compactionZh,
       _selectRecent: selectRecent,
       _copyDocumentText: copyDocumentText,
       _createDocumentSourceReader: createDocumentSourceReader,
