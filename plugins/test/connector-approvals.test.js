@@ -220,8 +220,8 @@ test('glab MCP: reviewed read tools validate their actual positional schemas', (
 test('glab MCP: new read tools accept only their documented read flags', () => {
   const defaults = { ...Config({}), chromeEnabled: true }
   const call = (tool, flags) => ({ name: `mcp__gitlab__${tool}`, arguments: { flags } })
-  assert.equal(decide(call('glab_ci_trace', { branch: 'main', pipeline_id: 0 }), defaults).action, 'pass')
-  for (const flags of [{ output: 'json' }, { page: 1 }, { live: true }]) {
+  assert.equal(decide(call('glab_ci_trace', { branch: 'main', pipeline_id: 1 }), defaults).action, 'pass')
+  for (const flags of [{ output: 'json' }, { page: 1 }, { live: true }, { pipeline_id: 0 }]) {
     assert.equal(decide(call('glab_ci_trace', flags), defaults).action, 'ask', JSON.stringify(flags))
   }
   assert.equal(decide(call('glab_repo_contributors', { repo: 'gitlab-org/cli', order: 'commits', sort: 'desc' }), defaults).action, 'pass')
@@ -257,7 +257,7 @@ test('glab MCP: semantic and milestone reads enforce required flags and relation
   const defaults = { ...Config({}), chromeEnabled: true }
   const call = (tool, flags) => ({ name: `mcp__gitlab__${tool}`, arguments: { flags } })
   assert.equal(decide(call('glab_search_semantic', { query: 'approval classifier', limit: 0, knn: 100 }), defaults).action, 'pass')
-  for (const flags of [{ query: '' }, { query: 'x', limit: 101 }, { query: 'x', knn: -1 }, { query: 'x', directory_path: 1 }]) {
+  for (const flags of [{}, { query: '' }, { query: 'x', limit: 101 }, { query: 'x', knn: -1 }, { query: 'x', directory_path: 1 }]) {
     assert.equal(decide(call('glab_search_semantic', flags), defaults).action, 'ask', JSON.stringify(flags))
   }
   for (const tool of ['glab_milestone_get', 'glab_milestone_list']) {
