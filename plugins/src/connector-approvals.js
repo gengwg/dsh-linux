@@ -245,7 +245,8 @@ function glabRefIsRead(value) {
 function glabBranchIsRead(value) {
   // A slash in a branch name must be percent-encoded exactly once. Decoding
   // also rejects malformed escapes and double-encoded traversal before the
-  // same ref grammar is applied.
+  // same ref grammar is applied. Validation does not rewrite the call: glab
+  // still receives the original encoded endpoint, as GitLab expects.
   try { return glabRefIsRead(decodeURIComponent(value)) } catch { return false }
 }
 

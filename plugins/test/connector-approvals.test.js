@@ -284,6 +284,7 @@ test('glab API passes only simple numeric-project branch reads', () => {
     'projects/123/repository/branches/feature/api',
     'projects/123/repository/branches/feature%2F.lock',
     'projects/123/repository/branches/main%2Elock',
+    'projects/123/repository/branches/%2e%2e',
     'projects/123/repository/branches/%ZZ',
     'projects/123/repository/branches/feature%252Fapi',
     'projects/123/repository/branches/main/..',
