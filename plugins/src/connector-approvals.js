@@ -242,6 +242,13 @@ function glabRefIsRead(value) {
   return value.split('/').every((part) => part && !part.startsWith('.') && !part.endsWith('.') && !part.endsWith('.lock'))
 }
 
+function glabBranchIsRead(value) {
+  // A slash in a branch name must be percent-encoded exactly once. Decoding
+  // also rejects malformed escapes and double-encoded traversal before the
+  // same ref grammar is applied.
+  try { return glabRefIsRead(decodeURIComponent(value)) } catch { return false }
+}
+
 function glabApiEndpointIsRead(endpoint) {
   if (typeof endpoint !== 'string') return false
   if (endpoint === 'user') return true
@@ -250,8 +257,8 @@ function glabApiEndpointIsRead(endpoint) {
   const query = queryAt === -1 ? undefined : endpoint.slice(queryAt + 1)
   if (/^projects\/[1-9]\d*\/pipelines$/.test(path)) return glabApiPipelineQueryIsRead(query)
   if (query !== undefined) return false
-  const branch = /^projects\/[1-9]\d*\/repository\/branches\/([a-z0-9][a-z0-9._-]*)$/i.exec(path)
-  return branch !== null && glabRefIsRead(branch[1])
+  const branch = /^projects\/[1-9]\d*\/repository\/branches\/([a-z0-9][a-z0-9._%-]*)$/i.exec(path)
+  return branch !== null && glabBranchIsRead(branch[1])
 }
 
 function glabApiArgumentsAreReads(exec) {

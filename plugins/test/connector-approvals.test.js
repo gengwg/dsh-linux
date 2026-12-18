@@ -260,6 +260,9 @@ test('glab API passes numeric-project pipeline reads with bounded query paramete
     api('projects/123/pipelines?ref=main.lock'),
     api('projects/123/pipelines?ref=main.'),
     api('projects/123/pipelines?ref=feature%2F%2Fmain'),
+    api('projects/123/pipelines?ref=%2e%2e'),
+    api('projects/123/pipelines?ref=a+b'),
+    api('projects/123/pipelines?ref=..%2F'),
     api('projects/123/pipelines?ref=main&ref=other'),
     api('projects/123/pipelines?per_page=101'),
     api('projects/123/pipelines?page=0'),
@@ -275,9 +278,14 @@ test('glab API passes only simple numeric-project branch reads', () => {
   const api = (endpoint, flags) => ({ name: 'mcp__gitlab__glab_api', arguments: { args: [endpoint], flags } })
   assert.equal(decide(api('projects/123/repository/branches/main'), defaults).action, 'pass')
   assert.equal(decide(api('projects/123/repository/branches/release-1.2', { method: 'HEAD' }), defaults).action, 'pass')
+  assert.equal(decide(api('projects/123/repository/branches/feature%2Fapi'), defaults).action, 'pass')
   for (const endpoint of [
     'projects/:fullpath/repository/branches/main',
     'projects/123/repository/branches/feature/api',
+    'projects/123/repository/branches/feature%2F.lock',
+    'projects/123/repository/branches/main%2Elock',
+    'projects/123/repository/branches/%ZZ',
+    'projects/123/repository/branches/feature%252Fapi',
     'projects/123/repository/branches/main/..',
     'projects/123/repository/branches/main.lock',
     'projects/123/repository/branches/main.',

@@ -430,7 +430,8 @@ test('connectors: every Grafana tool marked read-only runs freely, every other o
   const rawApi = tools.find((tool) => tool.name === 'grafana_api_request')
   assert.ok(rawApi)
   assert.deepEqual(rawApi.inputSchema.required, ['endpoint'])
-  assert.match(rawApi.inputSchema.properties.method.description, /Defaults to GET/)
+  assert.ok(rawApi.inputSchema.properties.method.enum.includes('GET'))
+  assert.ok(!rawApi.inputSchema.properties.method.enum.includes('HEAD'))
   assert.equal(decide({ name: 'mcp__grafana__grafana_api_request', arguments: { endpoint: '/api/v1/slos' } }, config).action, 'pass')
   for (const args of [
     { endpoint: '/api/v1/slos', method: 'POST' },
