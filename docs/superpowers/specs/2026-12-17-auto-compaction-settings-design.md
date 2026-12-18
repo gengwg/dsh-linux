@@ -29,6 +29,8 @@ Let dsh-linux users inspect and change the shared automatic-compaction policy fr
 - `auto` is boolean; ratios are finite numbers in `(0, 1]`; `retainRatio < thresholdRatio`.
 - This UI does not expose `maxTokens`, so `headroomTokens` must be a positive integer. Zero would make the inherited summary cap invalid.
 - A large headroom can still be invalid for a particular model. The UI explains this rather than claiming route-specific validation.
+- If upstream introduces `retainTokens`, preset generation throws a versioned structural-drift error rather than emitting mutually exclusive `retainRatio` and `retainTokens`.
+- If the initial settings read fails, controls and writes stay disabled until an explicit Retry succeeds; defaults cannot overwrite an unseen saved policy.
 - `auto: false` disables automatic pressure compaction and overflow recovery; manual `/compact` remains mounted.
 - Do not patch upstream package sources. Local route, locale, slot, and Host row IDs must be dsh-linux-specific so an upstream equivalent feature cannot collide.
 - Preset generation must spread existing upstream compaction config before adding local expressions and fail loudly if the expected nested rows move. The upgrade pipeline must regenerate and test the new upstream shape before accepting a pin.
