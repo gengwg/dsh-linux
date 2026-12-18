@@ -54,12 +54,29 @@ export function startMockLlm({ rules = [], log, port = 0 } = {}) {
       const rule = rules.find((r) => (typeof r.when === 'function' ? r.when(text, parsed, calls) : text.includes(r.when)))
       const reply = rule ? (typeof rule.reply === 'function' ? rule.reply(text, parsed, calls) : rule.reply) : { text: `ack: ${text.slice(0, 200)}` }
       const id = `chatcmpl-${calls}`
+      if (reply.error) {
+        const status = reply.error.status ?? 500
+        res.writeHead(status, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ error: {
+          message: reply.error.message ?? `scripted HTTP ${status}`,
+          type: reply.error.type ?? 'server_error',
+          code: reply.error.code ?? 'internal_server_error',
+        } }))
+        return
+      }
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' })
       res.write(chunk(id, { role: 'assistant', content: '' }))
       if (reply.tool) {
         res.write(chunk(id, {
           tool_calls: [{ index: 0, id: `call_${calls}`, type: 'function', function: { name: reply.tool, arguments: JSON.stringify(reply.args ?? {}) } }],
         }))
+      }
+      if (reply.streamClose) {
+        if (reply.text) res.write(chunk(id, { content: reply.text }))
+        res.destroy()
+        return
+      }
+      if (reply.tool) {
         res.write(chunk(id, {}, 'tool_calls'))
       } else {
         res.write(chunk(id, { content: reply.text }))

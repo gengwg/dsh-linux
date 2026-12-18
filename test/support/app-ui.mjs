@@ -1,7 +1,7 @@
 // Driving the dsh web UI inside the app, shared by the app tests and the
 // screenshot script.
 import assert from 'node:assert/strict'
-import { chmodSync, mkdirSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -38,4 +38,15 @@ export async function openWorkspace(page, ui = UI.en) {
   await page.waitFor('!!document.querySelector("[contenteditable=true]")', { what: 'the composer' })
   await dismissNotice(page, ui)
   await page.waitFor(`!document.body.innerText.includes(${JSON.stringify(ui.notice)})`, { what: 'the preview notice to close' })
+}
+
+export function assertPortalRequest(request, url) {
+  assert.equal(request.uri, url)
+  assert.equal(request.parentWindow, '')
+  assert.equal(request.signature, 'ssa{sv}')
+  assert.match(request.options.handle_token, /^dsh_[a-f0-9]+$/)
+}
+
+export function readJsonl(path) {
+  return existsSync(path) ? readFileSync(path, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line)) : []
 }

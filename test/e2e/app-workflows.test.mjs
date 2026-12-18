@@ -1,0 +1,926 @@
+// End-to-end through the real desktop app: Electron under Xvfb, the official
+// dsh web UI, our bundle, a scripted model, driven over CDP like a user would.
+import { createServer } from 'node:net'
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { launchApp, appMainPid, MODIFIERS, ARROW_KEY_CODES } from '../support/cdp.mjs'
+import { startMockLlm, mainAgentRequests } from '../support/mock-llm.mjs'
+import { BUNDLES, skip, appCommand, have, makeHome, mockProviderPatch, runtimeDir } from '../support/dsh-env.mjs'
+import { fakeZenity, clickExpr, dismissNotice, openWorkspace, UI, assertPortalRequest, readJsonl } from '../support/app-ui.mjs'
+import { PORTAL_TIMEOUT_MESSAGE, PORTAL_TIMEOUT_MS } from '../../shell/src/external-link.js'
+import { startPortalFixture } from '../support/desktop-portal.mjs'
+import { assertProcessStopped } from '../support/process.mjs'
+
+const keyringSeed = [
+  'mkdir -p "$XDG_DATA_HOME/keyrings"',
+  'printf "[keyring]\\ndisplay-name=Login\\nctime=0\\nmtime=0\\nlock-on-idle=false\\nlock-after=false\\n" > "$XDG_DATA_HOME/keyrings/login.keyring"',
+  'echo login > "$XDG_DATA_HOME/keyrings/default"',
+  'printf "" | gnome-keyring-daemon --unlock --components=secrets >/dev/null 2>&1',
+  'echo "$DBUS_SESSION_BUS_ADDRESS" > "$HOME/bus-address"',
+  'exec "$@"',
+].join('; ')
+
+test('app: Ctrl+N starts a new session, also from the message box', { skip }, async () => {
+  const llm = await startMockLlm({ rules: [
+    { when: 'first message', reply: { text: 'FIRST-REPLY-CANARY' } },
+    { when: 'second message', reply: { text: 'SECOND-REPLY-CANARY' } },
+  ] })
+  const h = makeHome({ bundles: BUNDLES, patch: mockProviderPatch(llm.url), files: { 'proj/README.md': 'hello\n' } })
+  mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
+  writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
+  const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+  delete env.DISPLAY
+  const app = await launchApp({ env, command: appCommand })
+  try {
+    const page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
+    await openWorkspace(page)
+    await page.typeInto('[contenteditable=true]', 'first message')
+    assert.ok(await page.evaluate(clickExpr('Send message')))
+    await page.waitFor('document.body.innerText.includes("FIRST-REPLY-CANARY")', { what: 'the first reply' })
+    await page.evaluate(`document.querySelector('[contenteditable=true]').focus()`)
+    await page.press('n', { code: 'KeyN', keyCode: 78, modifiers: MODIFIERS.CTRL })
+    // The sidebar row keeps the first session's title; the conversation itself must be empty.
+    await page.waitFor(`![...document.querySelectorAll('body *')].some((n) => n.children.length === 0 && n.textContent.includes('FIRST-REPLY-CANARY') && !n.closest('[role=treeitem]'))`, { what: 'a fresh conversation', timeoutMs: 10_000 })
+    await page.typeInto('[contenteditable=true]', 'second message')
+    assert.ok(await page.evaluate(clickExpr('Send message')))
+    await page.waitFor('document.body.innerText.includes("SECOND-REPLY-CANARY")', { what: 'the second reply' })
+    // dsh's own session list: two sessions, not one with both messages.
+    const sessions = JSON.parse(await page.evaluate(`(async () => {
+      const r = await fetch('api/session/list', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ type: 'client-request', rpcId: 'probe', method: 'session/list', payload: { args: { _request: {} } } }) })
+      return JSON.stringify((await r.json()).result.value.items.filter((s) => !s.blank).length)
+    })()`))
+    assert.equal(sessions, 2, 'Ctrl+N should have started a second session')
+  } finally {
+    await app.kill()
+    await llm.close()
+    h.cleanup()
+  }
+})
+
+// dsh's own strings, in English and in Chinese: the keys must work in both.
+const KEY_UI = {
+  en: { env: { LANG: 'en_US.UTF-8', LANGUAGE: 'en_US' }, search: 'Search session names', settings: 'Settings', newSession: 'New session' },
+  zh: { env: { LANG: 'zh_CN.UTF-8', LANGUAGE: 'zh_CN' }, search: '搜索会话名称', settings: '设置', newSession: '新建会话' },
+}
+
+for (const [lang, ui] of Object.entries(KEY_UI)) test(`app (${lang}): desktop keys work on Linux: Ctrl+B, Ctrl+K, Ctrl+O, Ctrl+, and Ctrl+N`, { skip }, async () => {
+  const h = makeHome({ bundles: BUNDLES, files: { 'proj/README.md': 'hello\n' } })
+  mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
+  writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
+  const env = { ...h.env(), ...ui.env, PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+  // Count workspace pickers: openWorkspace uses one, Ctrl+O must open another.
+  const calls = join(h.home, 'zenity-calls')
+  writeFileSync(join(h.home, 'bin/zenity'), `#!/bin/sh\necho x >> "${calls}"\necho "${h.home}/proj"\n`)
+  delete env.DISPLAY
+  const app = await launchApp({ env, command: appCommand })
+  const composer = `document.querySelector('[contenteditable=true]')`
+  const toggleLabel = `document.querySelector('[data-sidebar-toggle]')?.getAttribute('aria-label')`
+  try {
+    const page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
+    await openWorkspace(page, UI[lang])
+    const toggleOpen = await page.evaluate(toggleLabel)
+    await page.typeInto('[contenteditable=true]', 'draft text')
+    await page.evaluate(`${composer}.focus(); document.execCommand('selectAll')`)
+    await page.press('b', { code: 'KeyB', keyCode: 66, modifiers: MODIFIERS.CTRL })
+    await page.waitFor(`${toggleLabel} !== ${JSON.stringify(toggleOpen)}`, { what: 'Ctrl+B to collapse the sidebar' })
+    // The key belongs to the sidebar, not to bold text in the message box.
+    assert.equal(await page.evaluate(`!!${composer}.querySelector('b,strong') || ${composer}.innerText.trim()`), 'draft text')
+    await page.press('b', { code: 'KeyB', keyCode: 66, modifiers: MODIFIERS.CTRL })
+    await page.waitFor(`${toggleLabel} === ${JSON.stringify(toggleOpen)}`, { what: 'Ctrl+B to open the sidebar again' })
+
+    await page.evaluate(`${composer}.focus()`)
+    await page.press('k', { code: 'KeyK', keyCode: 75, modifiers: MODIFIERS.CTRL })
+    await page.waitFor(`document.activeElement?.getAttribute('placeholder') === ${JSON.stringify(ui.search)}`, { what: 'Ctrl+K to focus session search' })
+    await page.press('Escape', { code: 'Escape', keyCode: 27 })
+
+    const pickers = () => readFileSync(calls, 'utf8').trim().split('\n').length
+    assert.equal(pickers(), 1)
+    await page.evaluate(`${composer}.focus()`)
+    await page.press('o', { code: 'KeyO', keyCode: 79, modifiers: MODIFIERS.CTRL })
+    const deadline = Date.now() + 10_000
+    while (pickers() < 2 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 200))
+    assert.equal(pickers(), 2, 'Ctrl+O should open the workspace picker')
+
+    // Ctrl+N's own test sends messages in English; here it only has to press the button.
+    await page.evaluate(`(() => { window.__newSessionPressed = false; for (const b of document.querySelectorAll('button[aria-label=${JSON.stringify(ui.newSession)}]')) b.addEventListener('click', () => { window.__newSessionPressed = true }, true) })()`)
+    await page.evaluate(`${composer}.focus()`)
+    await page.press('n', { code: 'KeyN', keyCode: 78, modifiers: MODIFIERS.CTRL })
+    await page.waitFor('window.__newSessionPressed === true', { what: 'Ctrl+N to press New session', timeoutMs: 5_000 })
+
+    await page.waitFor('!!document.querySelector("[contenteditable=true]")', { what: 'the composer' })
+    await page.evaluate(`${composer}.focus()`)
+    await page.press(',', { code: 'Comma', keyCode: 188, modifiers: MODIFIERS.CTRL })
+    await page.waitFor(`[...document.querySelectorAll('[role=dialog]')].some((d) => d.getClientRects().length && d.innerText.startsWith(${JSON.stringify(ui.settings)}))`, { what: 'Ctrl+, to open Settings' })
+    // Inside a dialog the keys are left alone, so Ctrl+B does not fold the sidebar behind it.
+    await page.waitFor(`document.activeElement?.closest('[role=dialog]') !== null`, { what: 'focus inside Settings' })
+    await page.press('b', { code: 'KeyB', keyCode: 66, modifiers: MODIFIERS.CTRL })
+    await new Promise((r) => setTimeout(r, 800))
+    assert.equal(await page.evaluate(toggleLabel), toggleOpen)
+  } finally {
+    await app.kill()
+    h.cleanup()
+  }
+})
+
+// English labels are sufficient for this key-behavior test; KEY_UI covers localized desktop keys.
+test('app: Alt arrows navigate sessions and workspaces in sidebar order', { skip }, async () => {
+  const llm = await startMockLlm({ rules: [
+    { when: 'first nav message', reply: { text: 'NAV-FIRST-REPLY' } },
+    { when: 'second nav message', reply: { text: 'NAV-SECOND-REPLY' } },
+    { when: 'third nav message', reply: { text: 'NAV-THIRD-REPLY' } },
+  ] })
+  const h = makeHome({ bundles: BUNDLES, patch: mockProviderPatch(llm.url), files: {
+    'proj/README.md': 'first workspace\n',
+    'other/README.md': 'second workspace\n',
+  } })
+  mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
+  writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
+  const path = fakeZenity(h)
+  const chooser = join(h.home, 'chooser-path')
+  writeFileSync(chooser, `${join(h.home, 'proj')}\n`)
+  writeFileSync(join(h.home, 'bin/zenity'), `#!/bin/sh\ncat "${chooser}"\n`)
+  // Isolate credentials from the real keyring and run under Xvfb, not the live display.
+  const env = { ...h.env(), PATH: path, DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+  delete env.DISPLAY
+  const app = await launchApp({ env, command: appCommand })
+  const composer = `document.querySelector('[contenteditable=true]')`
+  const { ALT, SHIFT } = MODIFIERS
+  const NAV_MARKERS = ['NAV-FIRST-REPLY', 'NAV-SECOND-REPLY', 'NAV-THIRD-REPLY']
+  let page
+  const visible = (marker) => `[...document.querySelectorAll('[data-conversation-content] [data-chat-flow]')].some((root) => root.getClientRects().length > 0 && root.innerText.includes(${JSON.stringify(marker)}))`
+  const current = async (present, absent) => {
+    await page.waitFor(`${visible(present)} && !${visible(absent)}`, { what: `${present} to be the current conversation`, timeoutMs: 5_000 })
+  }
+  const send = async (text, marker) => {
+    await page.typeInto('[contenteditable=true]', text)
+    assert.ok(await page.evaluate(clickExpr('Send message')))
+    await page.waitFor(visible(marker), { what: marker })
+  }
+  // Type and clear a sentinel so the key handler runs before checking the conversation is unchanged.
+  const stays = async (present, absent) => {
+    await current(present, absent)
+    await page.typeInto('[contenteditable=true]', 'j')
+    await page.waitFor(`${composer}.innerText.trim() === 'j'`, { what: 'the sentinel edit to be processed', timeoutMs: 5_000 })
+    await page.evaluate(`${composer}.focus()`)
+    await page.press('a', { code: 'KeyA', keyCode: 65, modifiers: MODIFIERS.CTRL })
+    await page.press('Backspace', { code: 'Backspace', keyCode: 8 })
+    await current(present, absent)
+  }
+  const visits = () => page.evaluate('JSON.stringify(window.__visited)')
+  const pressArrow = (key, modifiers) => {
+    const keyCode = ARROW_KEY_CODES[key]
+    if (keyCode === undefined) throw new Error(`no key code for ${key}`)
+    return page.press(key, { code: key, keyCode, modifiers })
+  }
+  const pressChord = (key) => pressArrow(key, ALT | SHIFT)
+  try {
+    page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
+    await openWorkspace(page)
+    await send('first nav message', 'NAV-FIRST-REPLY')
+    await page.waitFor(`!!document.querySelector('[data-conversation-content] [data-chat-flow]')`, { what: 'conversation markup', timeoutMs: 5_000 })
+    await page.press('n', { code: 'KeyN', keyCode: 78, modifiers: MODIFIERS.CTRL })
+    await page.waitFor(`!${visible('NAV-FIRST-REPLY')}`, { what: 'a second blank session' })
+    await send('second nav message', 'NAV-SECOND-REPLY')
+
+    // Text in the composer is not a message in the current conversation.
+    await page.typeInto('[contenteditable=true]', 'NAV-FIRST-REPLY')
+    assert.equal(await page.evaluate(visible('NAV-FIRST-REPLY')), false, 'composer text must not count as conversation')
+    await page.evaluate(`${composer}.focus()`)
+    await page.press('a', { code: 'KeyA', keyCode: 65, modifiers: MODIFIERS.CTRL })
+    await page.press('Backspace', { code: 'Backspace', keyCode: 8 })
+    await page.waitFor(`${composer}.innerText.trim() === ''`, { what: 'the decoy draft to be cleared', timeoutMs: 5_000 })
+    await page.evaluate(`window.__visited = ['NAV-SECOND-REPLY']; window.__visitFrame = false; window.__visitObserver = new MutationObserver(() => {
+      if (window.__visitFrame) return
+      window.__visitFrame = true
+      requestAnimationFrame(() => {
+        window.__visitFrame = false
+        ${NAV_MARKERS.map((name) => `if (${visible(name)} && window.__visited.at(-1) !== ${JSON.stringify(name)}) window.__visited.push(${JSON.stringify(name)})`).join('\n')}
+      })
+    }); window.__visitObserver.observe(document.body, { subtree: true, childList: true })`)
+
+    await page.evaluate(`${composer}.focus()`)
+    await pressArrow('ArrowDown', ALT)
+    await current('NAV-FIRST-REPLY', 'NAV-SECOND-REPLY')
+    await page.waitFor(`window.__visited.includes('NAV-FIRST-REPLY')`, { what: 'the observer to record a positive navigation', timeoutMs: 5_000 })
+    await pressArrow('ArrowUp', ALT)
+    await current('NAV-SECOND-REPLY', 'NAV-FIRST-REPLY')
+    await page.waitFor(`window.__visited.at(-1) === 'NAV-SECOND-REPLY'`, { what: 'the return navigation to be logged', timeoutMs: 5_000 })
+
+    // No wrapping at the first or last session.
+    const topVisits = await visits()
+    await pressArrow('ArrowUp', ALT)
+    await stays('NAV-SECOND-REPLY', 'NAV-FIRST-REPLY')
+    assert.equal(await visits(), topVisits, 'Alt+Up at the first session must not wrap')
+    await pressArrow('ArrowDown', ALT)
+    await current('NAV-FIRST-REPLY', 'NAV-SECOND-REPLY')
+    await page.waitFor(`window.__visited.at(-1) === 'NAV-FIRST-REPLY'`, { what: 'the older conversation to be logged', timeoutMs: 5_000 })
+    const bottomVisits = await visits()
+    await pressArrow('ArrowDown', ALT)
+    await stays('NAV-FIRST-REPLY', 'NAV-SECOND-REPLY')
+    assert.equal(await visits(), bottomVisits, 'Alt+Down at the last session must not wrap')
+
+    // Add a second workspace and derive direction from the actual sidebar order.
+    writeFileSync(chooser, `${join(h.home, 'other')}\n`)
+    await page.press('o', { code: 'KeyO', keyCode: 79, modifiers: MODIFIERS.CTRL })
+    await page.waitFor(`!${visible('NAV-FIRST-REPLY')}`, { what: 'a blank session in the second workspace' })
+    await send('proj third nav message', 'NAV-THIRD-REPLY')
+    await page.waitFor(`document.querySelectorAll('[data-row-key^="workspace:"]').length > 0`, { what: 'workspace rows', timeoutMs: 5_000 })
+    const workspaces = JSON.parse(await page.evaluate(`JSON.stringify([...document.querySelectorAll('[data-row-key^="workspace:"]')].map((row) => ({
+      key: row.dataset.rowKey,
+      title: (() => {
+        const titles = [...row.querySelectorAll('*')].filter((el) => el.children.length === 0 && ['proj', 'other'].includes(el.textContent.trim())).map((el) => el.textContent.trim())
+        return titles.length === 1 ? titles[0] : undefined
+      })(),
+    })))`))
+    for (const row of workspaces) assert.ok(row.title, `workspace row ${row.key} must have exactly one title`)
+    const other = workspaces.findIndex((row) => row.title === 'other')
+    const proj = workspaces.findIndex((row) => row.title === 'proj')
+    assert.ok(other >= 0 && proj >= 0 && other !== proj, `workspace rows: ${JSON.stringify(workspaces)}`)
+    const toProj = other < proj ? 'ArrowDown' : 'ArrowUp'
+    const toOther = toProj === 'ArrowDown' ? 'ArrowUp' : 'ArrowDown'
+    await page.evaluate(`${composer}.focus()`)
+    await pressChord(toProj)
+    await current('NAV-SECOND-REPLY', 'NAV-THIRD-REPLY')
+    await pressChord(toOther)
+    await current('NAV-THIRD-REPLY', 'NAV-SECOND-REPLY')
+
+    // A dialog owns its arrows: do not move the conversation behind it.
+    await page.waitFor(`window.__visited.at(-1) === 'NAV-THIRD-REPLY'`, { what: 'the second workspace conversation to be logged', timeoutMs: 5_000 })
+    const dialogVisits = await visits()
+    assert.ok(await page.evaluate(clickExpr('Account menu')))
+    await page.waitFor(clickExpr('Settings'), { what: 'the Settings menu item' })
+    await page.waitFor(`document.activeElement?.closest('[role=dialog]') !== null`, { what: 'focus inside Settings' })
+    await pressChord(toProj)
+    await page.press('Escape', { code: 'Escape', keyCode: 27 })
+    await stays('NAV-THIRD-REPLY', 'NAV-SECOND-REPLY')
+    assert.equal(await visits(), dialogVisits, 'dialog navigation must not change the conversation')
+  } finally {
+    if (page) await page.evaluate('window.__visitObserver?.disconnect()').catch(() => {})
+    await app.kill()
+    await llm.close()
+    h.cleanup()
+  }
+})
+
+test('app: with remote access set, Remote connection offers QR sign-in', { skip }, async () => {
+  const h = makeHome({ bundles: BUNDLES })
+  mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
+  // A fixed port behind an HTTPS origin, as `tailscale serve` provides; the
+  // proxy itself is not needed for the page to offer the QR code.
+  const port = await new Promise((resolve) => { const s = createServer(); s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)) }) })
+  writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true, remoteAccess: { port, publicUrl: 'https://box.tail.ts.net/' } }))
+  const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+  delete env.DISPLAY
+  const app = await launchApp({ env, command: appCommand })
+  try {
+    // The window stays on loopback, at the fixed port.
+    const page = await app.attach((u) => u.startsWith(`http://127.0.0.1:${port}/`))
+    // No workspace is needed. dsh offers its in-app folder browser rather than
+    // the native chooser once a non-loopback host is trusted, by design.
+    await page.waitFor(`document.body.innerText.includes(${JSON.stringify(UI.en.choose)})`, { what: 'the dsh web UI', timeoutMs: 90_000 })
+    await dismissNotice(page)
+    assert.ok(await page.evaluate(clickExpr('Account menu')))
+    await page.waitFor(clickExpr('Settings'), { what: 'the Settings menu item' })
+    await page.waitFor(clickExpr('Remote connection'), { what: 'the Remote connection section' })
+    try {
+      await page.waitFor(`[...document.querySelectorAll('button')].some((b) => b.innerText.includes('Create QR code') && !b.disabled)`, { what: 'the Create QR code button', timeoutMs: 15_000 })
+    } catch (error) {
+      throw new Error(`${error.message}\nvisible: ${(await page.evaluate('document.body.innerText')).slice(-1200)}`)
+    }
+  } finally {
+    await app.kill()
+    h.cleanup()
+  }
+})
+
+test('app: typing while nothing has focus goes into the message box', { skip }, async () => {
+  const h = makeHome({ bundles: BUNDLES, files: { 'proj/README.md': 'hello\n' } })
+  mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
+  writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
+  const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+  delete env.DISPLAY
+  const app = await launchApp({ env, command: appCommand })
+  const composerText = `document.querySelector('[contenteditable=true]').innerText.trim()`
+  try {
+    const page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
+    await openWorkspace(page)
+    await page.typeInto('[contenteditable=true]', 'draft')
+    // Focus on the page itself, then on a sidebar button: typing still lands in the message box, after the draft.
+    await page.evaluate('document.activeElement.blur()')
+    await page.typeKeys('abc')
+    await page.waitFor(`${composerText} === 'draftabc'`, { what: 'typing from the page to reach the message box' })
+    await page.evaluate(`document.querySelector('button[aria-label="Add workspace"]').focus()`)
+    await page.typeKeys('9z')
+    await page.waitFor(`${composerText} === 'draftabc9z'`, { what: 'typing from a button to reach the message box' })
+    // Typing in another field stays there.
+    await page.evaluate(`document.querySelector('button[aria-label="Search sessions"]').click()`)
+    await page.waitFor(`document.activeElement?.getAttribute('placeholder') === 'Search session names'`, { what: 'session search' })
+    await page.typeKeys('qq')
+    assert.equal(await page.evaluate('document.activeElement.value'), 'qq')
+    assert.equal(await page.evaluate(composerText), 'draftabc9z')
+  } finally {
+    await app.kill()
+    h.cleanup()
+  }
+})
+
+test('app: with typeToFocus off, typing outside a text field stays out of the message box but Ctrl+V pastes into it', { skip }, async () => {
+  const h = makeHome({ bundles: BUNDLES, files: { 'proj/README.md': 'hello\n' } })
+  mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
+  writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true, typeToFocus: false }))
+  const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+  delete env.DISPLAY
+  const app = await launchApp({ env, command: appCommand })
+  const composerText = `document.querySelector('[contenteditable=true]').innerText.trim()`
+  try {
+    const page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
+    await openWorkspace(page)
+    await page.typeInto('[contenteditable=true]', 'draft')
+    await page.evaluate('document.activeElement.blur()')
+    await page.typeKeys('abc')
+    assert.equal(await page.evaluate('document.activeElement === document.body'), true, 'focus stays on the page')
+    assert.equal(await page.evaluate(composerText), 'draft')
+    // Paste has no input-method problem, so it reaches the message box with the switch off.
+    await page.evaluate(`navigator.clipboard.writeText('pasted')`)
+    await page.press('v', { code: 'KeyV', keyCode: 86, modifiers: MODIFIERS.CTRL })
+    await page.waitFor(`${composerText} === 'draftpasted'`, { what: 'Ctrl+V from the page to paste into the message box', timeoutMs: 5_000 })
+  } finally {
+    await app.kill()
+    h.cleanup()
+  }
+})
+
+// A package upgrade rewrites every client bundle under the running app; dsh's
+// development bundle polling then hot-swapped them all into the page and left it blank.
+test('app: a client bundle changing on disk is not pushed into the open page', { skip }, async () => {
+  const h = makeHome({ bundles: BUNDLES, files: { 'proj/README.md': 'hello\n' } })
+  mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
+  writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
+  const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+  delete env.DISPLAY
+  const bundle = join(runtimeDir, 'node_modules/@deepseek-ai/dsh-api-gateway/lib/client.browser.js')
+  const { atime, mtime } = statSync(bundle)
+  const app = await launchApp({ env, command: appCommand })
+  try {
+    const page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
+    await openWorkspace(page)
+    // The plugin events stream is an authenticated Remote stream the page cannot
+    // read directly, so watch what the swap would do: reload or blank the page.
+    await page.evaluate('window.__beforeTouch = true')
+    const shown = await page.evaluate('document.body.innerText')
+    utimesSync(bundle, new Date(), new Date())
+    // Upstream's default poll is 500 ms; wait several of its intervals.
+    await new Promise((r) => setTimeout(r, 2500))
+    assert.equal(await page.evaluate('window.__beforeTouch === true'), true, 'the page reloaded after the bundle changed')
+    assert.equal(await page.evaluate('document.body.innerText'), shown, 'the page changed after the bundle changed')
+  } finally {
+    utimesSync(bundle, atime, mtime)
+    await app.kill()
+    h.cleanup()
+  }
+})
+
+test('app: first run, one pasted OpenRouter key, keyring, ready to chat', { skip: skip || !['secret-tool', 'dbus-run-session', 'gnome-keyring-daemon'].every(have) }, async () => {
+  const h = makeHome({ bundles: BUNDLES, files: {
+    'proj/.git/HEAD': 'ref: refs/heads/main\n',
+    '.claude/CLAUDE.md': '# my rules',
+    '.claude.json': JSON.stringify({ mcpServers: { grafana: { command: 'mcp-grafana' } } }),
+  } })
+  // Private runtime dir; no GVFS, whose FUSE mount there outlives the session.
+  const runtimeDir = join(h.home, 'run')
+  mkdirSync(runtimeDir, { mode: 0o700 })
+  const env = { ...h.env(), PATH: fakeZenity(h), XDG_RUNTIME_DIR: runtimeDir, MOCK_API_KEY: '', GIO_USE_VFS: 'local', GVFS_DISABLE_FUSE: '1', NO_AT_BRIDGE: '1' }
+  for (const k of ['DISPLAY', 'DBUS_SESSION_BUS_ADDRESS', 'OPENROUTER_API_KEY', 'DEEPSEEK_API_KEY']) delete env[k]
+  const app = await launchApp({
+    env, command: appCommand,
+    wrap: ['dbus-run-session', '--', 'sh', '-c', keyringSeed, 'sh', 'xvfb-run', '-a', '-s', '-screen 0 1440x920x24'],
+  })
+  try {
+    const setup = await app.attach((u) => u.endsWith('/ui/setup.html'))
+    await setup.waitFor('document.getElementById("store").textContent.includes("keyring")', { what: 'keyring detected' })
+    const text = await setup.evaluate('document.body.innerText')
+    assert.match(text, /~\/\.claude\/CLAUDE\.md/)
+    assert.match(text, /grafana/, 'MCP servers from other tools are offered')
+    assert.equal(await setup.evaluate('document.querySelector("#mcp input").checked'), false, 'imports must be opt-in')
+    assert.equal(await setup.evaluate('document.getElementById("gitlab-transport").value'), 'remote')
+    await setup.evaluate('(() => { const select = document.getElementById("gitlab-transport"); select.value = "glab"; select.dispatchEvent(new Event("change")); return true })()')
+    assert.equal(await setup.evaluate('document.getElementById("gitlab").hidden'), true)
+    assert.equal(await setup.evaluate('document.getElementById("gitlab-glab-hint").hidden'), false)
+    await setup.evaluate('(() => { const select = document.getElementById("gitlab-transport"); select.value = "remote"; select.dispatchEvent(new Event("change")); return true })()')
+    assert.equal(await setup.evaluate('document.getElementById("gitlab").hidden'), false)
+    // Upstream's thin scrollbar, and a bottom bar as wide as the window, not the column.
+    assert.equal(await setup.evaluate('innerWidth - document.documentElement.clientWidth'), 5, 'the page scrollbar is not upstream\'s')
+    const bar = JSON.parse(await setup.evaluate('JSON.stringify((({ left, right }) => ({ left, right, width: document.documentElement.clientWidth }))(document.querySelector(".actions").parentElement.getBoundingClientRect()))'))
+    assert.deepEqual([bar.left, bar.right], [0, bar.width], 'the bottom bar stops short of the window edges')
+    // No keys in ~/.dsh/.credentials.yaml here: the copy option must not show, not even as an empty box.
+    assert.equal(await setup.evaluate('document.getElementById("legacy").getClientRects().length'), 0, 'the legacy-key option is visible with nothing to copy')
+    await setup.typeInto('#key', 'sk-or-v1-0123456789abcdef0123')
+    await setup.waitFor('document.getElementById("detected").textContent === "OpenRouter key"')
+    await setup.typeInto('#grafana-url', 'https://acme.grafana.net/')
+    await setup.typeInto('#grafana', 'glsa_test_0123456789abcdef0123456789')
+    assert.ok(await setup.evaluate('(() => { document.getElementById("start").click(); return true })()'))
+
+    const page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
+    await openWorkspace(page)
+    try {
+      await page.waitFor('[...document.querySelectorAll("button")].some((b) => /deepseek/i.test(b.getAttribute("aria-label") || ""))', { what: 'the default OpenRouter DeepSeek model selected' })
+    } catch (error) {
+      const labels = await page.evaluate('[...document.querySelectorAll("button")].map((b) => b.getAttribute("aria-label")).filter((l) => l && /model/i.test(l)).join(" | ")')
+      let log = ''
+      try { log = readFileSync(join(h.home, '.local/state/dsh-linux/dsh.log'), 'utf8').slice(-2000) } catch {}
+      throw new Error(`${error.message}\nmodel buttons: ${labels}\ndsh log tail:\n${log}`)
+    }
+
+    const settings = JSON.parse(readFileSync(join(h.home, '.config/dsh-linux/settings.json'), 'utf8'))
+    assert.equal(settings.setupDone, true)
+    assert.deepEqual(settings.providers, ['openrouter'])
+    assert.deepEqual(settings.mcpImports, [])
+    const bus = readFileSync(join(h.home, 'bus-address'), 'utf8').trim()
+    const stored = execFileSync('secret-tool', ['lookup', 'app', 'dsh-linux', 'kind', 'ref', 'name', 'OPENROUTER_API_KEY'], { env: { ...process.env, DBUS_SESSION_BUS_ADDRESS: bus }, encoding: 'utf8' })
+    assert.equal(stored, 'sk-or-v1-0123456789abcdef0123')
+    // The Grafana connector: URL in settings, token only in the keyring.
+    assert.deepEqual(settings.connectors, ['grafana'])
+    assert.equal(settings.grafanaUrl, 'https://acme.grafana.net')
+    const grafanaToken = execFileSync('secret-tool', ['lookup', 'app', 'dsh-linux', 'kind', 'ref', 'name', 'GRAFANA_MCP_TOKEN'], { env: { ...process.env, DBUS_SESSION_BUS_ADDRESS: bus }, encoding: 'utf8' })
+    assert.equal(grafanaToken, 'glsa_test_0123456789abcdef0123456789')
+    assert.ok(!readFileSync(join(h.home, '.config/dsh-linux/settings.json'), 'utf8').includes('glsa_'), 'the token must not land in settings')
+    assert.ok(!existsSync(join(h.dshHome, '.credentials.yaml')), 'the key must not land in a plaintext file')
+  } finally {
+    await app.kill()
+    h.cleanup()
+  }
+})
+
+test('app: first run with keys already saved by dsh starts in one click', { skip: skip || !['secret-tool', 'dbus-run-session', 'gnome-keyring-daemon'].every(have) }, async () => {
+  const h = makeHome({ bundles: BUNDLES, files: {
+    'proj/.git/HEAD': 'ref: refs/heads/main\n',
+    '.dsh/.credentials.yaml': 'version: 1\nrefs:\n  OPENROUTER_API_KEY: sk-or-v1-saved0123456789abcdef\n  SOME_OTHER_TOKEN: x123\n',
+  } })
+  const runtimeDir = join(h.home, 'run')
+  mkdirSync(runtimeDir, { mode: 0o700 })
+  const env = { ...h.env(), PATH: fakeZenity(h), XDG_RUNTIME_DIR: runtimeDir, MOCK_API_KEY: '', GIO_USE_VFS: 'local', GVFS_DISABLE_FUSE: '1', NO_AT_BRIDGE: '1' }
+  for (const k of ['DISPLAY', 'DBUS_SESSION_BUS_ADDRESS', 'OPENROUTER_API_KEY', 'DEEPSEEK_API_KEY']) delete env[k]
+  const app = await launchApp({ env, command: appCommand, wrap: ['dbus-run-session', '--', 'sh', '-c', keyringSeed, 'sh', 'xvfb-run', '-a', '-s', '-screen 0 1440x920x24'] })
+  try {
+    const setup = await app.attach((u) => u.endsWith('/ui/setup.html'))
+    await setup.waitFor('document.getElementById("start").textContent.includes("saved OpenRouter key") && !document.getElementById("start").disabled', { what: 'the saved-keys start button' })
+    assert.ok(await setup.evaluate('(() => { document.getElementById("start").click(); return true })()'))
+    const page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
+    await openWorkspace(page)
+    await page.waitFor('[...document.querySelectorAll("button")].some((b) => /deepseek/i.test(b.getAttribute("aria-label") || ""))', { what: 'the OpenRouter default model' })
+    const settings = JSON.parse(readFileSync(join(h.home, '.config/dsh-linux/settings.json'), 'utf8'))
+    assert.deepEqual(settings.providers, ['openrouter'])
+    const bus = readFileSync(join(h.home, 'bus-address'), 'utf8').trim()
+    const lookup = (name) => spawnSync('secret-tool', ['lookup', 'app', 'dsh-linux', 'kind', 'ref', 'name', name], { env: { ...process.env, DBUS_SESSION_BUS_ADDRESS: bus }, encoding: 'utf8' }).stdout
+    assert.equal(lookup('OPENROUTER_API_KEY'), 'sk-or-v1-saved0123456789abcdef')
+    assert.equal(lookup('SOME_OTHER_TOKEN'), 'x123', 'every saved key moves to the keyring')
+  } finally {
+    await app.kill()
+    h.cleanup()
+  }
+})
+
+test('app: --oncall opens the shift session once, also from a second launch', { skip }, async () => {
+  const { shiftTitle } = await import('../../shell/src/oncall-launch.js')
+  const log = join(mkdtempSync(join(tmpdir(), 'dsh-app-llm-')), 'llm.jsonl')
+  const llm = await startMockLlm({ log, rules: [{ when: 'start oncall', reply: { text: 'BRIEFING-CANARY' } }] })
+  const h = makeHome({ bundles: BUNDLES, patch: mockProviderPatch(llm.url), files: { 'proj/README.md': 'hello\n' } })
+  for (const args of [['init', '-q', '-b', 'main'], ['add', '.'], ['commit', '-q', '-m', 'first']]) {
+    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { cwd: join(h.home, 'proj'), stdio: 'ignore' })
+  }
+  const settings = (workspace) => {
+    mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
+    writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true, oncall: { hosts: [], workspace } }))
+  }
+  const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+  delete env.DISPLAY
+  const title = shiftTitle(new Date())
+  const briefings = () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').filter((l) => l.includes('start oncall')).length : 0)
+  const shows = (page) => page.waitFor(`document.body.innerText.includes(${JSON.stringify(title)}) && document.body.innerText.includes('BRIEFING-CANARY') && document.body.innerText.includes('On-call')`, { what: 'the shift session with its briefing', timeoutMs: 90_000 })
+  const ready = (page) => page.waitFor(`!!document.querySelector('[contenteditable=true]') || document.body.innerText.includes('New Session')`, { what: 'the app page' })
+  try {
+    // A workspace that does not exist: nothing is created and the model is not called.
+    settings(join(h.home, 'missing'))
+    let app = await launchApp({ env, command: appCommand, args: ['--oncall'] })
+    try {
+      const page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
+      await ready(page)
+      await new Promise((r) => setTimeout(r, 10_000))
+      assert.equal(briefings(), 0)
+      assert.ok(!(await page.evaluate('document.body.innerText')).includes('oncall-'), 'no shift session without a workspace')
+    } finally { await app.kill() }
+
+    // Through a symlink: dsh stores the real path, and the reuse check must still match.
+    symlinkSync(join(h.home, 'proj'), join(h.home, 'work'))
+    settings(join(h.home, 'work'))
+    app = await launchApp({ env, command: appCommand, args: ['--oncall'] })
+    try {
+      await shows(await app.attach((u) => u.startsWith('http://127.0.0.1')))
+      assert.equal(briefings(), 1, 'the shift prompt goes out once')
+    } finally { await app.kill() }
+
+    // Already running: a second launch hands --oncall to the open window, which reuses the session.
+    app = await launchApp({ env, command: appCommand })
+    try {
+      const page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
+      await ready(page)
+      const second = await launchApp({ env, command: appCommand, args: ['--oncall'] })
+      await second.exited()
+      await shows(page)
+      assert.equal(briefings(), 1, 'a second launch on the same shift day must not prompt again')
+    } finally { await app.kill() }
+
+    // First-run setup still open: --oncall waits for the main window instead of failing.
+    const appLog = join(h.home, '.local/state/dsh-linux/dsh.log')
+    const failures = () => (existsSync(appLog) ? readFileSync(appLog, 'utf8').split('\n').filter((l) => l.includes('on-call launch failed')) : [])
+    const before = failures().length
+    writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ oncall: { hosts: [], workspace: join(h.home, 'work') } }))
+    app = await launchApp({ env, command: appCommand })
+    try {
+      const setup = await app.attach((u) => u.endsWith('/ui/setup.html'))
+      const second = await launchApp({ env, command: appCommand, args: ['--oncall'] })
+      await second.exited()
+      await new Promise((r) => setTimeout(r, 2_000))
+      assert.deepEqual(failures().slice(before), [], 'an --oncall during setup must not fail before setup ends')
+      assert.ok(await setup.evaluate('(() => { document.getElementById("skip").click(); return true })()'))
+      await shows(await app.attach((u) => u.startsWith('http://127.0.0.1')))
+      assert.deepEqual(failures().slice(before), [], 'an --oncall during setup waits for the window instead of failing')
+      assert.equal(briefings(), 1)
+    } finally { await app.kill() }
+  } finally {
+    await llm.close()
+    h.cleanup()
+    rmSync(join(log, '..'), { recursive: true, force: true })
+  }
+})
+
+test('app: a turn in progress shows as running until it ends', { skip }, async () => {
+  const { runningSessionsScript } = await import('../../shell/src/idle-restart.js')
+  const llmLog = join(mkdtempSync(join(tmpdir(), 'dsh-app-llm-')), 'llm.jsonl')
+  const llm = await startMockLlm({ log: llmLog, rules: [
+    { when: 'hold the turn', reply: { tool: 'bash', args: { description: 'hold', command: 'sleep 8 && echo HELD-DONE' } } },
+    { when: 'HELD-DONE', reply: { text: 'HELD-CANARY' } },
+  ] })
+  const h = makeHome({ bundles: BUNDLES, patch: mockProviderPatch(llm.url), files: { 'proj/README.md': 'hello\n' } })
+  mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
+  writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
+  const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+  delete env.DISPLAY
+  const app = await launchApp({ env, command: appCommand })
+  try {
+    const page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
+    await openWorkspace(page)
+    assert.deepEqual(JSON.parse(await page.evaluate(runningSessionsScript)), [], 'nothing runs before the prompt')
+    await page.typeInto('[contenteditable=true]', 'hold the turn')
+    assert.ok(await page.evaluate(clickExpr('Send message')))
+    await page.waitFor(`${runningSessionsScript}.then((j) => JSON.parse(j).length === 1)`, { what: 'the session listed as running', timeoutMs: 8_000 })
+    await page.waitFor('document.body.innerText.includes("HELD-CANARY")', { what: 'the end of the turn', timeoutMs: 30_000 })
+    await page.waitFor(`${runningSessionsScript}.then((j) => JSON.parse(j).length === 0)`, { what: 'no session running after the turn', timeoutMs: 10_000 })
+  } finally {
+    await app.kill()
+    await llm.close()
+    h.cleanup()
+    rmSync(join(llmLog, '..'), { recursive: true, force: true })
+  }
+})
+
+test('app: preserves a running turn across Quit cancellation and Restart', { skip }, async () => {
+  const { runningSessionsScript } = await import('../../shell/src/idle-restart.js')
+  const { stopHost } = await import('../../shell/src/host.js')
+  const { createHostClient } = await import('../../shell/src/host-client.js')
+  const llmLog = join(mkdtempSync(join(tmpdir(), 'dsh-app-restart-llm-')), 'llm.jsonl')
+  const llm = await startMockLlm({ log: llmLog, rules: [
+    { when: 'hold the turn', reply: { tool: 'bash', args: { description: 'hold', command: 'while [ ! -f release ]; do sleep 0.2; done; echo HELD-DONE' } } },
+    { when: 'HELD-DONE', reply: { text: 'HELD-CANARY' } },
+  ] })
+  const h = makeHome({ bundles: BUNDLES, patch: mockProviderPatch(llm.url), files: { 'proj/README.md': 'hello\n' } })
+  mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
+  writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
+  const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+  delete env.DISPLAY
+  const app = await launchApp({ env, command: appCommand, inspect: !appCommand, persistentDisplay: true })
+  const statePath = join(h.home, '.local/state/dsh-linux/host/lock/owner.json')
+  let hostHandle
+  try {
+    const page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
+    await openWorkspace(page)
+    await page.typeInto('[contenteditable=true]', 'hold the turn')
+    assert.ok(await page.evaluate(clickExpr('Send message')))
+    await page.waitFor(`${runningSessionsScript}.then((j) => JSON.parse(j).length === 1)`, { what: 'the held session', timeoutMs: 10_000 })
+    hostHandle = JSON.parse(readFileSync(statePath, 'utf8'))
+    const hostPid = hostHandle.supervisor.pid
+    let taskPid
+    let processes = []
+    for (let i = 0; i < 100 && !taskPid; i++) {
+      processes = readdirSync('/proc').filter((entry) => /^\d+$/.test(entry)).flatMap((entry) => {
+        const pid = Number(entry)
+        try {
+          const command = readFileSync(`/proc/${pid}/cmdline`, 'utf8')
+          return [{ pid, command }]
+        } catch { return [] }
+      })
+      taskPid = processes.find((entry) => entry.command.includes('while [ ! -f release ]'))?.pid
+      if (!taskPid) await new Promise((r) => setTimeout(r, 100))
+    }
+    assert.ok(taskPid > 0, `the real host-side tool process started: ${JSON.stringify(processes)}`)
+    const shellPid = appMainPid(app.port)
+    const origin = new URL(hostHandle.url).origin
+    const sessionId = await page.evaluate(`(async () => {
+      const rpcId = crypto.randomUUID()
+      const response = await fetch('api/session/list', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ type: 'client-request', rpcId, method: 'session/list', payload: { args: { _request: {} } } }) })
+      const body = await response.json()
+      return body.result.value.items.find((s) => s.running).sessionId
+    })()`)
+    let inspector
+    if (!appCommand) {
+      inspector = await app.attachInspector()
+      await inspector.evaluate(`(async () => {
+        const { Menu, dialog } = require('electron')
+        globalThis.__quitDialogCalls = 0
+        globalThis.__originalQuitDialog = dialog.showMessageBox
+        dialog.showMessageBox = async () => { globalThis.__quitDialogCalls++; return { response: 2 } }
+        Menu.getApplicationMenu().getMenuItemById('quit').click()
+        return true
+      })()`)
+      await inspector.waitFor('globalThis.__quitDialogCalls === 1', { what: 'the real Quit dialog' })
+      for (const [name, pid] of Object.entries({ shellPid, hostPid, taskPid })) assert.doesNotThrow(() => process.kill(pid, 0), `${name} ${pid} survives cancelled Quit`)
+      assert.ok(await page.evaluate('document.body.innerText.includes("hold the turn")'))
+      await inspector.evaluate('(async () => { const { dialog } = require("electron"); dialog.showMessageBox = globalThis.__originalQuitDialog; return true })()')
+    }
+    const requestsBefore = mainAgentRequests(readFileSync(llmLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line))).length
+    const logPath = join(h.home, '.local/state/dsh-linux/dsh.log')
+    const restartLogOffset = readFileSync(logPath, 'utf8').length
+    let restartEvaluation
+    if (appCommand) {
+      const displayEnv = { ...process.env, DISPLAY: app.display }
+      execFileSync('xdotool', ['search', '--name', 'DSH for Linux', 'windowfocus', '--sync'], { env: displayEnv })
+      execFileSync('xdotool', ['key', 'ctrl+alt+r'], { env: displayEnv })
+    }
+    else restartEvaluation = await inspector.evaluate(`(async () => { const { Menu } = require('electron'); const item = Menu.getApplicationMenu().getMenuItemById('restart-shell'); if (!item) return 'missing menu item'; item.click(); return 'clicked' })()`).catch((error) => error.message)
+    inspector?.close()
+    let newShellPid
+    for (let i = 0; i < 200 && !newShellPid; i++) {
+      const pid = appMainPid(app.port)
+      if (pid && pid !== shellPid) newShellPid = pid
+      else await new Promise((r) => setTimeout(r, 100))
+    }
+    assert.ok(newShellPid, `Restart produced a new Electron main process (evaluation: ${restartEvaluation})\n${app.output().slice(-3000)}`)
+    let replacementInspector
+    let reattached
+    let packagedClient
+    if (!appCommand) {
+      replacementInspector = await app.attachInspector()
+      const evaluate = (expression) => replacementInspector.evaluate(`(() => { const w = require('electron').BrowserWindow.getAllWindows()[0]; return w ? w.webContents.executeJavaScript(${JSON.stringify(expression)}) : undefined })()`)
+      const waitFor = async (expression, { timeoutMs = 20_000, what = expression } = {}) => {
+        for (const deadline = Date.now() + timeoutMs; Date.now() < deadline; await new Promise((r) => setTimeout(r, 100))) {
+          if (await evaluate(expression)) return
+        }
+        throw new Error(`timed out waiting for ${what}`)
+      }
+      reattached = { evaluate, waitFor }
+    } else {
+      packagedClient = createHostClient(hostHandle.url)
+      for (let i = 0; i < 200; i++) {
+        if (readFileSync(logPath, 'utf8').slice(restartLogOffset).includes('shell ready')) break
+        if (i === 199) throw new Error('packaged replacement did not finish loading its page')
+        await new Promise((r) => setTimeout(r, 100))
+      }
+      assert.equal((await packagedClient.listRunning()).length, 1)
+    }
+    if (reattached) {
+      await reattached.waitFor('!!document.querySelector("[contenteditable=true]")', { what: 'the reattached session' })
+      assert.equal((await reattached.evaluate('location.origin')), origin)
+    }
+    const currentShellPid = appMainPid(app.port)
+    assert.ok(currentShellPid && currentShellPid !== shellPid, 'the live Electron main is not the original shell')
+    assert.equal(JSON.parse(readFileSync(statePath, 'utf8')).supervisor.pid, hostPid)
+    assert.equal(JSON.parse(readFileSync(statePath, 'utf8')).supervisor.startTime, hostHandle.supervisor.startTime)
+    assert.doesNotThrow(() => process.kill(taskPid, 0), 'the tool process survived Restart')
+    assert.equal(mainAgentRequests(readFileSync(llmLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line))).length, requestsBefore, 'no continuation model request occurred')
+    if (reattached) {
+      const continuedId = await reattached.evaluate(`(async () => {
+        const rpcId = crypto.randomUUID()
+        const response = await fetch('api/session/list', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ type: 'client-request', rpcId, method: 'session/list', payload: { args: { _request: {} } } }) })
+        const body = await response.json()
+        return body.result.value.items.find((s) => s.running).sessionId
+      })()`)
+      assert.equal(continuedId, sessionId)
+    }
+    writeFileSync(join(h.home, 'proj/release'), 'go')
+    if (reattached) {
+      await reattached.waitFor('document.body.innerText.includes("HELD-CANARY")', { what: 'the original turn completed', timeoutMs: 30_000 })
+      await reattached.waitFor(`${runningSessionsScript}.then((j) => JSON.parse(j).length === 0)`, { what: 'the original session is idle', timeoutMs: 10_000 })
+    } else {
+      for (let i = 0; i < 300 && !readFileSync(llmLog, 'utf8').includes('HELD-DONE'); i++) await new Promise((r) => setTimeout(r, 100))
+      assert.match(readFileSync(llmLog, 'utf8'), /HELD-DONE/, 'the original tool result reached the model')
+      for (let i = 0; i < 100 && (await packagedClient.listRunning()).length; i++) await new Promise((r) => setTimeout(r, 100))
+      assert.deepEqual(await packagedClient.listRunning(), [])
+    }
+    replacementInspector?.close()
+    await app.kill()
+    await stopHost(hostHandle, 1000)
+    assertProcessStopped(hostPid)
+    assertProcessStopped(taskPid)
+  } finally {
+    await app.kill()
+    if (hostHandle) await stopHost(hostHandle, 1000)
+    await llm.close()
+    h.cleanup()
+    rmSync(join(llmLog, '..'), { recursive: true, force: true })
+  }
+})
+
+test('app: keeps a running turn in the background across Quit and a fresh launch', { skip: appCommand ? 'source-only native dialog' : skip }, async () => {
+  const { runningSessionsScript } = await import('../../shell/src/idle-restart.js')
+  const { stopHost } = await import('../../shell/src/host.js')
+  const llmLog = join(mkdtempSync(join(tmpdir(), 'dsh-app-background-llm-')), 'llm.jsonl')
+  const llm = await startMockLlm({ log: llmLog, rules: [
+    { when: 'hold the turn', reply: { tool: 'bash', args: { description: 'hold', command: 'while [ ! -f release ]; do sleep 0.2; done; echo HELD-DONE' } } },
+    { when: 'HELD-DONE', reply: { text: 'HELD-CANARY' } },
+  ] })
+  const h = makeHome({ bundles: BUNDLES, patch: mockProviderPatch(llm.url), files: { 'proj/README.md': 'hello\n' } })
+  mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
+  writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
+  const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+  delete env.DISPLAY
+  const statePath = join(h.home, '.local/state/dsh-linux/host/lock/owner.json')
+  const first = await launchApp({ env, command: appCommand, inspect: true, persistentDisplay: true })
+  let second
+  let hostHandle
+  try {
+    const page = await first.attach((u) => u.startsWith('http://127.0.0.1'))
+    await openWorkspace(page)
+    await page.typeInto('[contenteditable=true]', 'hold the turn')
+    assert.ok(await page.evaluate(clickExpr('Send message')))
+    await page.waitFor(`${runningSessionsScript}.then((j) => JSON.parse(j).length === 1)`, { what: 'the background session', timeoutMs: 10_000 })
+    hostHandle = JSON.parse(readFileSync(statePath, 'utf8'))
+    const origin = new URL(hostHandle.url).origin
+    const inspector = await first.attachInspector()
+    await inspector.evaluate(`(async () => {
+      const { Menu, dialog } = require('electron')
+      dialog.showMessageBox = async () => ({ response: 0 })
+      Menu.getApplicationMenu().getMenuItemById('quit').click()
+      return true
+    })()`)
+    inspector.close()
+    await first.exited()
+    assert.doesNotThrow(() => process.kill(hostHandle.supervisor.pid, 0), 'Quit leaves the host running')
+    const requestsBefore = mainAgentRequests(readFileSync(llmLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line))).length
+    second = await launchApp({ env, command: appCommand, persistentDisplay: true })
+    const reattached = await second.attach((u) => u.startsWith(origin))
+    await reattached.waitFor('!!document.querySelector("[contenteditable=true]")', { what: 'the background session after relaunch' })
+    assert.equal(JSON.parse(readFileSync(statePath, 'utf8')).supervisor.pid, hostHandle.supervisor.pid)
+    assert.equal(JSON.parse(readFileSync(statePath, 'utf8')).supervisor.startTime, hostHandle.supervisor.startTime)
+    assert.equal(mainAgentRequests(readFileSync(llmLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line))).length, requestsBefore, 'background reconnection starts no model turn')
+    await reattached.waitFor(`${runningSessionsScript}.then((j) => JSON.parse(j).length === 1)`, { what: 'the same running session' })
+    writeFileSync(join(h.home, 'proj/release'), 'go')
+    await reattached.waitFor('document.body.innerText.includes("HELD-CANARY")', { what: 'the background turn completed', timeoutMs: 30_000 })
+  } finally {
+    await first.kill()
+    if (second) await second.kill()
+    if (hostHandle) await stopHost(hostHandle, 1000)
+    await llm.close()
+    h.cleanup()
+    rmSync(join(llmLog, '..'), { recursive: true, force: true })
+  }
+})
+
+test('app: import a Claude session beside New session and reopen from the desktop event', { skip }, async () => {
+  const sourceId = '11111111-1111-4111-8111-111111111111'
+  const llm = await startMockLlm({ rules: [] })
+  const h = makeHome({ bundles: BUNDLES, patch: mockProviderPatch(llm.url), files: { 'proj/README.md': 'hello\n' } })
+  const transcript = join(h.home, `.claude/projects/project/${sourceId}.jsonl`)
+  mkdirSync(join(transcript, '..'), { recursive: true })
+  const rows = [
+    { type: 'summary', summary: 'DESKTOP-IMPORT-CANARY' },
+    { type: 'user', uuid: 'u1', timestamp: '2026-01-01T00:00:00.000Z', cwd: join(h.home, 'proj'), message: { role: 'user', content: 'desktop import prompt' } },
+    { type: 'assistant', uuid: 'a1', timestamp: '2026-01-01T00:00:01.000Z', message: { role: 'assistant', content: [{ type: 'text', text: 'desktop import answer' }] } },
+  ]
+  writeFileSync(transcript, `${rows.map(JSON.stringify).join('\n')}\n`)
+  mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
+  writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
+  const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+  writeFileSync(join(h.home, 'bin/opencode'), '#!/bin/sh\nprintf "unknown command: api\\n" >&2\nexit 1\n', { mode: 0o755 })
+  delete env.DISPLAY
+  const app = await launchApp({ env, command: appCommand })
+  try {
+    const page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
+    await openWorkspace(page)
+    await page.waitFor(clickExpr('Import sessions'), { what: 'the import action', timeoutMs: 30_000 }).catch(async (error) => {
+      const probe = await page.evaluate(`fetch('api/dsh-linux-session-import/limits').then(async (r) => ({ status: r.status, text: await r.text() }))`)
+      const boot = await page.evaluate(`JSON.stringify(window.__DSH_BOOT__?.entries?.filter((e) => e.id?.includes('dsh-linux')))`)
+      throw new Error(`${error.message}\nvisible: ${(await page.evaluate('document.body.innerText')).slice(0, 1200)}\nprobe: ${JSON.stringify(probe)}\nboot: ${boot}\napp: ${app.output().slice(-2000)}`)
+    })
+    assert.ok(await page.evaluate(clickExpr('Import sessions')))
+    await page.waitFor('document.body.innerText.includes("Import sessions from another agent") && document.body.innerText.includes("DESKTOP-IMPORT-CANARY")', { what: 'the source session picker' })
+    assert.ok(await page.evaluate(clickExpr('Import selected')))
+    await page.waitFor('document.body.innerText.includes("Imported 1")', { what: 'the import result', timeoutMs: 30_000 })
+    assert.ok(await page.evaluate(clickExpr('Done')))
+    await page.waitFor('document.body.innerText.includes("DESKTOP-IMPORT-CANARY")', { what: 'the imported session in the sidebar' }).catch(async (error) => {
+      const settings = readFileSync(join(h.home, '.config/dsh-linux/settings.json'), 'utf8')
+      throw new Error(`${error.message}\nvisible: ${(await page.evaluate('document.body.innerText')).slice(0, 2000)}\nsettings: ${settings}`)
+    })
+    await page.evaluate(`window.dispatchEvent(new Event('dsh-linux:import-sessions'))`)
+    await page.waitFor('document.body.innerText.includes("Import sessions from another agent")', { what: 'the desktop menu import dialog' })
+    await page.waitFor('document.querySelectorAll("input[type=checkbox]:disabled").length > 0', { what: 'the imported source row disabled on reopen', timeoutMs: 10_000 })
+  } finally {
+    await app.kill()
+    await llm.close()
+    h.cleanup()
+  }
+})
+
+const chatLinkUrl = 'https://example.com/path?q=1&x=a%20b#frag'
+
+async function waitForOpenCalls(path, count = 1, timeoutMs = 8000) {
+  let previous = ''
+  let stableSince = 0
+  for (const deadline = Date.now() + timeoutMs; Date.now() < deadline; await new Promise((r) => setTimeout(r, 100))) {
+    const calls = readJsonl(path)
+    const serialized = JSON.stringify(calls)
+    if (calls.length >= count) {
+      if (serialized !== previous) { previous = serialized; stableSince = Date.now() }
+      else if (Date.now() - stableSince >= 250) return calls
+    }
+  }
+  return readJsonl(path)
+}
+
+async function withChatLink(t, { mode, direct }, run) {
+  const url = chatLinkUrl
+  const portal = await startPortalFixture({ mode })
+  t.after(() => portal.close())
+  const llm = await startMockLlm({ rules: [{ when: 'show a link', reply: { text: url } }] })
+  const h = makeHome({ bundles: BUNDLES, patch: mockProviderPatch(llm.url), files: { 'proj/README.md': 'hello\n' } })
+  mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
+  writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
+  const env = { ...h.env(), ...portal.env, PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+  const openLog = join(h.home, 'open.jsonl')
+  // Count attempts even when Snap cannot launch from the no-new-privs process tree.
+  writeFileSync(join(h.home, 'bin/xdg-open'), `#!${process.execPath}\nconst fs = require('node:fs')\nfs.appendFileSync(${JSON.stringify(openLog)}, JSON.stringify({ opener: 'direct', args: process.argv.slice(2) }) + '\\n')\nif (${direct === 'snap'} && fs.readFileSync('/proc/self/status', 'utf8').includes('NoNewPrivs:\\t1')) process.exit(0)\n`, { mode: 0o755 })
+  delete env.DISPLAY
+  const app = await launchApp({ env, command: appCommand })
+  const appLog = join(h.home, '.local/state/dsh-linux/dsh.log')
+  try {
+    const page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
+    await openWorkspace(page)
+    await page.typeInto('[contenteditable=true]', 'show a link')
+    assert.ok(await page.evaluate(clickExpr('Send message')))
+    await page.waitFor(`!!document.querySelector('a[href="${url}"]')`, { what: 'the rendered chat link' })
+    const point = await page.evaluate(`(() => { const r = document.querySelector('a[href="${url}"]').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })()`)
+    await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 })
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 })
+    await run({ openLog, page, appLog, portal })
+  } catch (error) {
+    error.message += `\napp output: ${app.output().slice(-1000)}\napp log: ${existsSync(appLog) ? readFileSync(appLog, 'utf8').slice(-1500) : '<missing>'}`
+    throw error
+  } finally {
+    await app.kill()
+    await llm.close()
+    h.cleanup()
+  }
+}
+
+test('app: clicking a chat URL opens it through the desktop portal for a Snap browser', { skip }, async (t) => {
+  await withChatLink(t, { mode: 'manual', direct: 'snap' }, async ({ openLog, portal }) => {
+    const request = await portal.nextRequest()
+    assertPortalRequest(request, chatLinkUrl)
+    portal.reply(request)
+    await new Promise((resolve) => setTimeout(resolve, 250))
+    assert.equal(await portal.isConnected(request.sender), true)
+    assert.deepEqual(readJsonl(openLog), [])
+    portal.respond(request)
+    await portal.waitForDisconnect(request.sender)
+    assert.deepEqual(await waitForOpenCalls(openLog, 0), [])
+    assert.equal(portal.requests.length, 1)
+  })
+})
+
+test('app: clicking a chat URL falls back to the direct opener when the portal method is unavailable', { skip }, async (t) => {
+  await withChatLink(t, { mode: 'unknown-method', direct: 'ok' }, async ({ openLog, portal }) => {
+    assert.deepEqual(await waitForOpenCalls(openLog), [{ opener: 'direct', args: [chatLinkUrl] }])
+    assert.equal(portal.requests.length, 1)
+    assertPortalRequest(portal.requests[0], chatLinkUrl)
+  })
+})
+
+test('app: clicking a chat URL does not open twice when the portal reply times out', { skip }, async (t) => {
+  await withChatLink(t, { mode: 'no-reply', direct: 'ok' }, async ({ openLog, appLog, portal }) => {
+    const request = await portal.nextRequest()
+    assertPortalRequest(request, chatLinkUrl)
+    let timedOut = false
+    for (const deadline = Date.now() + PORTAL_TIMEOUT_MS + 3000; Date.now() < deadline && !timedOut; await new Promise((r) => setTimeout(r, 100))) {
+      if (readJsonl(openLog).length) break
+      timedOut = existsSync(appLog) && readFileSync(appLog, 'utf8').includes(PORTAL_TIMEOUT_MESSAGE)
+    }
+    assert.equal(timedOut, true, 'the portal timeout callback must run before checking for a duplicate open')
+    await portal.waitForDisconnect(request.sender)
+    await new Promise((r) => setTimeout(r, 1000))
+    assert.deepEqual(await waitForOpenCalls(openLog, 0), [])
+    assert.equal(portal.requests.length, 1)
+  })
+})
