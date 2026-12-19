@@ -89,7 +89,7 @@ function acquireSettingsLock(path) {
             rmdirSync(lockPath)
           }
         } catch (error) {
-          if (error?.code !== 'ENOENT') throw error
+          if (error?.code !== 'ENOENT') console.warn('dsh-linux: settings lock cleanup failed')
         }
       }
     } catch (error) {
@@ -278,4 +278,4 @@ function grafanaUrl(value) {
   return url.href.replace(/\/+$/, '')
 }
 
-module.exports = { grafanaUrl, isHostName, oncallSettings, PROVIDERS, DEFAULT_MODEL, detectProvider, settingsPath, readSettings, writeSettings, ollamaRoute, llmProviders, defaultModel, DEFAULT_COMPACTION_SETTINGS, compactionSettings, compactionSettingsStatus, validateCompactionSettings, writeCompactionSettings, CompactionSettingsValidationError }
+module.exports = { grafanaUrl, isHostName, oncallSettings, PROVIDERS, DEFAULT_MODEL, detectProvider, settingsPath, readSettings, writeSettings, ollamaRoute, llmProviders, defaultModel, DEFAULT_COMPACTION_SETTINGS, compactionSettings, compactionSettingsStatus, validateCompactionSettings, writeCompactionSettings, CompactionSettingsValidationError, acquireSettingsLock }

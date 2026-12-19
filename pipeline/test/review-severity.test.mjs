@@ -40,6 +40,20 @@ test('severity gate ignores a blocking badge quoted in a later reply', async () 
   assert.deepEqual(await collectBlockingThreads({ owner: 'o', repo: 'r', pullNumber: 128, token: 'token', fetchImpl }), [])
 })
 
+test('severity gate translates timeout errors and preserves other fetch failures', async () => {
+  const options = { owner: 'o', repo: 'r', pullNumber: 128, token: 'token' }
+  const timeout = Object.assign(new Error('timed out'), { name: 'TimeoutError' })
+  await assert.rejects(
+    collectBlockingThreads({ ...options, fetchImpl: async () => { throw timeout } }),
+    /severity-gate: GitHub API request timed out/,
+  )
+  const failure = new Error('network failed')
+  await assert.rejects(
+    collectBlockingThreads({ ...options, fetchImpl: async () => { throw failure } }),
+    (error) => error === failure,
+  )
+})
+
 test('severity gate ignores 100 replies to an originating Low finding', async () => {
   const threads = [{
     id: 'full',

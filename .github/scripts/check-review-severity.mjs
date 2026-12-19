@@ -17,6 +17,7 @@ const QUERY = `query($owner: String!, $repo: String!, $pullNumber: Int!, $cursor
 }`
 
 const BLOCKING_BADGE = /!\[[^\]]*\b(high|medium)\b[^\]]*\]\(/i
+const FETCH_TIMEOUT_MS = 30_000 // Bound each CI request to 30 seconds.
 
 export async function collectBlockingThreads({ owner, repo, pullNumber, token, fetchImpl = globalThis.fetch }) {
   if (!owner || !repo || !Number.isSafeInteger(pullNumber) || !token || !fetchImpl) {
@@ -27,16 +28,24 @@ export async function collectBlockingThreads({ owner, repo, pullNumber, token, f
   const seenCursors = new Set()
   let cursor = null
   for (;;) {
-    const response = await fetchImpl('https://api.github.com/graphql', {
-      signal: AbortSignal.timeout(30_000),
-      method: 'POST',
-      headers: {
-        authorization: `Bearer ${token}`,
-        'content-type': 'application/json',
-        'user-agent': 'dsh-review-severity-gate',
-      },
-      body: JSON.stringify({ query: QUERY, variables: { owner, repo, pullNumber, cursor } }),
-    })
+    let response
+    try {
+      response = await fetchImpl('https://api.github.com/graphql', {
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${token}`,
+          'content-type': 'application/json',
+          'user-agent': 'dsh-review-severity-gate',
+        },
+        body: JSON.stringify({ query: QUERY, variables: { owner, repo, pullNumber, cursor } }),
+      })
+    } catch (error) {
+      if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
+        throw new Error('severity-gate: GitHub API request timed out', { cause: error })
+      }
+      throw error
+    }
     if (!response.ok) throw new Error(`severity-gate: GitHub returned HTTP ${response.status}`)
     const payload = await response.json()
     if (payload.errors) throw new Error(`severity-gate: ${payload.errors.map((error) => error.message).join('; ')}`)

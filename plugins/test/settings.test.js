@@ -1,12 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { detectProvider, writeSettings, readSettings, llmProviders, defaultModel, DEFAULT_MODEL, settingsPath, oncallSettings, DEFAULT_COMPACTION_SETTINGS, compactionSettings, writeCompactionSettings } from '../src/settings.js'
 import settings from '../src/settings.cjs'
 
-const { validateCompactionSettings, compactionSettingsStatus } = settings
+const { validateCompactionSettings, compactionSettingsStatus, acquireSettingsLock } = settings
 
 function captureWarnings(run) {
   const warnings = []
@@ -175,6 +175,32 @@ test('stale locks fail closed without reclaiming another writer', () => {
     utimesSync(lock, old, old)
     assert.throws(() => writeCompactionSettings(valid, env), /settings\.json\.lock is held/)
     assert.equal(readFileSync(owner, 'utf8'), '999999:dead-owner')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('lock release warns instead of throwing on a non-ENOENT cleanup failure', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'settings-release-failure-'))
+  const env = { HOME: dir, XDG_CONFIG_HOME: join(dir, '.config') }
+  try {
+    mkdirSync(join(dir, '.config/dsh-linux'), { recursive: true })
+    const release = acquireSettingsLock(settingsPath(env))
+    const owner = join(`${settingsPath(env)}.lock`, 'owner')
+    unlinkSync(owner)
+    mkdirSync(owner)
+    const warnings = captureWarnings(() => { assert.doesNotThrow(release) })
+    assert.deepEqual(warnings, ['dsh-linux: settings lock cleanup failed'])
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('lock release stays silent when the owner has already disappeared', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'settings-release-missing-'))
+  const env = { HOME: dir, XDG_CONFIG_HOME: join(dir, '.config') }
+  try {
+    mkdirSync(join(dir, '.config/dsh-linux'), { recursive: true })
+    const release = acquireSettingsLock(settingsPath(env))
+    unlinkSync(join(`${settingsPath(env)}.lock`, 'owner'))
+    const warnings = captureWarnings(() => { assert.doesNotThrow(release) })
+    assert.deepEqual(warnings, [])
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 

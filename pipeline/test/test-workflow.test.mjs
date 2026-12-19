@@ -27,12 +27,19 @@ function spawnSyncCalls(source) {
     let timeout
     let quote = null
     let i = start
+    // Skip property-only template interpolation; reject more complex syntax
+    // and bare '/' (regex or division) rather than misbalancing delimiters.
     for (; i < source.length && depth; i++) {
       const char = source[i]
       const next = source[i + 1]
       if (quote) {
         if (char === '\\') i++
         else if (char === quote) quote = null
+        else if (quote === '`' && char === '$' && next === '{') {
+          const interpolation = /^\$\{\s*[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*\s*\}/.exec(source.slice(i))
+          if (!interpolation) throw new Error('unsupported template-literal interpolation in spawnSync arguments')
+          i += interpolation[0].length - 1
+        }
       } else if (char === '/' && next === '/') {
         const end = source.indexOf('\n', i + 2)
         i = end === -1 ? source.length : end
@@ -40,6 +47,8 @@ function spawnSyncCalls(source) {
         const end = source.indexOf('*/', i + 2)
         if (end === -1) throw new Error('unterminated comment in spawnSync arguments')
         i = end + 1
+      } else if (char === '/') {
+        throw new Error('unsupported regex literal or division in spawnSync arguments')
       } else if (char === "'" || char === '"' || char === '`') {
         quote = char
       } else {
@@ -121,6 +130,18 @@ test('upgrade spawn timeout extraction ignores timeout text in nested env string
     })
   `
   assert.deepEqual(upgradeSpawnTimeouts(source), [undefined])
+})
+
+test('upgrade spawn scanner accepts property interpolation and rejects complex interpolation', () => {
+  const simple = "spawnSync(process.execPath, ['pipeline/upgrade.mjs'], { env: { PATH: `${bin}:${process.env.PATH}` }, timeout: 60_000 })"
+  assert.deepEqual(upgradeSpawnTimeouts(simple), ['60_000'])
+  const complex = "spawnSync(process.execPath, ['pipeline/upgrade.mjs'], { env: { PATH: `${join(bin, 'x')}` }, timeout: 60_000 })"
+  assert.throws(() => upgradeSpawnTimeouts(complex), /unsupported template-literal interpolation/)
+})
+
+test('upgrade spawn scanner rejects regex literals', () => {
+  const source = "spawnSync(process.execPath, ['pipeline/upgrade.mjs'], { env: { TEXT: /)/ }, timeout: 60_000 })"
+  assert.throws(() => upgradeSpawnTimeouts(source), /unsupported regex literal/)
 })
 
 test('each upgrade.mjs spawn has a literal timeout within the npm runner timeout', () => {

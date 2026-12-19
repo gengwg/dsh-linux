@@ -41,6 +41,16 @@ async function readHostHandle(home) {
   return JSON.parse(readFileSync(path, 'utf8'))
 }
 
+async function waitForRequests(path, predicate, timeoutMs = 10000) {
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    const requests = readJsonl(path)
+    if (predicate(requests)) return requests
+    if (Date.now() >= deadline) throw new Error(`request log did not reach its expected state within ${timeoutMs}ms`)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  }
+}
+
 function prepareAppEnv(h, baseURL) {
   const basePatch = mockProviderPatch(baseURL)
   const marker = '          - id: mock-model\n'
@@ -105,10 +115,11 @@ test('app: compaction settings save and drive a fresh Host', { skip }, async () 
       // The 200k window and 2% threshold put pressure at 4k tokens. This first
       // exchange exceeds it, so an enabled automatic listener would run before
       // the second request. With auto:false, only the manual command may compact.
+      assert.ok(pressurePrompt.length > 4000 * 4, 'the pressure prompt must exceed the 4k-token estimate')
       await send(page, pressurePrompt, 'E2E-FIRST-REPLY')
       await send(page, 'second compaction settings message', 'E2E-SECOND-REPLY')
       await readHostHandle(h.home)
-      const before = readJsonl(log)
+      const before = await waitForRequests(log, (requests) => requests.length >= 2)
       // The second reply proves its request reached the provider. Any automatic
       // pre-step compaction would have completed before that request, not later.
       assert.ok(before.some((request) => JSON.stringify(request.messages).includes('second compaction settings message')))
@@ -150,7 +161,7 @@ test('app: automatic compaction fires under configured pressure', { skip }, asyn
       await send(page, pressurePrompt, 'E2E-FIRST-REPLY')
       await send(page, 'second automatic-compaction message', 'E2E-SECOND-REPLY')
       await readHostHandle(h.home)
-      const all = readJsonl(log)
+      const all = await waitForRequests(log, (requests) => requests.some(isCompactionRequest))
       const requests = all.filter(isCompactionRequest)
       assert.ok(requests.length >= 1, 'at least one automatic compaction request must be logged')
       assert.equal(all.some((request) => request.messages.some((message) => message.role === 'user' && message.content === '/compact')), false, 'the automatic test must not issue /compact')
