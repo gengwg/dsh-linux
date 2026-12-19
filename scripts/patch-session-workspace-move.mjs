@@ -59,8 +59,8 @@ export function commitRuntimeUpdates(updates) {
     const rollbackErrors = []
     for (const [path, backup, existed] of backups) {
       try {
-        rmSync(path, { recursive: true, force: true })
         if (existed) renameSync(backup, path)
+        else rmSync(path, { recursive: true, force: true })
       } catch (rollbackError) {
         rollbackErrors.push(rollbackError)
       }

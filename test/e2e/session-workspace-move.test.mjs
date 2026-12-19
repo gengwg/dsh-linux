@@ -1,13 +1,13 @@
 // Real Session moves through the Electron UI, Host registry, and working directory.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { launchApp, MODIFIERS } from '../support/cdp.mjs'
 import { startMockLlm } from '../support/mock-llm.mjs'
 import { makeHome, mockProviderPatch } from '../support/dsh-env.mjs'
-import { fakeZenity, clickExpr, openWorkspace } from '../support/app-ui.mjs'
+import { clickExpr, openWorkspace } from '../support/app-ui.mjs'
 
 const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux-bundle']
 const have = binary => spawnSync('sh', ['-c', `command -v ${binary}`]).status === 0
@@ -29,8 +29,10 @@ test('app: drag reorders a Session and moves it plus future tool access to anoth
   mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
   writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
   const chooser = join(h.home, 'chooser-path')
-  const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+  mkdirSync(join(h.home, 'bin'), { recursive: true })
+  const env = { ...h.env(), PATH: `${join(h.home, 'bin')}:${process.env.PATH}`, DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
   writeFileSync(join(h.home, 'bin/zenity'), `#!/bin/sh\ncat "${chooser}"\n`)
+  chmodSync(join(h.home, 'bin/zenity'), 0o755)
   writeFileSync(chooser, `${join(h.home, 'proj')}\n`)
   delete env.DISPLAY
   let app
@@ -137,7 +139,7 @@ test('app: drag reorders a Session and moves it plus future tool access to anoth
     const body = page === undefined ? 'no page' : await page.evaluate('document.body.innerText')
     const editorHtml = page === undefined ? 'no page' : await page.evaluate("document.querySelector('[data-composer-input=true]')?.outerHTML.slice(0, 1000)")
     const drops = page === undefined ? [] : await page.evaluate('window.__sessionDropEvents ?? []')
-    const consoleEvents = page.events.filter(event => event.method === 'Runtime.exceptionThrown'
+    const consoleEvents = (page?.events ?? []).filter(event => event.method === 'Runtime.exceptionThrown'
       || event.params?.type === 'error').map(event => ({
       method: event.method,
       args: event.params?.args?.map(arg => arg.value ?? arg.description),
