@@ -46,16 +46,27 @@ function transform(text, edits, file) {
 }
 
 /** Preserve guardrail details instead of presenting every OpenRouter 403 as a bad key. */
-export function patchProviderErrorClassification(runtimeRoot) {
+export function patchProviderErrorClassification(runtimeRoot, writeFile = writeFileSync) {
   const packageRoot = join(runtimeRoot, PACKAGE)
   const updates = new Map()
+  const originals = new Map()
   for (const [relative, edits] of Object.entries(PROVIDER_ERROR_CLASSIFICATION_EDITS)) {
     const path = join(packageRoot, relative)
     const original = readFileSync(path, 'utf8')
+    originals.set(path, original)
     const updated = transform(original, edits, relative)
     updates.set(path, updated)
   }
-  for (const [path, text] of updates) writeFileSync(path, text)
+  const written = []
+  try {
+    for (const [path, text] of updates) {
+      writeFile(path, text)
+      written.push(path)
+    }
+  } catch (error) {
+    for (const path of written) writeFile(path, originals.get(path))
+    throw error
+  }
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

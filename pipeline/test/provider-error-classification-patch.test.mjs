@@ -103,6 +103,16 @@ test('provider error classification patch rejects upstream drift without partial
   assert.deepEqual(snapshot(runtime), before)
 })
 
+test('provider error classification patch rolls back earlier writes when a later write fails', (t) => {
+  const runtime = stage(t)
+  const before = snapshot(runtime)
+  assert.throws(() => patchProviderErrorClassification(runtime, (path, text) => {
+    if (path.endsWith('lib/index.js')) throw new Error('simulated later write failure')
+    writeFileSync(path, text)
+  }), /simulated later write failure/)
+  assert.deepEqual(snapshot(runtime), before)
+})
+
 test('development installs and upgrades apply provider error classification before E2E', () => {
   const installer = readFileSync(join(repo, 'scripts/dev-install.sh'), 'utf8')
   const failoverInstall = installer.indexOf('node scripts/patch-model-failover.mjs runtime')
