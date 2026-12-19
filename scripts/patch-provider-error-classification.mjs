@@ -13,7 +13,7 @@ export const PROVIDER_ERROR_CLASSIFICATION_EDITS = {
   if (isQuotaExceededError(message)) return QUOTA_EXCEEDED_CODE`,
       after: `  const statusSource = status === undefined ? LEADING_HTTP_STATUS.exec(message)?.[0] ?? message : String(status)
   if (/\\b401\\b/.test(statusSource)) return 'AUTH'
-  if (/\\b403\\b/.test(statusSource) && (isQuotaExceededError(message) || /\\bbudget limit exceeded\\b/i.test(message))) return QUOTA_EXCEEDED_CODE
+  if (/\\b403\\b/.test(statusSource) && (isQuotaExceededError(message) || /\\bOrg member budget limit exceeded\\b/i.test(message))) return QUOTA_EXCEEDED_CODE
   if (/\\b403\\b/.test(statusSource) && /request blocked by content filter/i.test(message)) return 'INVALID_REQUEST'
   if (/\\b403\\b/.test(statusSource)) return 'AUTH'
   if (isQuotaExceededError(message)) return QUOTA_EXCEEDED_CODE`,
@@ -27,7 +27,7 @@ export const PROVIDER_ERROR_CLASSIFICATION_EDITS = {
 \tif (isQuotaExceededError(message)) return QUOTA_EXCEEDED_CODE;`,
       after: `\tconst statusSource = status === void 0 ? LEADING_HTTP_STATUS.exec(message)?.[0] ?? message : String(status);
 \tif (/\\b401\\b/.test(statusSource)) return "AUTH";
-\tif (/\\b403\\b/.test(statusSource) && (isQuotaExceededError(message) || /\\bbudget limit exceeded\\b/i.test(message))) return QUOTA_EXCEEDED_CODE;
+\tif (/\\b403\\b/.test(statusSource) && (isQuotaExceededError(message) || /\\bOrg member budget limit exceeded\\b/i.test(message))) return QUOTA_EXCEEDED_CODE;
 \tif (/\\b403\\b/.test(statusSource) && /request blocked by content filter/i.test(message)) return "INVALID_REQUEST";
 \tif (/\\b403\\b/.test(statusSource)) return "AUTH";
 \tif (isQuotaExceededError(message)) return QUOTA_EXCEEDED_CODE;`,
@@ -64,7 +64,13 @@ export function patchProviderErrorClassification(runtimeRoot, writeFile = writeF
       written.push(path)
     }
   } catch (error) {
-    for (const path of written) writeFile(path, originals.get(path))
+    const rollbackErrors = []
+    for (const path of written) {
+      try { writeFile(path, originals.get(path)) } catch (rollbackError) { rollbackErrors.push({ path, error: rollbackError }) }
+    }
+    if (rollbackErrors.length > 0) {
+      throw new AggregateError([error, ...rollbackErrors.map(({ error }) => error)], `Provider patch rollback failed for: ${rollbackErrors.map(({ path }) => path).join(', ')}`)
+    }
     throw error
   }
 }

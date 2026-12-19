@@ -46,6 +46,7 @@ test('provider error patch classifies guardrails without hiding ordinary authent
 
   const budget = '403: {"message":"Org member budget limit exceeded (daily limit). Contact your org admin. $1.01 of $1.00 used; resets 2030-01-01T00:00:00.000Z.","code":403}'
   assert.equal(classifyPiAiError(budget, 403), 'QUOTA')
+  assert.equal(classifyPiAiError('403: {"message":"Another service budget limit exceeded","code":403}', 403), 'AUTH')
   assert.equal(classifyPiAiError('401: {"message":"Org member budget limit exceeded (daily limit).","code":401}', 401), 'AUTH')
   assert.equal(classifyPiAiError('403: invalid API key', 403), 'AUTH')
   assert.equal(classifyPiAiError('401: invalid API key', 401), 'AUTH')
@@ -111,6 +112,22 @@ test('provider error classification patch rolls back earlier writes when a later
     writeFileSync(path, text)
   }), /simulated later write failure/)
   assert.deepEqual(snapshot(runtime), before)
+})
+
+test('provider error classification patch preserves the original error when rollback also fails', (t) => {
+  const runtime = stage(t)
+  const originalSource = readFileSync(join(runtime, PACKAGE, 'src/stream.ts'), 'utf8')
+  let thrown
+  try {
+    patchProviderErrorClassification(runtime, (path, text) => {
+      if (path.endsWith('lib/index.js')) throw new Error('simulated later write failure')
+      if (path.endsWith('src/stream.ts') && text === originalSource) throw new Error('simulated rollback failure')
+      writeFileSync(path, text)
+    })
+  } catch (error) { thrown = error }
+  assert.ok(thrown instanceof AggregateError)
+  assert.match(thrown.message, /src\/stream.ts/)
+  assert.deepEqual(thrown.errors.map((error) => error.message), ['simulated later write failure', 'simulated rollback failure'])
 })
 
 test('development installs and upgrades apply provider error classification before E2E', () => {
