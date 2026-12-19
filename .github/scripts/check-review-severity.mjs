@@ -24,6 +24,7 @@ export async function collectBlockingThreads({ owner, repo, pullNumber, token, f
   }
   const blocking = []
   const seen = new Set()
+  const seenCursors = new Set()
   let cursor = null
   for (;;) {
     const response = await fetchImpl('https://api.github.com/graphql', {
@@ -55,6 +56,8 @@ export async function collectBlockingThreads({ owner, repo, pullNumber, token, f
     if (!threads.pageInfo.hasNextPage) break
     if (!threads.pageInfo.endCursor) throw new Error('severity-gate: next page has no cursor')
     if (threads.pageInfo.endCursor === cursor) throw new Error('severity-gate: pagination cursor repeated')
+    if (seenCursors.has(threads.pageInfo.endCursor)) throw new Error('severity-gate: pagination cursor cycle detected')
+    seenCursors.add(threads.pageInfo.endCursor)
     cursor = threads.pageInfo.endCursor
   }
   return blocking

@@ -69,6 +69,17 @@ test('a repeated pagination cursor fails instead of hanging', async () => {
   assert.equal(calls, 2)
 })
 
+test('a multi-page cursor cycle fails instead of hanging', async () => {
+  let calls = 0
+  const fetchImpl = async () => {
+    calls++
+    if (calls > 3) throw new Error('fetch called after cursor cycle')
+    return response([thread('low', badge('low'))], true, calls === 1 ? 'cursor-a' : calls === 2 ? 'cursor-b' : 'cursor-a')
+  }
+  await assert.rejects(collectBlockingThreads(args(fetchImpl)), /pagination cursor cycle detected/)
+  assert.equal(calls, 3)
+})
+
 test('HTTP, GraphQL and missing-PR errors fail closed', async () => {
   await assert.rejects(collectBlockingThreads(args(async () => ({ ok: false, status: 503, json: async () => ({}) }))), /503/)
   await assert.rejects(collectBlockingThreads(args(async () => ({
@@ -93,19 +104,22 @@ test('run returns zero for unresolved Low findings', async (t) => {
   assert.equal(await run(), 0)
 })
 
-test('the workflow gates after OCR review with the event token and PR number', () => {
-  const workflow = YAML.parse(readFileSync(new URL('../../.github/workflows/ocr-review.yml', import.meta.url), 'utf8'))
+test('the workflow uses trusted base code with read-only credentials', () => {
+  const workflow = YAML.parse(readFileSync(new URL('../../.github/workflows/review-severity.yml', import.meta.url), 'utf8'))
+  assert.deepEqual(workflow.on.pull_request_target, { types: ['opened', 'synchronize', 'reopened', 'ready_for_review'] })
+  assert.ok(workflow.on.workflow_dispatch)
   const gate = workflow.jobs['severity-gate']
   assert.ok(gate)
   const checkoutIndex = gate.steps.findIndex((step) => step.uses?.startsWith('actions/checkout@'))
   const runIndex = gate.steps.findIndex((step) => step.run)
   assert.ok(checkoutIndex >= 0 && checkoutIndex < runIndex)
-  assert.equal(gate.needs, 'review')
   assert.equal(gate['timeout-minutes'], 10)
-  assert.deepEqual(gate.permissions, { contents: 'read', 'pull-requests': 'read' })
+  assert.deepEqual(workflow.permissions, { contents: 'read', 'pull-requests': 'read' })
+  assert.equal(gate.steps[checkoutIndex].with.ref, '${{ github.event.pull_request.base.sha }}')
+  assert.equal(gate.steps[checkoutIndex].with['persist-credentials'], false)
   const runStep = gate.steps.find((step) => step.run)
   assert.equal(runStep.run, 'node .github/scripts/check-review-severity.mjs')
   assert.equal(runStep.env.GITHUB_TOKEN, '${{ secrets.GITHUB_TOKEN }}')
   assert.equal(runStep.env.GITHUB_REPOSITORY, '${{ github.repository }}')
-  assert.equal(runStep.env.PR_NUMBER, '${{ github.event.pull_request.number }}')
+  assert.equal(runStep.env.PR_NUMBER, '${{ inputs.pr_number || github.event.pull_request.number }}')
 })

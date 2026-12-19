@@ -4,7 +4,7 @@
 
 **Goal:** Fail a PR check only while unresolved review threads carry High or Medium badges, allowing Low findings.
 
-**Architecture:** A dependency-free Node script queries all review-thread pages through GitHub GraphQL and classifies their first-comment badges. A `severity-gate` job runs after the existing OCR review and becomes required only after it has succeeded on its own PR and branch protection is updated.
+**Architecture:** A dependency-free Node script queries all review-thread pages through GitHub GraphQL and classifies their first-comment badges. A separate base-only `pull_request_target` workflow prevents a PR from rewriting its own check. It activates after merge and becomes required only after its behavior is verified on a later PR.
 
 **Tech Stack:** Node 24 built-ins, GitHub GraphQL, Node test, GitHub Actions.
 
@@ -44,4 +44,4 @@
 - [x] **Step 2: Implement the script.** Page through `reviewThreads(first: 100)`, inspect only the first comment's `![kind · high|medium]` badge, deduplicate by thread ID, and fail closed on incomplete data. Return 1 with blocking IDs or 0 when none exist.
 - [x] **Step 3: Add the workflow job.** Run `node .github/scripts/check-review-severity.mjs` in `severity-gate`, with `needs: review`, using only the PR event's token and number.
 - [x] **Step 4: Verify.** Run `node --test pipeline/test/review-severity-gate.test.mjs`, then the full repository suite and YAML parsing. Inspect the real job on the PR and rerun it after any blocking finding is resolved.
-- [ ] **Step 5: Review, merge, and protect.** Request fresh-context review, commit and open a PR. Once its checks and review are green, squash merge, then make `severity-gate` required while preserving confirmed existing contexts.
+- [ ] **Step 5: Review, merge, and protect.** Request fresh-context review, commit and open a PR. The base-only gate cannot self-run on its introduction PR, so rely on focused tests and the other CI checks there. Squash merge once green, then verify the gate on a later PR before making `severity-gate` required while preserving confirmed existing contexts.
