@@ -69,7 +69,7 @@ test('a held settings lock rejects conflicting writes without losing the saved p
   try {
     writeCompactionSettings(original, env)
     mkdirSync(`${settingsPath(env)}.lock`)
-    assert.throws(() => writeCompactionSettings(other, env), /another process/)
+    assert.throws(() => writeCompactionSettings(other, env), /settings\.json\.lock is held/)
     assert.deepEqual(compactionSettings(env), original)
     rmSync(`${settingsPath(env)}.lock`, { recursive: true })
     assert.deepEqual(writeCompactionSettings(other, env), other)
@@ -100,7 +100,7 @@ test('non-parse read failures are not backed up or replaced', () => {
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
-test('stale locks are reclaimed only when their owner process is gone', () => {
+test('stale locks fail closed without reclaiming another writer', () => {
   const dir = mkdtempSync(join(tmpdir(), 'compaction-stale-lock-'))
   const env = { HOME: dir, XDG_CONFIG_HOME: join(dir, '.config') }
   const valid = { auto: true, thresholdRatio: 0.75, headroomTokens: 65536, retainRatio: 0.16 }
@@ -112,15 +112,15 @@ test('stale locks are reclaimed only when their owner process is gone', () => {
     writeFileSync(owner, `${process.pid}:fresh-owner`)
     const old = new Date(Date.now() - 60_000)
     utimesSync(lock, old, old)
-    assert.throws(() => writeCompactionSettings(valid, env), /another process/)
+    assert.throws(() => writeCompactionSettings(valid, env), /settings\.json\.lock is held/)
     assert.equal(readFileSync(owner, 'utf8'), `${process.pid}:fresh-owner`)
     rmSync(lock, { recursive: true })
     assert.deepEqual(writeCompactionSettings(valid, env), valid)
     mkdirSync(lock)
     writeFileSync(owner, '999999:dead-owner')
     utimesSync(lock, old, old)
-    assert.deepEqual(writeCompactionSettings(valid, env), valid)
-    assert.equal(statSync(lock, { throwIfNoEntry: false }), undefined)
+    assert.throws(() => writeCompactionSettings(valid, env), /settings\.json\.lock is held/)
+    assert.equal(readFileSync(owner, 'utf8'), '999999:dead-owner')
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 

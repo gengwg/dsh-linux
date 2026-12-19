@@ -95,58 +95,26 @@ function acquireSettingsLock(path) {
       }
     } catch (error) {
       if (error?.code !== 'EEXIST') throw error
-      try {
-        if (reclaimStaleLock(lockPath)) continue
-      } catch (statError) {
-        if (statError?.code === 'ENOENT') continue
-        throw statError
-      }
-      Atomics.wait(SETTINGS_LOCK_WAIT_ARRAY, 0, 0, SETTINGS_LOCK_WAIT_MS)
+      Atomics.wait(SETTINGS_LOCK_WAIT_ARRAY, 0, 0, Math.min(2 ** attempt, SETTINGS_LOCK_WAIT_CAP_MS))
     }
   }
-  throw new Error('another process is updating dsh-linux settings.json')
-}
-
-function processAlive(pid) {
-  try { process.kill(pid, 0); return true } catch { return false }
-}
-
-function reclaimStaleLock(lockPath) {
-  if (Date.now() - statSync(lockPath).mtimeMs <= SETTINGS_LOCK_STALE_MS) return false
-  let owner
-  try { owner = readFileSync(join(lockPath, 'owner'), 'utf8') } catch { return false }
-  const ownerPid = Number(owner.split(':')[0])
-  if (!Number.isInteger(ownerPid) || processAlive(ownerPid)) return false
-  const claimed = `${lockPath}.${process.pid}.${randomUUID()}.stale`
-  renameSync(lockPath, claimed)
-  let movedOwner
-  try { movedOwner = readFileSync(join(claimed, 'owner'), 'utf8') }
-  catch (error) {
-    if (error?.code === 'ENOENT') {
-      if (!existsSync(lockPath)) renameSync(claimed, lockPath)
-      return false
-    }
-    throw error
-  }
-  if (movedOwner !== owner) {
-    // Restore only when no newer lock exists; never delete the other owner.
-    if (!existsSync(lockPath)) renameSync(claimed, lockPath)
-    return false
-  }
-  unlinkSync(join(claimed, 'owner'))
-  rmdirSync(claimed)
-  return true
+  throw new Error('settings.json.lock is held by another writer or a crashed writer; after confirming no writer is running, remove it and retry')
 }
 
 function backupCorruptSettings(path) {
   const backup = `${path}.corrupt-${Date.now()}-${randomUUID()}`
   const tmp = `${backup}.tmp`
-  const fd = openSync(tmp, 'w', 0o600)
   try {
-    writeFileSync(fd, readFileSync(path))
-    fsyncSync(fd)
-  } finally { closeSync(fd) }
-  renameSync(tmp, backup)
+    const fd = openSync(tmp, 'w', 0o600)
+    try {
+      writeFileSync(fd, readFileSync(path))
+      fsyncSync(fd)
+    } finally { closeSync(fd) }
+    renameSync(tmp, backup)
+  } catch (error) {
+    try { unlinkSync(tmp) } catch {}
+    throw error
+  }
   const directory = openSync(dirname(path), 'r')
   try { fsyncSync(directory) } finally { closeSync(directory) }
   const MAX_CORRUPT_BACKUPS = 3 // Keep three recovery copies, then discard older ones.
@@ -177,14 +145,19 @@ function writeSettings(change, env = process.env) {
     }
     const next = { ...current, ...change }
     const tmp = `${path}.${process.pid}.tmp`
-    const fd = openSync(tmp, 'w', 0o600)
     try {
-      writeFileSync(fd, `${JSON.stringify(next, null, 2)}\n`)
-      fsyncSync(fd)
-    } finally { closeSync(fd) }
-    renameSync(tmp, path)
-    const directory = openSync(dirname(path), 'r')
-    try { fsyncSync(directory) } finally { closeSync(directory) }
+      const fd = openSync(tmp, 'w', 0o600)
+      try {
+        writeFileSync(fd, `${JSON.stringify(next, null, 2)}\n`)
+        fsyncSync(fd)
+      } finally { closeSync(fd) }
+      renameSync(tmp, path)
+      const directory = openSync(dirname(path), 'r')
+      try { fsyncSync(directory) } finally { closeSync(directory) }
+    } catch (error) {
+      try { unlinkSync(tmp) } catch {}
+      throw error
+    }
     return next
   } finally { release() }
 }
@@ -213,10 +186,10 @@ const COMPACTION_FIELDS = ['auto', 'thresholdRatio', 'headroomTokens', 'retainRa
 const MAX_HEADROOM_TOKENS = 1_000_000
 class CompactionSettingsValidationError extends TypeError {}
 const SETTINGS_LOCK_ATTEMPTS = 10
-const SETTINGS_LOCK_WAIT_MS = 1
+const SETTINGS_LOCK_WAIT_CAP_MS = 50
 // Critical sections are milliseconds. Only a crashed writer's lock is abandoned.
 const SETTINGS_LOCK_STALE_MS = 30_000
-let lastCompactionWarning
+const lastCompactionWarnings = new Map()
 
 function validateCompactionSettings(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new CompactionSettingsValidationError('compaction settings must be an object')
@@ -254,8 +227,8 @@ function compactionSettingsStatus(env = process.env, { onInvalid } = {}) {
   catch (error) {
     const message = 'dsh-linux: invalid compaction settings, using defaults'
     if (onInvalid) onInvalid(message)
-    else if (lastCompactionWarning !== message) {
-      lastCompactionWarning = message
+    else if (lastCompactionWarnings.get(settingsPath(env)) !== message) {
+      lastCompactionWarnings.set(settingsPath(env), message)
       console.warn(message)
     }
     return { ...DEFAULT_COMPACTION_SETTINGS, auto: false, invalid: true, warning: 'Invalid stored compaction settings; automatic compaction is disabled until you save a valid policy.' }

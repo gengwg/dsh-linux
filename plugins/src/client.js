@@ -9,6 +9,7 @@ window.__ModuleLoader__.load({
     const h = React.createElement
     const NS = 'dshLinuxImport'
     const COMPACTION_NS = 'dshLinuxCompaction'
+    const COMPACTION_LIMITS = { maxPercent: 100, maxHeadroomTokens: 1_000_000 }
     const COMPACTION_PATH = '/api/dsh-linux-settings/compaction'
     const DOCUMENT_NS = 'dshLinuxDocumentCopy'
     const MARKDOWN_BODY_ID = '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/markdown'
@@ -52,13 +53,13 @@ window.__ModuleLoader__.load({
       'compaction.headroom': 'Headroom (tokens)',
       'compaction.retain': 'Keep recent context',
       'compaction.triggerDescription': 'Pressure trigger: min(window × threshold, window − output reserve − headroom). More headroom means earlier compaction.',
-      'compaction.headroomDescription': 'Headroom tokens reserved for summarization (1–1,000,000). Model-specific budget errors can disable pressure compaction; reduce headroom if needed.',
+      'compaction.headroomDescription': `Headroom tokens reserved for summarization (1–${COMPACTION_LIMITS.maxHeadroomTokens.toLocaleString('en-US')}). Model-specific budget errors can disable pressure compaction; reduce headroom if needed.`,
       'compaction.retainDescription': 'Percentage of window minus output reserve kept verbatim during pressure compaction.',
       'compaction.save': 'Save changes', 'compaction.saving': 'Saving…',
       'compaction.retry': 'Retry',
       'compaction.saved': 'Saved. Quit DSH with Stop tasks and quit, then relaunch to apply.',
       'compaction.restart': 'Changes apply after you quit with Stop tasks and quit and relaunch DSH.',
-      'compaction.validation': 'Use whole percentages from 1 to 100 and positive whole headroom tokens. Keep recent context must be less than the trigger threshold.',
+      'compaction.validation': `Use whole percentages from 1 to ${COMPACTION_LIMITS.maxPercent} and positive whole headroom tokens. Keep recent context must be less than the trigger threshold.`,
       'compaction.loading': 'Loading compaction settings…',
       'compaction.error': 'Unable to reach DSH settings. Try again.',
       'compaction.invalidStored': 'The stored policy is invalid. Review and save a valid policy to replace it.',
@@ -70,13 +71,13 @@ window.__ModuleLoader__.load({
       'compaction.headroom': '预留空间（令牌）',
       'compaction.retain': '保留最近对话（百分比）',
       'compaction.triggerDescription': '压力触发值：min(上下文窗口 × 阈值, 上下文窗口 − 输出预留 − 预留空间)。预留空间越大，压缩越早。',
-      'compaction.headroomDescription': '为摘要预留的 token 余量（1–1,000,000）。模型特定预算错误可能禁用自动压力压缩，请降低该数值。',
+      'compaction.headroomDescription': `为摘要预留的 token 余量（1–${COMPACTION_LIMITS.maxHeadroomTokens.toLocaleString('en-US')}）。模型特定预算错误可能禁用自动压力压缩，请降低该数值。`,
       'compaction.retainDescription': '压力压缩时按上下文窗口减去输出预留后的百分比保留最近对话原文。',
       'compaction.save': '保存更改', 'compaction.saving': '正在保存…',
       'compaction.retry': '重试',
       'compaction.saved': '已保存。请选择“停止任务并退出”退出 DSH，然后重新启动以应用更改。',
       'compaction.restart': '更改将在选择“停止任务并退出”并重新启动 DSH 后生效。',
-      'compaction.validation': '请输入 1 到 100 的整数百分比和正整数预留令牌数；保留比例必须小于触发阈值。',
+      'compaction.validation': `请输入 1 到 ${COMPACTION_LIMITS.maxPercent} 的整数百分比和正整数预留令牌数；保留比例必须小于触发阈值。`,
       'compaction.loading': '正在加载压缩设置…',
       'compaction.error': '无法连接 DSH 设置服务，请重试。',
       'compaction.invalidStored': '存储的策略无效。请检查并保存有效策略以替换它。',
@@ -126,7 +127,7 @@ window.__ModuleLoader__.load({
     }
 
     const DEFAULT_COMPACTION_FORM = { auto: true, thresholdPercent: '', headroomTokens: '', retainPercent: '' }
-    const HEADROOM_MAX_TOKENS = 1_000_000
+    const HEADROOM_MAX_TOKENS = COMPACTION_LIMITS.maxHeadroomTokens
     const compactionErrorText = (error) => {
       const validation = error?.status >= 400 && error.status < 500
       return { key: validation ? 'compaction.validation' : 'compaction.error' }
@@ -139,12 +140,8 @@ window.__ModuleLoader__.load({
       headroomTokens: String(policy.headroomTokens),
       retainPercent: ratioToPercent(policy.retainRatio),
     })
-    const baselineValue = (form, field, policyField, baseline) => {
-      if (!baseline) return undefined
-      if (baseline.form[field] === form[field]) return baseline.policy[policyField]
-      const numeric = field === 'headroomTokens' ? Number(form[field]) : Number(form[field]) / 100
-      return Math.abs(numeric - baseline.policy[policyField]) <= 1e-12 ? baseline.policy[policyField] : undefined
-    }
+    const baselineValue = (form, field, policyField, baseline) =>
+      baseline && baseline.form[field] === form[field] ? baseline.policy[policyField] : undefined
     const formToPolicy = (form, baseline) => ({
       auto: form.auto,
       thresholdRatio: baselineValue(form, 'thresholdPercent', 'thresholdRatio', baseline) ?? Number(form.thresholdPercent) / 100,
@@ -154,7 +151,7 @@ window.__ModuleLoader__.load({
     const validPercent = (value) => {
       if (typeof value !== 'string' || !/^\d+(?:\.\d+)?$/.test(value.trim())) return false
       const number = Number(value)
-      return Number.isFinite(number) && number > 0 && number <= 100
+      return Number.isFinite(number) && number > 0 && number <= COMPACTION_LIMITS.maxPercent
     }
     const compactionValidation = (form) => {
       if (!validPercent(form.thresholdPercent) || !validPercent(form.retainPercent)) return 'compaction.validation'
@@ -235,6 +232,7 @@ window.__ModuleLoader__.load({
         setError('')
         api.put(formToPolicy(form, baseline.current)).then((result) => {
           if (!mounted.current) return
+          if (!result?.compaction) throw new Error('Invalid compaction settings response')
           const loaded = policyToForm(result.compaction)
           baseline.current = { policy: result.compaction, form: loaded }
           setForm(loaded)
