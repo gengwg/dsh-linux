@@ -15,6 +15,9 @@ const UI_PACKAGE = 'node_modules/@deepseek-ai/dsh-client-ui-workspace'
 const WORKING_DIRECTORY_PACKAGE = 'node_modules/@deepseek-ai/dsh-working-directory'
 let importSeq = 0
 let pristineRoot
+process.on('exit', () => {
+  if (pristineRoot !== undefined) rmSync(pristineRoot, { recursive: true, force: true })
+})
 
 function preparePristine() {
   if (pristineRoot !== undefined) return pristineRoot
@@ -230,6 +233,19 @@ test('clearMoveOrigin removes the interrupted-move recovery marker', async (t) =
   assert.equal(moved.registry.moveOrigin('second'), undefined)
 })
 
+test('equal move timestamps resolve deterministically by workspace id', async (t) => {
+  const runtime = patched(t)
+  const dirs = directories(t)
+  const timestamp = '2026-01-01T00:00:00.000Z'
+  const sourceRecord = { ...record(dirs.source, ['second']), movedSessionIds: ['second'], movedAtPaths: { second: timestamp } }
+  const targetRecord = { ...record(dirs.target, ['second']), movedSessionIds: ['second'], movedAtPaths: { second: timestamp } }
+  const moved = await bootRegistry(t, runtime, {
+    records: [['source', sourceRecord], ['target', targetRecord]],
+    headers: [header('second', dirs.source)],
+  })
+  assert.equal(moved.registry.movedSessionPaths.get('second'), dirs.target)
+})
+
 test('a newer explicit owner recovers an interrupted repeat move', async (t) => {
   const runtime = patched(t)
   const dirs = directories(t)
@@ -285,7 +301,7 @@ test('source writes during a failed target write cannot orphan the Session', asy
   assert.deepEqual(boot.registry.get('source').sessionIds, ['second'])
 })
 
-test('duplicate accounting without exactly one explicit owner is rejected', async (t) => {
+test('duplicate accounting requires explicit ownership or a deterministic move winner', async (t) => {
   const runtime = patched(t)
   const dirs = directories(t)
   const duplicates = [
@@ -295,13 +311,14 @@ test('duplicate accounting without exactly one explicit owner is rejected', asyn
   await assert.rejects(bootRegistry(t, runtime, {
     records: duplicates, headers: [header('duplicate', dirs.source)],
   }), /accounted by both workspace/)
-  await assert.rejects(bootRegistry(t, runtime, {
+  const resolved = await bootRegistry(t, runtime, {
     records: [
       ['source', record(dirs.source, ['duplicate'], ['duplicate'])],
       ['target', record(dirs.target, ['duplicate'], ['duplicate'])],
     ],
     headers: [header('duplicate', dirs.source)],
-  }), /explicitly moved to both workspace/)
+  })
+  assert.equal(resolved.registry.movedSessionPaths.get('duplicate'), dirs.target)
 })
 
 function commandFixture({ activity = [], agentsAvailable = true, moveError, setError, rollbackError, previousLast = false } = {}) {
@@ -434,10 +451,10 @@ test('directory failure restores prior membership and directory', async (t) => {
   const { insertSessionIntoWorkspace } = await import(pathToFileURL(join(runtime, CONTROLLER_PACKAGE, 'src/session-move.js')).href)
   const { calls, ctx, workspace } = commandFixture({ setError: new Error('directory failed') })
   await assert.rejects(insertSessionIntoWorkspace(ctx, workspace, { sessionId: 'session', workspaceId: 'target' }), /directory failed/)
-  assert.deepEqual(calls.slice(-2), [['move', 'session', 'source', 'anchor', '/source', false], ['set', '/source']])
+  assert.deepEqual(calls.slice(-3), [['move', 'session', 'source', 'anchor', '/source', false], ['set', '/source'], ['clearOrigin', 'session']])
 })
 
-test('admission rollback disposes its guard and restores a last-position Session', async (t) => {
+test('admission stays active through rollback and restores a last-position Session', async (t) => {
   const runtime = patched(t)
   const { insertSessionIntoWorkspace } = await import(pathToFileURL(join(runtime, CONTROLLER_PACKAGE, 'src/session-move.js')).href)
   const { calls, ctx, workspace } = commandFixture({ setError: new Error('directory failed'), previousLast: true })
@@ -448,8 +465,10 @@ test('admission rollback disposes its guard and restores a last-position Session
   await assert.rejects(insertSessionIntoWorkspace(ctx, workspace, { sessionId: 'session', workspaceId: 'target' }), /directory failed/)
   const dispose = calls.findIndex(call => call[0] === 'dispose')
   const rollback = calls.findIndex(call => call[0] === 'set' && call[1] === '/source')
-  assert.ok(dispose >= 0 && dispose < rollback, 'admission must be disposed before rollback')
+  assert.ok(dispose >= 0 && dispose > rollback, 'admission must remain active through rollback')
   assert.deepEqual(calls.filter(call => call[0] === 'move').at(-1), ['move', 'session', 'source', undefined, '/source', true])
+  assert.deepEqual(calls.at(-2), ['clearOrigin', 'session'])
+  assert.equal(calls.at(-1)[0], 'dispose')
 })
 
 test('rollback failure is explicit instead of reporting a clean reversal', async (t) => {

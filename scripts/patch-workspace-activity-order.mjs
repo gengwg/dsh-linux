@@ -145,7 +145,8 @@ export function patchWorkspaceActivityOrder(runtimeRoot) {
         file, 'bundle Manual drag wrapper')
     }
     // The Session move patch runs after this patch and adds moveSessionToWorkspace; keep the exact binding as the idempotence guard.
-    if (!text.includes('insertWorkspaceBefore:reorderWorkspace,moveSessionToWorkspace,revealSessionId,onSessionRevealed:acknowledgeSessionReveal')) {
+    if (!text.includes('insertWorkspaceBefore:reorderWorkspace,revealSessionId,onSessionRevealed:acknowledgeSessionReveal')
+      && !text.includes('insertWorkspaceBefore:reorderWorkspace,moveSessionToWorkspace,revealSessionId,onSessionRevealed:acknowledgeSessionReveal')) {
       text = replaceOnce(text,
         'insertWorkspaceBefore,revealSessionId,onSessionRevealed:acknowledgeSessionReveal',
         'insertWorkspaceBefore:reorderWorkspace,revealSessionId,onSessionRevealed:acknowledgeSessionReveal',

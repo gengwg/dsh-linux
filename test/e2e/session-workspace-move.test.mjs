@@ -52,14 +52,17 @@ test('app: drag reorders a Session and moves it plus future tool access to anoth
   }
   const drag = async (from, to, beforeRelease) => {
     await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...from, button: 'left', buttons: 1, clickCount: 1 })
-    for (let step = 1; step <= 12; step++) {
-      const x = from.x + (to.x - from.x) * step / 12
-      const y = from.y + (to.y - from.y) * step / 12
-      await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: 'left', buttons: 1 })
-      await new Promise(resolve => setTimeout(resolve, 25))
+    try {
+      for (let step = 1; step <= 12; step++) {
+        const x = from.x + (to.x - from.x) * step / 12
+        const y = from.y + (to.y - from.y) * step / 12
+        await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: 'left', buttons: 1 })
+        await new Promise(resolve => setTimeout(resolve, 25))
+      }
+      await beforeRelease?.()
+    } finally {
+      await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...to, button: 'left', buttons: 0, clickCount: 1 })
     }
-    await beforeRelease?.()
-    await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...to, button: 'left', buttons: 0, clickCount: 1 })
   }
   const pointsFor = async (sourceKey, targetKey, top = false) => JSON.parse(await page.evaluate(`(() => {
     const source = document.querySelector('[data-row-key=' + CSS.escape(${JSON.stringify(sourceKey)}) + ']')
@@ -81,6 +84,7 @@ test('app: drag reorders a Session and moves it plus future tool access to anoth
     await openWorkspace(page)
     await page.evaluate(`[...document.querySelectorAll('[data-row-key^="workspace:"]')].find(row => row.innerText.trim() === 'proj').click()`)
     await send('first activity', 'FIRST-ACTIVITY-DONE')
+    const firstSessionId = await page.evaluate(`document.querySelector('[data-row-key^="session:"]').getAttribute('data-row-key')`)
     assert.ok(await page.evaluate(clickExpr('New Session')))
     await page.evaluate(`[...document.querySelectorAll('[data-row-key^="session:"]')].at(-1).click()`)
     await send('second activity', 'SECOND-ACTIVITY-DONE')
@@ -91,7 +95,7 @@ test('app: drag reorders a Session and moves it plus future tool access to anoth
     page = await app.attach(url => url.startsWith('http://127.0.0.1'))
     await page.send('Runtime.enable')
     await page.waitFor('!!document.body', { what: 'the restarted page body' })
-    await page.waitFor(`document.querySelectorAll('[data-row-key^="session:"]').length > 0`, { what: 'the restarted Session rows' })
+    await page.waitFor(`document.querySelectorAll('[data-row-key^="session:"]').length >= ${beforeRestart.length}`, { what: 'all restored Session rows' })
     const afterRestart = await page.evaluate(`[...document.querySelectorAll('[data-row-key^="session:"]')].map(row => row.getAttribute('data-row-key'))`)
     for (const id of beforeRestart) assert.ok(afterRestart.includes(id), `Session ${id} must remain after restart`)
     await page.waitFor(`JSON.parse(${sessionRows('proj')}).length === 2`, { what: 'two Sessions in proj after restart' })
@@ -100,8 +104,7 @@ test('app: drag reorders a Session and moves it plus future tool access to anoth
     assert.ok(await page.evaluate(clickExpr('Add workspace')))
     await page.waitFor(`[...document.querySelectorAll('[data-row-key^="workspace:"]')].some(row => row.innerText.trim() === 'other')`, { what: 'the other Workspace row' })
     await page.waitFor(`!${visible('SECOND-ACTIVITY-DONE')}`, { what: 'a blank Session in other' })
-    const initial = JSON.parse(await page.evaluate(sessionRows('proj')))
-    const older = initial[0]
+    const older = firstSessionId
 
     const target = await page.evaluate(`(() => {
       const row = [...document.querySelectorAll('[data-row-key^="workspace:"]')].find(row => row.innerText.trim() === 'other')
@@ -117,9 +120,11 @@ test('app: drag reorders a Session and moves it plus future tool access to anoth
         })
       }, true)
     })()`)
+    assert.ok(target, 'the other Workspace row must have a data-row-key')
     const move = await pointsFor(older, target)
+    assert.ok(move, 'the moved Session row and the target Workspace row must both be present')
     await drag(move.from, move.to, async () => {
-    await page.waitFor(`!!document.querySelector('[data-session-move-target="true"]')`, { what: 'the Workspace drop highlight', timeoutMs: 5_000 })
+      await page.waitFor(`!!document.querySelector('[data-session-move-target="true"]')`, { what: 'the Workspace drop highlight', timeoutMs: 5_000 })
     })
     await page.waitFor(`!${sessionRows('proj')}.includes(${JSON.stringify(older)}) && ${sessionRows('other')}.includes(${JSON.stringify(older)})`, {
       what: 'the Session moved to the other Workspace', timeoutMs: 15_000,
@@ -139,10 +144,14 @@ test('app: drag reorders a Session and moves it plus future tool access to anoth
     await page.waitFor(visible('FIRST-ACTIVITY-DONE'), { what: 'the moved conversation' })
     await send('write moved marker', 'MOVE-COMMAND-DONE')
     assert.ok(existsSync(join(h.home, 'other/moved.txt')), 'the command wrote in the target Workspace')
+    assert.equal(readFileSync(join(h.home, 'other/moved.txt'), 'utf8'), 'moved')
     assert.ok(!existsSync(join(h.home, 'proj/moved.txt')), 'the command did not write in the original Workspace')
   } catch (error) {
-    const body = page === undefined ? 'no page' : await page.evaluate('document.body.innerText')
-    const drops = page === undefined ? [] : await page.evaluate('window.__sessionDropEvents ?? []')
+    const safeEvaluate = async (expression, fallback) => {
+      try { return await page.evaluate(expression) } catch { return fallback }
+    }
+    const body = page === undefined ? 'no page' : await safeEvaluate('document.body.innerText', 'unavailable')
+    const drops = page === undefined ? [] : await safeEvaluate('window.__sessionDropEvents ?? []', [])
     const consoleEvents = (page?.events ?? []).filter(event => event.method === 'Runtime.exceptionThrown'
       || event.params?.type === 'error').map(event => ({
       method: event.method,
@@ -151,7 +160,7 @@ test('app: drag reorders a Session and moves it plus future tool access to anoth
     }))
     const hostPath = join(h.home, '.local/state/dsh-linux/dsh.log')
     const host = existsSync(hostPath) ? readFileSync(hostPath, 'utf8').slice(-5000) : 'no host log'
-    const output = app.output().slice(-8000)
+    const output = app === undefined ? 'no app' : app.output().slice(-8000)
     throw new Error(`${error.message}\nUI:\n${body.slice(-2000)}\nDROPS:\n${JSON.stringify(drops)}\nCONSOLE:\n${JSON.stringify(consoleEvents).slice(0, 4000)}\nHOST:\n${host}\nOUTPUT:\n${output}`, { cause: error })
   }
 })
