@@ -16,9 +16,9 @@ export const PROVIDER_ERROR_CLASSIFICATION_EDITS = {
   if (isQuotaExceededError(message)) return QUOTA_EXCEEDED_CODE`,
       after: `  const statusSource = status === undefined ? LEADING_HTTP_STATUS.exec(message)?.[0] ?? message : String(status)
   if (/\\b401\\b/.test(statusSource)) return 'AUTH'
-  // Only explicit or leading 403s split guardrail failures from genuine AUTH failures.
+  // Only explicit, leading, or structured-code 403s split guardrail failures from genuine AUTH failures.
   // Content-filter rejection stays non-retryable even when its body also mentions authentication.
-  const has403 = status === 403 || (status === undefined && LEADING_HTTP_STATUS.exec(message)?.[0] === '403')
+  const has403 = status === 403 || (status === undefined && (LEADING_HTTP_STATUS.exec(message)?.[0] === '403' || /"(?:code|status)"\\s*:\\s*403\\b/.test(message)))
   if (has403 && /${CONTENT_FILTER_WORDING}/i.test(message)) return 'INVALID_REQUEST'
   if (has403 && (isQuotaExceededError(message) || /\\b${OPENROUTER_BUDGET_WORDING}\\b/i.test(message))) return QUOTA_EXCEEDED_CODE
   if (/\\b403\\b/.test(statusSource)) return 'AUTH'
@@ -33,9 +33,9 @@ export const PROVIDER_ERROR_CLASSIFICATION_EDITS = {
 \tif (isQuotaExceededError(message)) return QUOTA_EXCEEDED_CODE;`,
       after: `\tconst statusSource = status === void 0 ? LEADING_HTTP_STATUS.exec(message)?.[0] ?? message : String(status);
 \tif (/\\b401\\b/.test(statusSource)) return "AUTH";
-\t// Only explicit or leading 403s split guardrail failures from genuine AUTH failures.
+\t// Only explicit, leading, or structured-code 403s split guardrail failures from genuine AUTH failures.
 \t// Content-filter rejection stays non-retryable even when its body also mentions authentication.
-\tconst has403 = status === 403 || (status === void 0 && LEADING_HTTP_STATUS.exec(message)?.[0] === "403");
+\tconst has403 = status === 403 || (status === void 0 && (LEADING_HTTP_STATUS.exec(message)?.[0] === "403" || /"(?:code|status)"\\s*:\\s*403\\b/.test(message)));
 \tif (has403 && /${CONTENT_FILTER_WORDING}/i.test(message)) return "INVALID_REQUEST";
 \tif (has403 && (isQuotaExceededError(message) || /\\b${OPENROUTER_BUDGET_WORDING}\\b/i.test(message))) return QUOTA_EXCEEDED_CODE;
 \tif (/\\b403\\b/.test(statusSource)) return "AUTH";

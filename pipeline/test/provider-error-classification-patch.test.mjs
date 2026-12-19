@@ -55,6 +55,8 @@ test('provider error patch classifies guardrails without hiding ordinary authent
   assert.equal(classifyPiAiError('403: {"message":"Another service budget limit exceeded","code":403}', 403), 'AUTH')
   assert.equal(classifyPiAiError('request 403: Org member budget limit exceeded'), 'AUTH')
   assert.equal(classifyPiAiError('request 403: Request blocked by content filter'), 'AUTH')
+  assert.equal(classifyPiAiError('{"message":"Org member budget limit exceeded","code":403}'), 'QUOTA')
+  assert.equal(classifyPiAiError('{"message":"Request blocked by content filter","code":403}'), 'INVALID_REQUEST')
   assert.equal(classifyPiAiError('401: {"message":"Org member budget limit exceeded (daily limit).","code":401}', 401), 'AUTH')
   assert.equal(classifyPiAiError('403: invalid API key', 403), 'AUTH')
   assert.equal(classifyPiAiError('401: invalid API key', 401), 'AUTH')
