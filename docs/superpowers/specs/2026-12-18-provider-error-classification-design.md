@@ -9,7 +9,7 @@ OpenRouter guardrail failures currently reach `dsh-llm-pi-ai` as HTTP 403 and ar
 - Classify an HTTP 403 whose message says `Request blocked by content filter` as `INVALID_REQUEST`. The existing chat UI displays the original message for this code, and the default retry and model-failover policies do not retry it.
 - Check quota wording before the generic 401/403 rule, including OpenRouter’s `budget limit exceeded` wording, which the upstream quota detector does not recognize, so a budget-guardrail 403 becomes `QUOTA`.
 - Preserve `AUTH` for ordinary 401 responses and unrecognized 403 responses.
-- Patch the pinned upstream TypeScript source and shipped JavaScript with exact content hashes. Installation and upgrade must fail without partial writes when the upstream content drifts.
+- Patch the pinned upstream TypeScript source and shipped JavaScript with exact before/after anchors. Installation and upgrade must fail without partial writes when those anchors drift; unrelated upstream changes may proceed.
 - Verify the behavior through the real headless DSH JSON event stream, including one request only for each non-retryable rejection.
 
 ## Non-goals and anti-goals
@@ -24,8 +24,8 @@ OpenRouter guardrail failures currently reach `dsh-llm-pi-ai` as HTTP 403 and ar
 
 1. **Change only UI text:** trivial, but retries and all non-chat consumers would still see the wrong failure code. Rejected.
 2. **Wrap provider recovery in a local plugin:** avoids editing upstream, but recovery ordering and durable failure attribution become indirect. Rejected.
-3. **Fail-loud patch of `classifyPiAiError` (chosen):** one existing function owns this mapping. Both source and shipped JavaScript receive the same small ordering/content check, following the repository’s established runtime-patch pattern.
+3. **Fail-loud patch of `classifyPiAiError` (chosen):** one existing function owns this mapping. Both source and shipped JavaScript receive the same small ordering/content check, following the repository’s established runtime-patch pattern. Review feedback replaced whole-file hashes with the anchors so routine upstream changes outside the classifier do not block upgrades.
 
 ## Verification
 
-Unit-level patch tests execute the patched classifier with the recorded content-filter message, an OpenRouter budget response, ordinary authentication failures, and a message-prefixed 403 with no separate status argument. They also prove idempotency, installer/upgrade wiring, and no partial writes on upstream drift. Headless DSH tests use a local OpenAI-compatible endpoint and inspect the final event’s failure code and request count. The focused tests run before and after implementation, followed by `npm test` and a fresh review of the final diff.
+Unit-level patch tests execute the patched classifier with the recorded content-filter message, an OpenRouter budget response, ordinary authentication failures, and a message-prefixed 403 with no separate status argument. They also prove idempotency, partial-application recovery, installer/upgrade wiring, unrelated-drift tolerance, and no partial writes when an anchor drifts. Headless DSH tests use a local OpenAI-compatible endpoint and inspect the final event’s failure code and request count. The focused tests run before and after implementation, followed by `npm test` and a fresh review of the final diff.

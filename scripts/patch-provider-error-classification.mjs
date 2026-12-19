@@ -1,10 +1,8 @@
-import { createHash } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const PACKAGE = 'node_modules/@deepseek-ai/dsh-llm-pi-ai'
-const sha256 = (text) => createHash('sha256').update(text).digest('hex')
 
 export const PROVIDER_ERROR_CLASSIFICATION_EDITS = {
   'src/stream.ts': [
@@ -33,17 +31,6 @@ export const PROVIDER_ERROR_CLASSIFICATION_EDITS = {
   ],
 }
 
-const EXPECTED = {
-  'src/stream.ts': {
-    pristine: 'c9227c1ac41305c315303866a38ef4b974d1a2cfd5bb713be49a880cea3743e8',
-    patched: '2e591860552573860ef4a7670eddd232b2ed8ff11d4d631ae55084d0b35cfa4b',
-  },
-  'lib/index.js': {
-    pristine: 'ed9e91ce1ee502cf9838a6ccd9dc718fe9ec46b49d99eeb3134135e14b19e83d',
-    patched: 'a7e9f8cca7c300515ab41b0b89e4e58bc3ddafa1d2e242073236340b452cc917',
-  },
-}
-
 function transform(text, edits, file) {
   for (const edit of edits) {
     const count = text.split(edit.before).length - 1
@@ -61,15 +48,7 @@ export function patchProviderErrorClassification(runtimeRoot) {
   for (const [relative, edits] of Object.entries(PROVIDER_ERROR_CLASSIFICATION_EDITS)) {
     const path = join(packageRoot, relative)
     const original = readFileSync(path, 'utf8')
-    const beforeHash = sha256(original)
-    const expected = EXPECTED[relative]
-    if (beforeHash === expected.patched) {
-      updates.set(path, original)
-      continue
-    }
-    if (beforeHash !== expected.pristine) throw new Error(`${relative}: provider error classification content anchor is unrecognized`)
     const updated = transform(original, edits, relative)
-    if (sha256(updated) !== expected.patched) throw new Error(`${relative}: provider error classification patched content hash mismatch`)
     updates.set(path, updated)
   }
   for (const [path, text] of updates) writeFileSync(path, text)

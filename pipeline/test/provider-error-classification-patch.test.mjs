@@ -58,12 +58,39 @@ test('provider error classification patch is idempotent', (t) => {
   assert.deepEqual(snapshot(runtime), once)
 })
 
+test('provider error classification patch completes a partially applied runtime', async (t) => {
+  const runtime = stage(t)
+  const [sourceEdit] = PROVIDER_ERROR_CLASSIFICATION_EDITS['src/stream.ts']
+  const sourcePath = join(runtime, PACKAGE, 'src/stream.ts')
+  writeFileSync(sourcePath, readFileSync(sourcePath, 'utf8').replace(sourceEdit.before, sourceEdit.after))
+
+  patchProviderErrorClassification(runtime)
+  const once = snapshot(runtime)
+  patchProviderErrorClassification(runtime)
+  assert.deepEqual(snapshot(runtime), once)
+
+  const path = join(runtime, PACKAGE, 'lib/partial-classifier-test.mjs')
+  writeFileSync(path, `${readFileSync(join(runtime, PACKAGE, 'lib/index.js'), 'utf8')}\nexport { classifyPiAiError };\n`)
+  const { classifyPiAiError } = await import(pathToFileURL(path).href)
+  assert.equal(classifyPiAiError('403: Request blocked by content filter', 403), 'INVALID_REQUEST')
+})
+
+test('provider error classification patch allows unrelated upstream drift when anchors match', (t) => {
+  const runtime = stage(t)
+  const changed = join(runtime, PACKAGE, 'src/stream.ts')
+  writeFileSync(changed, `${readFileSync(changed, 'utf8')}\n// Upstream change outside the classifier.\n`)
+  patchProviderErrorClassification(runtime)
+  const patched = readFileSync(changed, 'utf8')
+  assert.match(patched, /request blocked by content filter/)
+  assert.match(patched, /Upstream change outside the classifier/)
+})
+
 test('provider error classification patch rejects upstream drift without partial writes', (t) => {
   const runtime = stage(t)
   const changed = join(runtime, PACKAGE, 'src/stream.ts')
-  writeFileSync(changed, readFileSync(changed, 'utf8').replace('function classifyPiAiError(', 'function changedClassifier('))
+  writeFileSync(changed, readFileSync(changed, 'utf8').replace('  const statusSource =', '  const changedStatusSource ='))
   const before = snapshot(runtime)
-  assert.throws(() => patchProviderErrorClassification(runtime), /provider error classification content anchor is unrecognized/)
+  assert.throws(() => patchProviderErrorClassification(runtime), /guardrail failure ordering anchor did not match exactly once/)
   assert.deepEqual(snapshot(runtime), before)
 })
 

@@ -4,7 +4,7 @@
 
 **Goal:** Preserve accurate OpenRouter content-filter and budget failures instead of misreporting every HTTP 403 as an invalid API key.
 
-**Architecture:** Apply a hash-guarded local patch to `classifyPiAiError` in the pinned `dsh-llm-pi-ai` source and shipped JavaScript. Existing UI and retry policy code then handle `INVALID_REQUEST` and `QUOTA` without another behavioral fork.
+**Architecture:** Apply an anchor-guarded local patch to `classifyPiAiError` in the pinned `dsh-llm-pi-ai` source and shipped JavaScript. Existing UI and retry policy code then handle `INVALID_REQUEST` and `QUOTA` without another behavioral fork.
 
 **Tech Stack:** Node.js ESM, `node:test`, TypeScript/JavaScript runtime patches, headless DSH with a local OpenAI-compatible mock endpoint.
 
@@ -23,7 +23,7 @@
 - A 401 must remain `AUTH`; pin it in the classifier test.
 - A message-prefixed content-filter 403 with no status argument must become `INVALID_REQUEST`; pin it in the classifier test.
 - A budget 403 must become `QUOTA`; pin it in both classifier and headless tests.
-- Changed upstream content must produce no partial writes; pin it in the patch drift test.
+- Changed classifier anchors must produce no partial writes; pin it in the patch drift test.
 
 ---
 
@@ -52,7 +52,7 @@ Expected: patch import fails because the new patcher is absent; after its skelet
 
 - [ ] **Step 3: Implement and wire the minimal patch**
 
-In both upstream files, evaluate `isQuotaExceededError(message) || /\bbudget limit exceeded\b/i.test(message)` first, return `INVALID_REQUEST` for a 403 whose message contains `Request blocked by content filter`, then retain the existing 401/403 `AUTH` rule. Add exact pristine/patched hashes and atomic all-or-nothing writes. Invoke the patcher after model failover in `scripts/dev-install.sh` and `pipeline/upgrade.mjs`, updating the expected install command list.
+In both upstream files, evaluate `isQuotaExceededError(message) || /\bbudget limit exceeded\b/i.test(message)` first, return `INVALID_REQUEST` for a 403 whose message contains `Request blocked by content filter`, then retain the existing 401/403 `AUTH` rule. Add exact before/after anchors and all-or-nothing writes. Invoke the patcher after model failover in `scripts/dev-install.sh` and `pipeline/upgrade.mjs`, updating the expected install command list.
 
 - [ ] **Step 4: Run focused tests to verify GREEN**
 
