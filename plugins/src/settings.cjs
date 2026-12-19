@@ -46,18 +46,26 @@ function settingsPath(env = process.env) {
 }
 
 function readSettings(env = process.env) {
-  // A hand-edited file holding null, a list or a number must not break the profile's !!js rows.
+  try { return readSettingsStrict(env) } catch { return {} }
+}
+
+function readSettingsStrict(env = process.env) {
+  // Writes use strict reads so malformed content is backed up rather than lost.
   let value
   try { value = JSON.parse(readFileSync(settingsPath(env), 'utf8')) }
   catch (error) {
     if (error?.code === 'ENOENT') return {}
-    if (!(error instanceof SyntaxError)) throw error
-    const wrapped = new Error(`Unable to parse dsh-linux settings.json: ${error.message}`)
-    wrapped.code = 'ERR_SETTINGS_INVALID'
-    throw wrapped
+    if (error instanceof SyntaxError) {
+      const wrapped = new Error(`Unable to parse dsh-linux settings.json: ${error.message}`)
+      wrapped.code = 'ERR_SETTINGS_INVALID'
+      throw wrapped
+    }
+    throw error
   }
   if (value && typeof value === 'object' && !Array.isArray(value)) return value
-  return {}
+  const error = new Error('dsh-linux settings.json must contain a JSON object')
+  error.code = 'ERR_SETTINGS_INVALID'
+  throw error
 }
 
 const SETTINGS_LOCK_WAIT_ARRAY = new Int32Array(new SharedArrayBuffer(4))
@@ -116,7 +124,7 @@ function writeSettings(change, env = process.env) {
   const release = acquireSettingsLock(path)
   try {
     let current
-    try { current = readSettings(env) }
+    try { current = readSettingsStrict(env) }
     catch (error) {
       if (error?.code !== 'ERR_SETTINGS_INVALID') throw error
       backupCorruptSettings(path)
@@ -184,8 +192,13 @@ function validateCompactionSettings(value) {
 }
 
 function compactionSettingsStatus(env = process.env, { onInvalid } = {}) {
-  const stored = readSettings(env).compaction
-  try { return { ...validateCompactionSettings(stored ?? DEFAULT_COMPACTION_SETTINGS), invalid: false } }
+  try {
+    const stored = readSettingsStrict(env).compaction
+    if (stored !== undefined && (stored === null || typeof stored !== 'object' || Array.isArray(stored))) {
+      return { ...DEFAULT_COMPACTION_SETTINGS, auto: false, invalid: true, warning: 'Invalid stored compaction settings; automatic compaction is disabled until you save a valid policy.' }
+    }
+    return { ...validateCompactionSettings(stored ?? DEFAULT_COMPACTION_SETTINGS), invalid: false }
+  }
   catch (error) {
     const message = `dsh-linux: invalid compaction settings, using defaults: ${error instanceof Error ? error.message : String(error)}`
     if (onInvalid) onInvalid(message)
@@ -193,7 +206,7 @@ function compactionSettingsStatus(env = process.env, { onInvalid } = {}) {
       lastCompactionWarning = message
       console.warn(message)
     }
-    return { ...DEFAULT_COMPACTION_SETTINGS, invalid: true, warning: 'Invalid stored compaction settings; defaults are shown until you save a valid policy.' }
+    return { ...DEFAULT_COMPACTION_SETTINGS, auto: false, invalid: true, warning: 'Invalid stored compaction settings; automatic compaction is disabled until you save a valid policy.' }
   }
 }
 

@@ -13,7 +13,7 @@ const settingsPath = (h) => join(h.home, '.config/dsh-linux/settings.json')
 const input = (label) => `document.querySelector('input[aria-label=${JSON.stringify(label)}]')`
 const saveButton = `[...document.querySelectorAll('button')].find((b) => b.innerText.includes('Save changes'))`
 const switchButton = `document.querySelector('[role=switch][aria-label="Automatic compaction"]')`
-const isCompactionRequest = (request) => request.messages.some((message) => ['system', 'user'].includes(message.role) && JSON.stringify(message.content).includes('CONTEXT CHECKPOINT COMPACTION'))
+const isCompactionRequest = (request) => request.messages.some((message) => message.role === 'user' && JSON.stringify(message.content).includes('You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff summary for another LLM that will resume the task.'))
 
 async function setInput(page, label, value) {
   const expression = `(() => {
@@ -106,6 +106,7 @@ test('app: compaction settings save and drive a fresh Host', { skip }, async () 
     await page.waitFor('/Compacted \\d+ history items/.test(document.body.innerText)', { what: 'manual compaction with the saved policy' })
     const compactionRequests = readJsonl(log).filter(isCompactionRequest)
     assert.equal(compactionRequests.length, 1)
+    // The mock adapter maps maxTokens to max_completion_tokens without clamping.
     assert.equal(compactionRequests[0].max_completion_tokens, 32768)
   } finally {
     if (app) await app.kill()

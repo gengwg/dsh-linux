@@ -54,15 +54,9 @@ test('a missing settings file reads empty; malformed and non-object files fail c
     mkdirSync(join(dir, 'dsh-linux'), { recursive: true })
     for (const text of ['null', '[1]', '5', '"x"', '{bad']) {
       writeFileSync(join(dir, 'dsh-linux/settings.json'), text)
-      if (text === '{bad') {
-        assert.throws(() => readSettings({ XDG_CONFIG_HOME: dir }), /settings\.json/, text)
-        assert.throws(() => llmProviders({ XDG_CONFIG_HOME: dir }), /settings\.json/, text)
-        assert.throws(() => defaultModel({ XDG_CONFIG_HOME: dir }), /settings\.json/, text)
-      } else {
-        assert.deepEqual(readSettings({ XDG_CONFIG_HOME: dir }), {}, text)
-        assert.doesNotThrow(() => llmProviders({ XDG_CONFIG_HOME: dir }), text)
-        assert.doesNotThrow(() => defaultModel({ XDG_CONFIG_HOME: dir }), text)
-      }
+      assert.deepEqual(readSettings({ XDG_CONFIG_HOME: dir }), {}, text)
+      assert.doesNotThrow(() => llmProviders({ XDG_CONFIG_HOME: dir }), text)
+      assert.doesNotThrow(() => defaultModel({ XDG_CONFIG_HOME: dir }), text)
     }
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
@@ -118,6 +112,8 @@ test('stale locks are reclaimed only when their owner process is gone', () => {
     utimesSync(lock, old, old)
     assert.throws(() => writeCompactionSettings(valid, env), /another process/)
     assert.equal(readFileSync(lock, 'utf8'), `${process.pid}:fresh-owner`)
+    rmSync(lock)
+    assert.deepEqual(writeCompactionSettings(valid, env), valid)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
@@ -203,7 +199,8 @@ test('compaction settings reject invalid candidates without changing the saved p
 
     for (const stored of invalid) {
       writeSettings({ compaction: stored }, env)
-      assert.deepEqual(compactionSettings(env), DEFAULT_COMPACTION_SETTINGS, JSON.stringify(stored))
+      const expected = stored === undefined ? DEFAULT_COMPACTION_SETTINGS : { ...DEFAULT_COMPACTION_SETTINGS, auto: false }
+      assert.deepEqual(compactionSettings(env), expected, JSON.stringify(stored))
     }
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
@@ -215,7 +212,7 @@ test('invalid stored compaction settings warn while falling back to defaults', (
     writeSettings({ compaction: { auto: true, thresholdRatio: 0.75, headroomTokens: 65536, retainRatio: 0.75, unexpected: 'not-logged' } }, env)
     const warnings = []
     const value = compactionSettings(env, { onInvalid: (message) => warnings.push(message) })
-    assert.deepEqual(value, DEFAULT_COMPACTION_SETTINGS)
+    assert.deepEqual(value, { ...DEFAULT_COMPACTION_SETTINGS, auto: false })
     assert.equal(warnings.length, 1)
     assert.match(warnings[0], /invalid compaction settings/i)
     assert.doesNotMatch(warnings[0], /not-logged/)
