@@ -80,7 +80,7 @@ export function patchProviderErrorClassification(runtimeRoot, writeFile = writeF
       try { writeFile(path, originals.get(path)) } catch (rollbackError) { rollbackErrors.push({ path, error: rollbackError }) }
     }
     if (rollbackErrors.length > 0) {
-      throw new AggregateError([error, ...rollbackErrors.map(({ error }) => error)], `Provider patch rollback failed for: ${rollbackErrors.map(({ path }) => path).join(', ')}; re-run dev-install.sh to restore the runtime`)
+      throw new AggregateError([error, ...rollbackErrors.map(({ error }) => error)], `Provider patch rollback failed for: ${rollbackErrors.map(({ path }) => path).join(', ')}; reinstall the pinned upstream package before re-running dev-install.sh to restore the runtime`)
     }
     throw error
   }

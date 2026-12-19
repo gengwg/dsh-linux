@@ -154,6 +154,7 @@ test('provider error classification patch preserves the original error when roll
   assert.ok(thrown instanceof AggregateError)
   assert.match(thrown.message, /src\/stream.ts/)
   assert.match(thrown.message, /dev-install\.sh/)
+  assert.match(thrown.message, /reinstall the pinned upstream package/)
   assert.deepEqual(thrown.errors.map((error) => error.message), ['simulated later write failure', 'simulated rollback failure', 'simulated later write failure'])
 })
 
