@@ -1,0 +1,84 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { PROVIDER_ERROR_CLASSIFICATION_EDITS, patchProviderErrorClassification } from '../../scripts/patch-provider-error-classification.mjs'
+
+const repo = resolve(import.meta.dirname, '../..')
+const PACKAGE = 'node_modules/@deepseek-ai/dsh-llm-pi-ai'
+const files = Object.keys(PROVIDER_ERROR_CLASSIFICATION_EDITS)
+
+function restorePristine(runtime) {
+  for (const [relative, edits] of Object.entries(PROVIDER_ERROR_CLASSIFICATION_EDITS)) {
+    const path = join(runtime, PACKAGE, relative)
+    let text = readFileSync(path, 'utf8')
+    for (const edit of edits) {
+      if (text.includes(edit.after)) text = text.replace(edit.after, edit.before)
+      else assert.ok(text.includes(edit.before), `${relative}: missing pristine ${edit.name} anchor`)
+    }
+    writeFileSync(path, text)
+  }
+}
+
+function stage(t) {
+  const runtime = mkdtempSync(join(repo, 'runtime', '.provider-error-classification-'))
+  t.after(() => { rmSync(runtime, { recursive: true, force: true }) })
+  cpSync(join(repo, 'runtime', PACKAGE), join(runtime, PACKAGE), { recursive: true })
+  restorePristine(runtime)
+  return runtime
+}
+
+function snapshot(runtime) {
+  return Object.fromEntries(files.map((file) => [file, readFileSync(join(runtime, PACKAGE, file), 'utf8')]))
+}
+
+test('provider error patch classifies guardrails without hiding ordinary authentication failures', async (t) => {
+  const runtime = stage(t)
+  patchProviderErrorClassification(runtime)
+  const path = join(runtime, PACKAGE, 'lib/classifier-test.mjs')
+  writeFileSync(path, `${readFileSync(join(runtime, PACKAGE, 'lib/index.js'), 'utf8')}\nexport { classifyPiAiError };\n`)
+  const { classifyPiAiError } = await import(pathToFileURL(path).href)
+
+  const contentFilter = '403: {"message":"Request blocked by content filter: Content filter redaction would produce invalid tool call arguments","code":403}'
+  assert.equal(classifyPiAiError(contentFilter, 403), 'INVALID_REQUEST')
+  assert.equal(classifyPiAiError(contentFilter), 'INVALID_REQUEST')
+
+  const budget = '403: {"message":"Org member budget limit exceeded (daily limit). Contact your org admin. $1.01 of $1.00 used; resets 2030-01-01T00:00:00.000Z.","code":403}'
+  assert.equal(classifyPiAiError(budget, 403), 'QUOTA')
+  assert.equal(classifyPiAiError('403: invalid API key', 403), 'AUTH')
+  assert.equal(classifyPiAiError('401: invalid API key', 401), 'AUTH')
+})
+
+test('provider error classification patch is idempotent', (t) => {
+  const runtime = stage(t)
+  patchProviderErrorClassification(runtime)
+  const once = snapshot(runtime)
+  patchProviderErrorClassification(runtime)
+  assert.deepEqual(snapshot(runtime), once)
+})
+
+test('provider error classification patch rejects upstream drift without partial writes', (t) => {
+  const runtime = stage(t)
+  const changed = join(runtime, PACKAGE, 'src/stream.ts')
+  writeFileSync(changed, readFileSync(changed, 'utf8').replace('function classifyPiAiError(', 'function changedClassifier('))
+  const before = snapshot(runtime)
+  assert.throws(() => patchProviderErrorClassification(runtime), /provider error classification content anchor is unrecognized/)
+  assert.deepEqual(snapshot(runtime), before)
+})
+
+test('development installs and upgrades apply provider error classification before E2E', () => {
+  const installer = readFileSync(join(repo, 'scripts/dev-install.sh'), 'utf8')
+  const failoverInstall = installer.indexOf('node scripts/patch-model-failover.mjs runtime')
+  const classifierInstall = installer.indexOf('node scripts/patch-provider-error-classification.mjs runtime')
+  assert.ok(failoverInstall >= 0, 'model failover install anchor is missing')
+  assert.ok(classifierInstall > failoverInstall, 'development installer must apply provider error classification after model failover')
+
+  const upgrade = readFileSync(join(repo, 'pipeline/upgrade.mjs'), 'utf8')
+  const failoverUpgrade = upgrade.indexOf("join(work, 'scripts/patch-model-failover.mjs')")
+  const classifierUpgrade = upgrade.indexOf("join(work, 'scripts/patch-provider-error-classification.mjs')")
+  const e2e = upgrade.indexOf("check('end-to-end: headless")
+  assert.ok(failoverUpgrade >= 0, 'model failover upgrade anchor is missing')
+  assert.ok(classifierUpgrade > failoverUpgrade, 'upgrade must apply provider error classification after model failover')
+  assert.ok(e2e > classifierUpgrade, 'upgrade must patch provider error classification before E2E')
+})
