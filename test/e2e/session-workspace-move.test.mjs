@@ -93,7 +93,8 @@ test('app: drag reorders a Session and moves it plus future tool access to anoth
     assert.ok(await page.evaluate(clickExpr('Add workspace')))
     await page.waitFor(`[...document.querySelectorAll('[data-row-key^="workspace:"]')].some(row => row.innerText.trim() === 'other')`, { what: 'the other Workspace row' })
     await page.waitFor(`!${visible('SECOND-ACTIVITY-DONE')}`, { what: 'a blank Session in other' })
-    const older = await page.evaluate(`document.querySelector('[data-row-key^="session:"]').getAttribute('data-row-key')`)
+    const initial = JSON.parse(await page.evaluate(sessionRows('proj')))
+    const older = initial[0]
 
     const target = await page.evaluate(`(() => {
       const row = [...document.querySelectorAll('[data-row-key^="workspace:"]')].find(row => row.innerText.trim() === 'other')

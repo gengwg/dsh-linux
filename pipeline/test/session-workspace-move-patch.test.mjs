@@ -215,6 +215,21 @@ test('one explicit owner repairs crash-left raw duplicate accounting', async (t)
   assert.deepEqual(boot.records.get('source').sessionIds, [])
 })
 
+test('clearMoveOrigin removes the interrupted-move recovery marker', async (t) => {
+  const runtime = patched(t)
+  const dirs = directories(t)
+  const moved = await bootRegistry(t, runtime, {
+    records: [
+      ['source', record(dirs.source, ['second'])],
+      ['target', record(dirs.target)],
+    ],
+    headers: [header('second', dirs.source)],
+  })
+  await moved.registry.moveSession('second', 'target', undefined, dirs.source)
+  await moved.registry.clearMoveOrigin('second')
+  assert.equal(moved.registry.moveOrigin('second'), undefined)
+})
+
 test('a newer explicit owner recovers an interrupted repeat move', async (t) => {
   const runtime = patched(t)
   const dirs = directories(t)
@@ -320,6 +335,7 @@ function commandFixture({ activity = [], agentsAvailable = true, moveError, setE
         calls.push(['move', sessionId, workspaceId, beforeSessionId, fromDirectory, append])
         if (moveError !== undefined) throw moveError
       },
+      async clearMoveOrigin(sessionId) { calls.push(['clearOrigin', sessionId]) },
     },
     async waterfall(name, request) {
       calls.push(['activity', name, request.sessionId])
@@ -395,6 +411,7 @@ test('cold cross-Workspace moves check activity then set directory and membershi
     ['get', agent.session],
     ['move', 'session', 'target', 'anchor', dirsSource, undefined],
     ['set', '/target'],
+    ['clearOrigin', 'session'],
   ])
 })
 

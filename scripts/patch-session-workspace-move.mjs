@@ -6,19 +6,19 @@ import { fileURLToPath } from 'node:url'
 const PACKAGE = 'node_modules/@deepseek-ai/dsh-workspace'
 const CONTROLLER_PACKAGE = 'node_modules/@deepseek-ai/dsh-api-workspace-controller'
 const EXPECTED = {
-  'src/spec.ts': { pristine: '5066b6bd70c579cd84c2e3bfc16e0262483d0bcffbb269ea0b1b1a3ca2ad6b41', previous: ['cf442f31c5897f9a7dff1f7a105f3ac80ef4525945e7eb52ddd164b37380ea0e', '9ce8c3a30d3ef3144d497b5f860ba9bab17f8af5781de998ab60b9272430f874'], patched: '1727d4f5b7e42f0e92654e4260fcf28c0566b8f5ee2b977bd62339205fd4a2e2' },
-  'src/entity.ts': { pristine: 'c525de7671cc2e93143bcfe413034107f50b3d87d5f568d058b6fe1d1a817d0e', previous: ['4b8eb8db2a3940d9d2be9905febda788808103fe9431ae330b54e9e13f1cea0f', 'ef82c5a0f33cafb470ecfe5a01cf7d05a57e86cebc1417f9621d67fa9ceb101b'], patched: '0cdcffe2b8d173eca5193c3369a171408d81324452645e25c62a77391dde1a02' },
-  'src/index.ts': { pristine: '9240a563f3ae9c3148c1dda51f463d92ccc54498d024334efe5ddc944c72738b', previous: ['55c7e7c2ad44b5b3a8fcb823213859bc70bd0d515c6a1d41a9dd917554b72a72', '0c4769176b764025581534e77274879a97bd11ace732c46ddd458fd215fb4298'], patched: '1509f7634a49bfa2f13adbc84803dd13a937e8e6951e12052dc060f944ec9563' },
-  'lib/index.js': { pristine: 'cfdcbf33f6b672a99d07447db36b7bb6a6eb18848813ba4854f4ed9a5b11cda5', previous: ['8ae61dbe59dde6ae7c5c38ea4c38277f92cc0b93196553ba54fa97facaffba83', '5cf985e4b8a8b5e366eb5403e747d80356966c5ec731ec6f0da75305b1c25a1d'], patched: '94cada67b1389437242e6e9d2091071bff07d23d37a1867b4e6ce685788e4d26' },
+  'src/spec.ts': { pristine: '5066b6bd70c579cd84c2e3bfc16e0262483d0bcffbb269ea0b1b1a3ca2ad6b41', previous: ['cf442f31c5897f9a7dff1f7a105f3ac80ef4525945e7eb52ddd164b37380ea0e', '1727d4f5b7e42f0e92654e4260fcf28c0566b8f5ee2b977bd62339205fd4a2e2', '9ce8c3a30d3ef3144d497b5f860ba9bab17f8af5781de998ab60b9272430f874'], patched: '1727d4f5b7e42f0e92654e4260fcf28c0566b8f5ee2b977bd62339205fd4a2e2' },
+  'src/entity.ts': { pristine: 'c525de7671cc2e93143bcfe413034107f50b3d87d5f568d058b6fe1d1a817d0e', previous: ['4b8eb8db2a3940d9d2be9905febda788808103fe9431ae330b54e9e13f1cea0f', 'ef82c5a0f33cafb470ecfe5a01cf7d05a57e86cebc1417f9621d67fa9ceb101b', '0cdcffe2b8d173eca5193c3369a171408d81324452645e25c62a77391dde1a02'], patched: '0cdcffe2b8d173eca5193c3369a171408d81324452645e25c62a77391dde1a02' },
+  'src/index.ts': { pristine: '9240a563f3ae9c3148c1dda51f463d92ccc54498d024334efe5ddc944c72738b', previous: ['55c7e7c2ad44b5b3a8fcb823213859bc70bd0d515c6a1d41a9dd917554b72a72', '0c4769176b764025581534e77274879a97bd11ace732c46ddd458fd215fb4298', '1509f7634a49bfa2f13adbc84803dd13a937e8e6951e12052dc060f944ec9563'], patched: 'f8251cd5dc1ec405435b34d385bb2bf5e3f106ae26228bbee5d9a02a1c31d422' },
+  'lib/index.js': { pristine: 'cfdcbf33f6b672a99d07447db36b7bb6a6eb18848813ba4854f4ed9a5b11cda5', previous: ['8ae61dbe59dde6ae7c5c38ea4c38277f92cc0b93196553ba54fa97facaffba83', '5cf985e4b8a8b5e366eb5403e747d80356966c5ec731ec6f0da75305b1c25a1d', '94cada67b1389437242e6e9d2091071bff07d23d37a1867b4e6ce685788e4d26'], patched: '83f8a0b3fc5977cbb3182f35fedf6d8c7e0a715457d8d7292aa951b4cecd9b13' },
   'lib/types/spec.d.ts': { pristine: 'ee033503c25c0a66a4e35623ba780b32f5ac2b1c9edc558daddb0f01a635c2ef', previous: ['ea480f107caf056887d7b8aab55ff0ee9be5515211582315e6c75f51bb7b8c06', '69853344e3b80585e21b4322d618f07f68c6d52684c0a014f2561b9a632956bc'], patched: '530166f56e39176eec77e571f6c8fb2059415203c67fbf2e067ff3e98c37a39d' },
   'lib/types/entity.d.ts': { pristine: '69e187aecd15eb3686dc763b41d4bd00c42fd12e446ba9e0e230fc0cdb99c6b4', previous: ['5c34cf1c8f99edfe796b628b04095ea247d8f15449f7d8533d5ec0bcd81a2582', '05979a0c448d695125725de9f775f040e109029250c8fc313bb967c3b542032e'], patched: '8a4829452cc07883c65d516d1155949bc80c238798348a5d55dc6810d6b0ac24' },
-  'lib/types/index.d.ts': { pristine: '62c10059b009ea16ea0d5adc355cb3117a0524d108581bf8cd3abf395ad4d0d7', previous: ['9cb7f36b1790822f91e31774d500b8a9480ecf873d0b47fae2f1bbb9b996e211', '2c9b27c52b2c5d46f84f56c2e3097cb46ebf0d45fee5ec55d726f2db5773b359'], patched: '035d7aef766d3781708ec7d7c51c2f6e747c526045d8474fc076869a6193dcb3' },
+  'lib/types/index.d.ts': { pristine: '62c10059b009ea16ea0d5adc355cb3117a0524d108581bf8cd3abf395ad4d0d7', previous: ['9cb7f36b1790822f91e31774d500b8a9480ecf873d0b47fae2f1bbb9b996e211', '2c9b27c52b2c5d46f84f56c2e3097cb46ebf0d45fee5ec55d726f2db5773b359', '035d7aef766d3781708ec7d7c51c2f6e747c526045d8474fc076869a6193dcb3'], patched: '440b40710ebd1f148b4d2dcf064064d59d6d16e72e5f189952f28cced5188fbd' },
 }
 const CONTROLLER_EXPECTED = {
   'package.json': { pristine: '400dcf4e3c6692f83455eff10ada3457ca1ed4fd7e10550e5b82ef9d728baafd', patched: 'cea97bee785a772156977fe35779a5ff3855ad51d4f50302ce2cdb0626673528' },
   'src/index.ts': { pristine: 'faf0685e86e52f674d33fca5e40a3367db460e692e1dffbbfe6f4f8318508b75', patched: '5d200192ad6059006e477951bf9f528ebe4a223d296feb13d15e71e6e596004b' },
   'src/commands.ts': { pristine: 'b56f3d3399008929942f77860c9fa8a0b9dee12665fe7be117f44bc6c97087dd', patched: '1678baed556bbe986b2b27c6beba5a7469b62f8c0c1ce18623e1b8f03fea9585' },
-  'lib/index.js': { pristine: '0170cd253078bc7f7e2be75b4bd07e188b939b8699113e78b778ad6c2cfa8387', previous: ['4f8c2c2e6d3e4f56f83dab0ac7b22db3082873d1d7ec230745801014ef13b391', '361e4d8f92252abc0c8d8c37b80f0666c523264f2c54f5b948f2b554adae61ff', '521f0dc1c55c1587939b3c8cb2a807fe9890f1ebaff9d9de21ef53d35d8c0609'], patched: '386046f3c4434c41271a398661e3d9106da817d3f2468ef827049569e3d68f68' },
+  'lib/index.js': { pristine: '0170cd253078bc7f7e2be75b4bd07e188b939b8699113e78b778ad6c2cfa8387', previous: ['4f8c2c2e6d3e4f56f83dab0ac7b22db3082873d1d7ec230745801014ef13b391', '361e4d8f92252abc0c8d8c37b80f0666c523264f2c54f5b948f2b554adae61ff', '521f0dc1c55c1587939b3c8cb2a807fe9890f1ebaff9d9de21ef53d35d8c0609', '386046f3c4434c41271a398661e3d9106da817d3f2468ef827049569e3d68f68'], patched: '94edbf7f826600a3604214258e4d3a3dc98c72b346aaa80b7f27a858d932187c' },
   'src/feed.ts': { pristine: 'da0ed777d64fa8996083879f09d771e0fa1d5bebc6136060efbdc73cae76f4f0', patched: '0335e8265b6a24db1d2d482be41af089bc6948f5b4643b381a00d645e068b959' },
 }
 const UI_PACKAGE = 'node_modules/@deepseek-ai/dsh-client-ui-workspace'
@@ -206,15 +206,22 @@ export async function insertSessionIntoWorkspace(ctx, workspace, request) {
   const previousIndex = previousOwner?.sessionIds.indexOf(request.sessionId) ?? -1
   const previousAnchor = previousIndex < 0 ? undefined : previousOwner.sessionIds[previousIndex + 1]
   const previousDirectory = ctx.workingDirectory.get(found.agent.session)
-  await ctx.workspaceRegistry.moveSession(request.sessionId, workspace.id, request.beforeSessionId, previousDirectory)
   const disposeAdmission = ctx.on('working-directory/access', (access, next) => {
     if (access.agent.session.id !== request.sessionId) return next()
     return admitDirectoryMove(ctx, request.sessionId, next)
   })
-  try {
-    await ctx.workingDirectory.set(found.agent, workspace.path)
-  } catch (error) {
+  let admissionDisposed = false
+  const releaseAdmission = () => {
+    if (admissionDisposed) return
+    admissionDisposed = true
     disposeAdmission()
+  }
+  try {
+    await ctx.workspaceRegistry.moveSession(request.sessionId, workspace.id, request.beforeSessionId, previousDirectory)
+    await ctx.workingDirectory.set(found.agent, workspace.path)
+    await ctx.workspaceRegistry.clearMoveOrigin(request.sessionId)
+  } catch (error) {
+    releaseAdmission()
     try {
       if (previousOwner === undefined) await workspace.detachSession(request.sessionId)
       else {
@@ -229,7 +236,7 @@ export async function insertSessionIntoWorkspace(ctx, workspace, request) {
     }
     throw error
   } finally {
-    disposeAdmission()
+    releaseAdmission()
   }
   })
 }
@@ -825,15 +832,22 @@ async function insertSessionIntoWorkspace(ctx, workspace, request) {
 \t\tconst previousIndex = previousOwner?.sessionIds.indexOf(request.sessionId) ?? -1;
 \t\tconst previousAnchor = previousIndex < 0 ? void 0 : previousOwner.sessionIds[previousIndex + 1];
 \t\tconst previousDirectory = ctx.workingDirectory.get(found.agent.session);
-\t\tawait ctx.workspaceRegistry.moveSession(request.sessionId, workspace.id, request.beforeSessionId, previousDirectory);
 \t\tconst disposeAdmission = ctx.on("working-directory/access", (access, next) => {
 \t\t\tif (access.agent.session.id !== request.sessionId) return next();
 \t\t\treturn admitDirectoryMove(ctx, request.sessionId, next);
 \t\t});
-\t\ttry {
-\t\t\tawait ctx.workingDirectory.set(found.agent, workspace.path);
-\t\t} catch (error) {
+\t\tlet admissionDisposed = false;
+\t\tconst releaseAdmission = () => {
+\t\t\tif (admissionDisposed) return;
+\t\t\tadmissionDisposed = true;
 \t\t\tdisposeAdmission();
+\t\t};
+\t\ttry {
+\t\t\tawait ctx.workspaceRegistry.moveSession(request.sessionId, workspace.id, request.beforeSessionId, previousDirectory);
+\t\t\tawait ctx.workingDirectory.set(found.agent, workspace.path);
+\t\t\tawait ctx.workspaceRegistry.clearMoveOrigin(request.sessionId);
+\t\t} catch (error) {
+\t\t\treleaseAdmission();
 \t\t\ttry {
 \t\t\t\tif (previousOwner === void 0) await workspace.detachSession(request.sessionId);
 \t\t\t\telse await ctx.workspaceRegistry.moveSession(request.sessionId, previousOwner.id, previousAnchor, previousDirectory, previousAnchor === void 0);
@@ -843,7 +857,7 @@ async function insertSessionIntoWorkspace(ctx, workspace, request) {
 \t\t\t}
 \t\t\tthrow error;
 \t\t} finally {
-\t\t\tdisposeAdmission();
+\t\t\treleaseAdmission();
 \t\t}
 \t});
 }
@@ -1181,7 +1195,22 @@ function replaceRegistryMoveMethod(text, file) {
 \t\tconst fromPath = this.movedFromPaths.get(sessionId);
 \t\tconst path = this.movedSessionPaths.get(sessionId);
 \t\treturn fromPath === void 0 || path === void 0 ? void 0 : { fromPath, path };
+\t}\tasync clearMoveOrigin(sessionId) {
+\t\treturn this.enqueueOperation(async () => {
+\t\t\tconst path = this.movedSessionPaths.get(sessionId);
+\t\t\tconst owner = [...this.entities.values()].find((entity) => entity.path === path);
+\t\t\tif (owner !== void 0) {
+\t\t\t\tawait owner.mutate((record) => {
+\t\t\t\t\tif (record.movedFromPaths[sessionId] === void 0) return record;
+\t\t\t\t\tconst movedFromPaths = { ...record.movedFromPaths };
+\t\t\t\t\tdelete movedFromPaths[sessionId];
+\t\t\t\t\treturn { ...record, movedFromPaths };
+\t\t\t\t});
+\t\t\t}
+\t\t\tthis.movedFromPaths.delete(sessionId);
+\t\t});
 \t}
+
 ` : `  /** Move one Session to an explicit Workspace account, independent of its immutable header. */
   async moveSession(sessionId: SessionId, targetWorkspaceId: WorkspaceId, beforeSessionId?: SessionId, fromDirectory?: string, append = false): Promise<Workspace> {
     return this.enqueueOperation(async () => {
@@ -1220,6 +1249,22 @@ function replaceRegistryMoveMethod(text, file) {
     const fromPath = this.movedFromPaths.get(sessionId)
     const path = this.movedSessionPaths.get(sessionId)
     return fromPath === undefined || path === undefined ? undefined : { fromPath, path }
+  }
+
+  async clearMoveOrigin(sessionId: SessionId): Promise<void> {
+    return this.enqueueOperation(async () => {
+      const path = this.movedSessionPaths.get(sessionId)
+      const owner = [...this.entities.values()].find(entity => entity.path === path)
+      if (owner !== undefined) {
+        await owner.mutate(record => {
+          if (record.movedFromPaths[sessionId] === undefined) return record
+          const movedFromPaths = { ...record.movedFromPaths }
+          delete movedFromPaths[sessionId]
+          return { ...record, movedFromPaths }
+        })
+      }
+      this.movedFromPaths.delete(sessionId)
+    })
   }
 `
   const archive = text.indexOf(archiveMarker)
@@ -1469,11 +1514,11 @@ function patchEntityTypes(text, file) {
 
 function patchRegistryTypes(text, file) {
   const before = text.includes('moveSession(')
-    ? '    insertBefore(id: WorkspaceId, beforeId?: WorkspaceId): Promise<readonly WorkspaceId[]>;\n    moveSession(sessionId: SessionId, targetWorkspaceId: WorkspaceId, beforeSessionId?: SessionId): Promise<Workspace>;\n'
+    ? '    insertBefore(id: WorkspaceId, beforeId?: WorkspaceId): Promise<readonly WorkspaceId[]>;\n    moveSession(sessionId: SessionId, targetWorkspaceId: WorkspaceId, beforeSessionId?: SessionId, fromDirectory?: string, append?: boolean): Promise<Workspace>;\n    moveOrigin(sessionId: SessionId): { fromPath: string; path: string } | undefined;\n'
     : '    insertBefore(id: WorkspaceId, beforeId?: WorkspaceId): Promise<readonly WorkspaceId[]>;\n'
   return replaceOnce(text,
     before,
-    '    insertBefore(id: WorkspaceId, beforeId?: WorkspaceId): Promise<readonly WorkspaceId[]>;\n    moveSession(sessionId: SessionId, targetWorkspaceId: WorkspaceId, beforeSessionId?: SessionId, fromDirectory?: string, append?: boolean): Promise<Workspace>;\n    moveOrigin(sessionId: SessionId): { fromPath: string; path: string } | undefined;\n',
+    '    insertBefore(id: WorkspaceId, beforeId?: WorkspaceId): Promise<readonly WorkspaceId[]>;\n    moveSession(sessionId: SessionId, targetWorkspaceId: WorkspaceId, beforeSessionId?: SessionId, fromDirectory?: string, append?: boolean): Promise<Workspace>;\n    moveOrigin(sessionId: SessionId): { fromPath: string; path: string } | undefined;\n    clearMoveOrigin(sessionId: SessionId): Promise<void>;\n',
     file, 'registry move declaration')
 }
 
@@ -1589,7 +1634,7 @@ export function patchSessionWorkspaceMove(runtimeRoot) {
   edit('lib/types/spec.d.ts', patchSpecTypes)
   edit('lib/types/entity.d.ts', patchEntityTypes)
   edit('lib/types/index.d.ts', patchRegistryTypes)
-  controllerHelper('src/session-move.js', SESSION_MOVE, ['d4c50f359e8109972b0d943da73f1e6b7c509d50b02aa57da55fc7b5bbcacf22', 'f7fad1ce14c8cdb0746fdc3dd93a7413528d4401aa9caf53f824eb7f3ded9682', 'dc14c6b8f2f04b5138ad8971a7e0934952ec7cfe36cdd1275fe6c63fb0af1a6a'])
+  controllerHelper('src/session-move.js', SESSION_MOVE, ['d4c50f359e8109972b0d943da73f1e6b7c509d50b02aa57da55fc7b5bbcacf22', 'f7fad1ce14c8cdb0746fdc3dd93a7413528d4401aa9caf53f824eb7f3ded9682', 'dc14c6b8f2f04b5138ad8971a7e0934952ec7cfe36cdd1275fe6c63fb0af1a6a', '9af99a60158272242e275dddc5b19345ef905c5b1f13bbe9a82cc38e6dcfd925'])
   controllerHelper('lib/types/session-move.d.ts', SESSION_MOVE_TYPES, ['1d07f5f307972d3e94a03f3283847bf3683a53fbbd550f513cc2b71fc22bd18f', 'b0ff6c8d6c8ddc287705468f98aea4e2fc49941f7eed525729c477eddbab1bec'])
   controllerEdit('package.json', patchControllerPackage)
   controllerEdit('src/index.ts', patchControllerIndex)
