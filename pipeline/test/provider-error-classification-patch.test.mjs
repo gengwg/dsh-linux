@@ -43,6 +43,7 @@ test('provider error patch classifies guardrails without hiding ordinary authent
   const contentFilter = '403: {"message":"Request blocked by content filter: Content filter redaction would produce invalid tool call arguments","code":403}'
   assert.equal(classifyPiAiError(contentFilter, 403), 'INVALID_REQUEST')
   assert.equal(classifyPiAiError(contentFilter), 'INVALID_REQUEST')
+  assert.equal(classifyPiAiError('403: {"message":"Request blocked by content filter: invalid_api_key","code":403}', 403), 'INVALID_REQUEST')
 
   const budget = '403: {"message":"Org member budget limit exceeded (daily limit). Contact your org admin. $1.01 of $1.00 used; resets 2030-01-01T00:00:00.000Z.","code":403}'
   assert.equal(classifyPiAiError(budget, 403), 'QUOTA')
@@ -109,10 +110,32 @@ test('provider error classification patch rejects upstream drift without partial
 test('provider error classification patch rolls back earlier writes when a later write fails', (t) => {
   const runtime = stage(t)
   const before = snapshot(runtime)
+  let failed = false
   assert.throws(() => patchProviderErrorClassification(runtime, (path, text) => {
-    if (path.endsWith('lib/index.js')) throw new Error('simulated later write failure')
+    if (path.endsWith('lib/index.js') && !failed) {
+      failed = true
+      throw new Error('simulated later write failure')
+    }
     writeFileSync(path, text)
   }), /simulated later write failure/)
+  assert.deepEqual(snapshot(runtime), before)
+})
+
+test('provider error classification patch restores a file whose write fails mid-write', (t) => {
+  const runtime = stage(t)
+  const before = snapshot(runtime)
+  let failed = false
+  assert.throws(() => patchProviderErrorClassification(runtime, (path, text) => {
+    if (path.endsWith('src/stream.ts')) {
+      writeFileSync(path, text)
+      if (!failed) {
+        failed = true
+        throw new Error('simulated mid-write failure')
+      }
+      return
+    }
+    writeFileSync(path, text)
+  }), /simulated mid-write failure/)
   assert.deepEqual(snapshot(runtime), before)
 })
 
@@ -129,7 +152,7 @@ test('provider error classification patch preserves the original error when roll
   } catch (error) { thrown = error }
   assert.ok(thrown instanceof AggregateError)
   assert.match(thrown.message, /src\/stream.ts/)
-  assert.deepEqual(thrown.errors.map((error) => error.message), ['simulated later write failure', 'simulated rollback failure'])
+  assert.deepEqual(thrown.errors.map((error) => error.message), ['simulated later write failure', 'simulated rollback failure', 'simulated later write failure'])
 })
 
 test('development installs and upgrades apply provider error classification before E2E', () => {
