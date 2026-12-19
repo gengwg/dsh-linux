@@ -92,6 +92,42 @@ test('write verbs hidden behind a read verb still ask', () => {
   for (const name of ['list_then_sync', 'fetch_and_acknowledge', 'get_or_open', 'list_and_silence', 'find_and_dismiss']) assert.equal(classify(name), 'write', name)
 })
 
+test('Grafana API passes reviewed SLO reads and rejects other calls', () => {
+  const defaults = { ...Config({}), chromeEnabled: true }
+  const call = (args) => ({ name: 'mcp__grafana__grafana_api_request', arguments: args })
+  for (const args of [
+    { endpoint: '/api/v1/slos' },
+    { endpoint: '/api/v1/slos', method: 'GET' },
+    { endpoint: '/api/plugins/grafana-slo-app/resources/v1/slo/slo-123', method: 'GET' },
+  ]) {
+    assert.equal(decide(call(args), defaults).action, 'pass', JSON.stringify(args))
+  }
+  for (const args of [
+    {},
+    { endpoint: null },
+    { endpoint: '/api/serviceaccounts' },
+    { endpoint: '/api/v1/slos?query=private' },
+    { endpoint: '/api/plugins/grafana-slo-app/resources/v1/slo/slo-123/rules' },
+    { endpoint: '/api/plugins/grafana-slo-app/resources/v1/slo/..' },
+    { endpoint: '/api/plugins/grafana-slo-app/resources/v1/slo/%2e%2e' },
+    { endpoint: `/api/plugins/grafana-slo-app/resources/v1/slo/${'a'.repeat(256)}` },
+    { endpoint: '/api/v1/slos#fragment' },
+    { endpoint: 'https://evil.example/api/v1/slos' },
+    { endpoint: '/api/v1/slos', method: 'HEAD' },
+    { endpoint: '/api/v1/slos', method: 'POST' },
+    { endpoint: '/api/v1/slos', method: 'DELETE' },
+    { endpoint: '/api/v1/slos', body: '{}' },
+    { endpoint: '/api/v1/slos', headers: { 'X-Method': 'POST' } },
+    { endpoint: '/api/v1/slos', jq: '.[]' },
+    { endpoint: '/api/v1/slos', unexpected: true },
+  ]) {
+    assert.equal(decide(call(args), defaults).action, 'ask', JSON.stringify(args))
+  }
+  assert.equal(decide({ name: 'mcp__other__grafana_api_request', arguments: { endpoint: '/api/v1/slos' } }, defaults).action, 'ask')
+  const customRead = { ...defaults, readTools: ['mcp__grafana__grafana_api_request'] }
+  assert.equal(decide(call({ endpoint: '/api/org' }), customRead).action, 'pass', 'an operator readTools grant keeps its existing precedence')
+})
+
 test('the GitLab reads the verb rule gets wrong pass by default; GitLab writes still ask', () => {
   const defaults = { ...Config({}), chromeEnabled: true }
   for (const tool of ['list_merge_requests', 'get_merge_request', 'get_commit', 'validate_ci_file']) {
@@ -169,6 +205,9 @@ test('glab API passes only the reviewed user endpoint as a bodyless GET or HEAD'
   for (const args of [
     {},
     { args: [] },
+    { args: [null] },
+    { args: [42] },
+    { args: [{}] },
     { args: ['user', 'projects'] },
     { args: ['--delete'] },
     { args: ['projects/123/releases'] },
@@ -197,6 +236,90 @@ test('glab API passes only the reviewed user endpoint as a bodyless GET or HEAD'
     { args: ['user'], unexpected: true },
   ]) {
     assert.equal(decide(api(args), defaults).action, 'ask', JSON.stringify(args))
+  }
+})
+
+test('glab API passes numeric-project pipeline reads with bounded query parameters', () => {
+  const defaults = { ...Config({}), chromeEnabled: true }
+  const api = (args, flags) => ({ name: 'mcp__gitlab__glab_api', arguments: { args: [args], flags, limit: 20000 } })
+  for (const call of [
+    api('projects/123/pipelines?ref=main&per_page=10'),
+    api('projects/123/pipelines', { method: 'HEAD' }),
+    api('projects/123/pipelines?page=2&per_page=100&ref=feature%2Fapi'),
+  ]) {
+    assert.equal(decide(call, defaults).action, 'pass', JSON.stringify(call))
+  }
+  for (const call of [
+    api('projects/:fullpath/pipelines'),
+    api('projects/123/pipelines/456'),
+    api('projects/123/pipelines?ref=main&unknown=x'),
+    api('projects/123/pipelines?ref=%ZZ'),
+    api('projects/123/pipelines?ref=main%'),
+    api('projects/123/pipelines?ref=a%26private_token%3Dx'),
+    api('projects/123/pipelines?ref=..%2Fmain'),
+    api('projects/123/pipelines?ref=feature%2F.lock'),
+    api('projects/123/pipelines?ref=main.lock'),
+    api('projects/123/pipelines?ref=main.'),
+    api('projects/123/pipelines?ref=feature%2F%2Fmain'),
+    api('projects/123/pipelines?ref=%2e%2e'),
+    api('projects/123/pipelines?ref=a+b'),
+    api('projects/123/pipelines?ref=..%2F'),
+    api('projects/123/pipelines?ref=main&ref=other'),
+    api('projects/123/pipelines?per_page=101'),
+    api('projects/123/pipelines?page=0'),
+    api('projects/123/pipelines?ref=main', { method: 'POST' }),
+    api('https://evil.example/projects/123/pipelines'),
+  ]) {
+    assert.equal(decide(call, defaults).action, 'ask', JSON.stringify(call))
+  }
+})
+
+test('glab API passes only simple numeric-project branch reads', () => {
+  const defaults = { ...Config({}), chromeEnabled: true }
+  const api = (endpoint, flags) => ({ name: 'mcp__gitlab__glab_api', arguments: { args: [endpoint], flags } })
+  assert.equal(decide(api('projects/123/repository/branches/main'), defaults).action, 'pass')
+  assert.equal(decide(api('projects/123/repository/branches/release-1.2', { method: 'HEAD' }), defaults).action, 'pass')
+  assert.equal(decide(api('projects/123/repository/branches/feature%2Fapi'), defaults).action, 'pass')
+  assert.equal(decide(api('projects/123/repository/branches/feature%2fapi'), defaults).action, 'pass')
+  for (const endpoint of [
+    'projects/:fullpath/repository/branches/main',
+    'projects/123/repository/branches/feature/api',
+    'projects/123/repository/branches/feature%2F.lock',
+    'projects/123/repository/branches/main%2Elock',
+    'projects/123/repository/branches/%2e%2e',
+    'projects/123/repository/branches/%ZZ',
+    'projects/123/repository/branches/feature%252Fapi',
+    'projects/123/repository/branches/main/..',
+    'projects/123/repository/branches/main.lock',
+    'projects/123/repository/branches/main.',
+    'projects/123/repository/branches/main?private=true',
+    'projects/123/repository/branches/main/files',
+  ]) {
+    assert.equal(decide(api(endpoint), defaults).action, 'ask', endpoint)
+  }
+  assert.equal(decide(api('projects/123/repository/branches/main', { method: 'DELETE' }), defaults).action, 'ask')
+})
+
+test('glab MCP: reviewed reads accept a leading repo positional pair', () => {
+  const defaults = { ...Config({}), chromeEnabled: true }
+  const call = (args) => ({
+    name: 'mcp__gitlab__glab_ci_list',
+    arguments: { args, flags: { ref: 'main', per_page: 3 }, limit: 12000 },
+  })
+  assert.equal(decide(call(['--repo', 'group/subgroup/project']), defaults).action, 'pass')
+  assert.equal(decide({
+    name: 'mcp__gitlab__glab_mr_view',
+    arguments: { args: ['--repo', 'group/project', '123'] },
+  }, defaults).action, 'pass')
+  for (const args of [
+    ['--repo'],
+    ['--repo', 'https://evil.example/group/project'],
+    ['--repo', 'group/project', 'delete'],
+    ['--repo', 'group/one', '--repo', 'group/two'],
+    ['group/project', '--repo'],
+    ['--repo', '--evil'],
+  ]) {
+    assert.equal(decide(call(args), defaults).action, 'ask', JSON.stringify(args))
   }
 })
 

@@ -427,6 +427,22 @@ test('connectors: every Grafana tool marked read-only runs freely, every other o
     send({ jsonrpc: '2.0', id: 2, method: 'tools/list' })
   }).finally(() => child.kill())
   assert.ok(tools.length > 50, `only ${tools.length} tools listed`)
+  const rawApi = tools.find((tool) => tool.name === 'grafana_api_request')
+  assert.ok(rawApi)
+  assert.deepEqual(rawApi.inputSchema.required, ['endpoint'])
+  assert.ok(rawApi.inputSchema.properties.method.enum.includes('GET'))
+  assert.ok(!rawApi.inputSchema.properties.method.enum.includes('HEAD'))
+  assert.equal(decide({ name: 'mcp__grafana__grafana_api_request', arguments: { endpoint: '/api/v1/slos' } }, config).action, 'pass')
+  for (const args of [
+    { endpoint: '/api/v1/slos', method: 'POST' },
+    { endpoint: '/api/v1/slos', method: 'HEAD' },
+    { endpoint: '/api/v1/slos', body: '{}' },
+    { endpoint: '/api/v1/slos', jq: '.[]' },
+    { endpoint: '/api/plugins/grafana-slo-app/resources/v1/slo/..' },
+    { endpoint: '/api/org' },
+  ]) {
+    assert.equal(decide({ name: 'mcp__grafana__grafana_api_request', arguments: args }, config).action, 'ask', JSON.stringify(args))
+  }
   // Kept asking on purpose (see GRAFANA_READ_TOOLS), or read-only in effect though unmarked.
   const askAnyway = new Set(['alerting_manage_routing'])
   const readAnyway = new Set(['generate_deeplink'])

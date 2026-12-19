@@ -16,6 +16,15 @@
         # baseUrl is the booted profile's directory; its package.json lists installed connectors.
         profilePackage: !!js "process.getBuiltinModule('node:url').fileURLToPath(new URL('package.json', baseUrl))"
 
+    # Auto reviews each supported tool call before it runs with full host access.
+    - id: auto-review
+      name: '@deepseek-ai/dsh-experimental-auto-review'
+
+    # DSH Linux starts fresh root sessions in Auto. Resumed, cleared, compacted,
+    # and delegated sessions keep their policy; disable this row to opt out.
+    - id: dsh-linux-default-auto
+      name: dsh-linux-plugins/default-auto
+
     # Selected local Claude Code/OpenCode sessions become native DSH sessions.
     - id: dsh-linux-agent-session-import
       name: dsh-linux-plugins

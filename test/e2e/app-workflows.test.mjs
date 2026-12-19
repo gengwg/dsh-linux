@@ -328,7 +328,7 @@ test('app: typing while nothing has focus goes into the message box', { skip }, 
   }
 })
 
-test('app: with typeToFocus off, typing outside a text field stays out of the message box but Ctrl+V pastes into it', { skip }, async () => {
+test('app: with typeToFocus off, typing outside a text field stays out of the message box but paste shortcuts reach it', { skip }, async () => {
   const h = makeHome({ bundles: BUNDLES, files: { 'proj/README.md': 'hello\n' } })
   mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
   writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true, typeToFocus: false }))
@@ -348,6 +348,13 @@ test('app: with typeToFocus off, typing outside a text field stays out of the me
     await page.evaluate(`navigator.clipboard.writeText('pasted')`)
     await page.press('v', { code: 'KeyV', keyCode: 86, modifiers: MODIFIERS.CTRL })
     await page.waitFor(`${composerText} === 'draftpasted'`, { what: 'Ctrl+V from the page to paste into the message box', timeoutMs: 5_000 })
+    await page.evaluate('document.activeElement.blur()')
+    await page.evaluate(`navigator.clipboard.write([new ClipboardItem({
+      'text/plain': new Blob(['plain'], { type: 'text/plain' }),
+      'text/html': new Blob(['<b>formatted</b>'], { type: 'text/html' }),
+    })])`)
+    await page.press('V', { code: 'KeyV', keyCode: 86, modifiers: MODIFIERS.CTRL | MODIFIERS.SHIFT })
+    await page.waitFor(`${composerText} === 'draftpastedplain'`, { what: 'Ctrl+Shift+V from the page to paste plain text into the message box', timeoutMs: 5_000 })
   } finally {
     await app.kill()
     h.cleanup()

@@ -40,6 +40,15 @@ export async function openWorkspace(page, ui = UI.en) {
   await page.waitFor(`!document.body.innerText.includes(${JSON.stringify(ui.notice)})`, { what: 'the preview notice to close' })
 }
 
+export async function sendMessage(page, text) {
+  const sendReady = `[...document.querySelectorAll('button')].some((button) => ((button.getAttribute('aria-label') || '') + ' ' + button.innerText).includes('Send message'))`
+  await page.waitFor(sendReady, { what: 'the Send message button', timeoutMs: 15_000 })
+  await page.typeInto('[contenteditable=true]', text)
+  const sendEnabled = `[...document.querySelectorAll('button')].some((button) => !button.disabled && button.getAttribute('aria-disabled') !== 'true' && ((button.getAttribute('aria-label') || '') + ' ' + button.innerText).includes('Send message')) && document.querySelector('[contenteditable=true]')?.textContent?.includes(${JSON.stringify(text)})`
+  await page.waitFor(sendEnabled, { what: 'the typed draft and enabled Send message button', timeoutMs: 15_000 })
+  assert.ok(await page.evaluate(clickExpr('Send message')))
+}
+
 export function assertPortalRequest(request, url) {
   assert.equal(request.uri, url)
   assert.equal(request.parentWindow, '')
