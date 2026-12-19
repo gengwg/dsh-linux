@@ -114,6 +114,10 @@ test('stale locks are reclaimed only when their owner process is gone', () => {
     assert.equal(readFileSync(lock, 'utf8'), `${process.pid}:fresh-owner`)
     rmSync(lock)
     assert.deepEqual(writeCompactionSettings(valid, env), valid)
+    writeFileSync(lock, '999999:dead-owner')
+    utimesSync(lock, old, old)
+    assert.deepEqual(writeCompactionSettings(valid, env), valid)
+    assert.equal(statSync(lock, { throwIfNoEntry: false }), undefined)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 

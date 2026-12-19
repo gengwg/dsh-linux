@@ -6,13 +6,13 @@ import { join } from 'node:path'
 import { launchApp, MODIFIERS } from '../support/cdp.mjs'
 import { startMockLlm } from '../support/mock-llm.mjs'
 import { BUNDLES, skip, appCommand, makeHome, mockProviderPatch } from '../support/dsh-env.mjs'
-import { fakeZenity, clickExpr, openWorkspace, readJsonl } from '../support/app-ui.mjs'
+import { COMPACTION_UI, fakeZenity, clickExpr, openWorkspace, readJsonl } from '../support/app-ui.mjs'
 import { createHostClient } from '../../shell/src/host-client.js'
 
 const settingsPath = (h) => join(h.home, '.config/dsh-linux/settings.json')
 const input = (label) => `document.querySelector('input[aria-label=${JSON.stringify(label)}]')`
-const saveButton = `[...document.querySelectorAll('button')].find((b) => b.innerText.includes('Save changes'))`
-const switchButton = `document.querySelector('[role=switch][aria-label="Automatic compaction"]')`
+const saveButton = `[...document.querySelectorAll('button')].find((b) => b.innerText.includes(${JSON.stringify(COMPACTION_UI.save)}))`
+const switchButton = `document.querySelector('[role=switch][aria-label="${COMPACTION_UI.automatic}"]')`
 const isCompactionRequest = (request) => request.messages.some((message) => message.role === 'user' && JSON.stringify(message.content).includes('You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff summary for another LLM that will resume the task.'))
 
 async function setInput(page, label, value) {
@@ -30,7 +30,7 @@ async function setInput(page, label, value) {
 async function send(page, prompt, reply) {
   await page.waitFor('!!document.querySelector("[contenteditable=true]")', { what: 'the composer before sending', timeoutMs: 90_000 })
   await page.typeInto('[contenteditable=true]', prompt)
-  assert.ok(await page.evaluate(clickExpr('Send message')))
+  assert.ok(await page.evaluate(clickExpr(COMPACTION_UI.send)))
   await page.waitFor(`document.body.innerText.includes(${JSON.stringify(reply)})`, { what: reply })
 }
 
@@ -81,7 +81,7 @@ test('app: compaction settings save and drive a fresh Host', { skip }, async () 
     await page.waitFor(`${switchButton}.getAttribute('aria-checked') === 'false'`, { what: 'automatic compaction off' })
     await page.waitFor(`${saveButton}.disabled === false`, { what: 'a valid policy to enable Save' })
     await page.evaluate(`${saveButton}.click()`)
-    await page.waitFor('document.body.innerText.includes("Saved. Quit DSH with Stop tasks and quit")', { what: 'the saved restart instruction' })
+    await page.waitFor(`document.body.innerText.includes(${JSON.stringify(COMPACTION_UI.saved)})`, { what: 'the saved restart instruction' })
     assert.deepEqual(JSON.parse(readFileSync(settingsPath(h), 'utf8')).compaction, {
       auto: false, thresholdRatio: 0.02, headroomTokens: 32768, retainRatio: 0.01,
     })
@@ -108,8 +108,8 @@ test('app: compaction settings save and drive a fresh Host', { skip }, async () 
     assert.equal(before.filter(isCompactionRequest).length, 0)
 
     await page.typeInto('[contenteditable=true]', '/compact')
-    assert.ok(await page.evaluate(clickExpr('Send message')))
-    await page.waitFor('/Compacted \\d+ history items/.test(document.body.innerText)', { what: 'manual compaction with the saved policy' })
+    assert.ok(await page.evaluate(clickExpr(COMPACTION_UI.send)))
+    await page.waitFor(`/${COMPACTION_UI.compactedPrefix}\\d+ history items/.test(document.body.innerText)`, { what: 'manual compaction with the saved policy' })
     const compactionRequests = readJsonl(log).filter(isCompactionRequest)
     assert.equal(compactionRequests.length, 1)
     // The mock adapter maps maxTokens to max_completion_tokens without clamping.
@@ -124,7 +124,7 @@ test('app: compaction settings save and drive a fresh Host', { skip }, async () 
     await page.evaluate(`${switchButton}.click()`)
     await page.waitFor(`${saveButton}.disabled === false`, { what: 'automatic compaction to enable Save' })
     await page.evaluate(`${saveButton}.click()`)
-    await page.waitFor('document.body.innerText.includes("Saved. Quit DSH with Stop tasks and quit")', { what: 'automatic policy saved' })
+    await page.waitFor(`document.body.innerText.includes(${JSON.stringify(COMPACTION_UI.saved)})`, { what: 'automatic policy saved' })
     await app.kill()
     app = null
     app = await launchApp({ env, command: appCommand })

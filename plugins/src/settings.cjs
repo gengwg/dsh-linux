@@ -6,7 +6,7 @@
 // CommonJS on purpose: the bundle's !!js expressions require() it while the
 // context plugin imports it, and Node refuses require() of an ES module that
 // is still loading (ERR_REQUIRE_ESM_RACE_CONDITION).
-const { closeSync, fsyncSync, openSync, readFileSync, readdirSync, writeFileSync, mkdirSync, renameSync, statSync, unlinkSync } = require('node:fs')
+const { closeSync, fsyncSync, linkSync, openSync, readFileSync, readdirSync, writeFileSync, mkdirSync, renameSync, statSync, unlinkSync } = require('node:fs')
 const { randomUUID } = require('node:crypto')
 const { homedir } = require('node:os')
 const { dirname, isAbsolute, join } = require('node:path')
@@ -84,11 +84,7 @@ function acquireSettingsLock(path) {
     } catch (error) {
       if (error?.code !== 'EEXIST') throw error
       try {
-        if (Date.now() - statSync(lockPath).mtimeMs > SETTINGS_LOCK_STALE_MS) {
-          const ownerPid = Number(readFileSync(lockPath, 'utf8').split(':')[0])
-          if (Number.isInteger(ownerPid) && !processAlive(ownerPid)) unlinkSync(lockPath)
-          continue
-        }
+        if (reclaimStaleLock(lockPath)) continue
       } catch (statError) {
         if (statError?.code === 'ENOENT') continue
         throw statError
@@ -101,6 +97,25 @@ function acquireSettingsLock(path) {
 
 function processAlive(pid) {
   try { process.kill(pid, 0); return true } catch { return false }
+}
+
+function reclaimStaleLock(lockPath) {
+  if (Date.now() - statSync(lockPath).mtimeMs <= SETTINGS_LOCK_STALE_MS) return false
+  let owner
+  try { owner = readFileSync(lockPath, 'utf8') } catch { return false }
+  const ownerPid = Number(owner.split(':')[0])
+  if (!Number.isInteger(ownerPid) || processAlive(ownerPid)) return false
+  const claimed = `${lockPath}.${process.pid}.${randomUUID()}.stale`
+  renameSync(lockPath, claimed)
+  const movedOwner = readFileSync(claimed, 'utf8')
+  if (movedOwner !== owner) {
+    // Restore the different lock without overwriting any newer lock.
+    try { linkSync(claimed, lockPath); unlinkSync(claimed) }
+    catch (error) { if (error?.code !== 'EEXIST') throw error }
+    return false
+  }
+  unlinkSync(claimed)
+  return true
 }
 
 function backupCorruptSettings(path) {
@@ -135,8 +150,14 @@ function writeSettings(change, env = process.env) {
     }
     const next = { ...current, ...change }
     const tmp = `${path}.${process.pid}.tmp`
-    writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 })
+    const fd = openSync(tmp, 'w', 0o600)
+    try {
+      writeFileSync(fd, `${JSON.stringify(next, null, 2)}\n`)
+      fsyncSync(fd)
+    } finally { closeSync(fd) }
     renameSync(tmp, path)
+    const directory = openSync(dirname(path), 'r')
+    try { fsyncSync(directory) } finally { closeSync(directory) }
     return next
   } finally { release() }
 }

@@ -89,7 +89,7 @@ function adapt(config, { id, name, description, order, persona, extra = [], curs
   withRow(out.plugins, 'compaction', (row) => {
     withRow(row.config, 'compaction-basic', (basic) => {
       if (basic.config?.retainTokens !== undefined) {
-        throw new Error(`upstream preset compaction-basic uses retainTokens; choose a compatible retention migration before generating local retainRatio in gen-presets.mjs against @deepseek-ai/dsh-web-app@${webAppVersion}`)
+        throw new Error(`Upstream preset compaction-basic uses retainTokens. Add a retainTokens-to-retainRatio migration in gen-presets.mjs for @deepseek-ai/dsh-web-app@${webAppVersion} before regenerating presets.`)
       }
       const existing = basic.config ?? {}
       const spread = Object.keys(existing).length ? `...${jsLiteral(existing)}, ` : ''
