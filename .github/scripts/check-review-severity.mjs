@@ -9,7 +9,7 @@ const QUERY = `query($owner: String!, $repo: String!, $pullNumber: Int!, $cursor
         nodes {
           id
           isResolved
-          comments(first: 1) { nodes { body } }
+          comments(first: 100) { nodes { body } }
         }
       }
     }
@@ -28,6 +28,7 @@ export async function collectBlockingThreads({ owner, repo, pullNumber, token, f
   let cursor = null
   for (;;) {
     const response = await fetchImpl('https://api.github.com/graphql', {
+      signal: AbortSignal.timeout(30_000),
       method: 'POST',
       headers: {
         authorization: `Bearer ${token}`,
@@ -47,7 +48,7 @@ export async function collectBlockingThreads({ owner, repo, pullNumber, token, f
     }
     for (const thread of threads.nodes) {
       if (thread.isResolved || seen.has(thread.id)) continue
-      const severity = thread.comments?.nodes?.[0]?.body?.match(BLOCKING_BADGE)?.[1]?.toLowerCase()
+      const severity = thread.comments?.nodes?.map((comment) => comment.body ?? '').join('\n').match(BLOCKING_BADGE)?.[1]?.toLowerCase()
       if (severity) {
         seen.add(thread.id)
         blocking.push({ id: thread.id, severity })

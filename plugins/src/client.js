@@ -126,6 +126,7 @@ window.__ModuleLoader__.load({
     }
 
     const DEFAULT_COMPACTION_FORM = { auto: true, thresholdPercent: '', headroomTokens: '', retainPercent: '' }
+    const HEADROOM_MAX_TOKENS = 1_000_000
     const compactionErrorText = (error) => {
       const validation = error?.status >= 400 && error.status < 500
       return { key: validation ? 'compaction.validation' : 'compaction.error' }
@@ -138,14 +139,17 @@ window.__ModuleLoader__.load({
       headroomTokens: String(policy.headroomTokens),
       retainPercent: ratioToPercent(policy.retainRatio),
     })
+    const baselineValue = (form, field, policyField, baseline) => {
+      if (!baseline) return undefined
+      if (baseline.form[field] === form[field]) return baseline.policy[policyField]
+      const numeric = field === 'headroomTokens' ? Number(form[field]) : Number(form[field]) / 100
+      return Math.abs(numeric - baseline.policy[policyField]) <= 1e-12 ? baseline.policy[policyField] : undefined
+    }
     const formToPolicy = (form, baseline) => ({
       auto: form.auto,
-      thresholdRatio: baseline?.form.thresholdPercent === form.thresholdPercent
-        ? baseline.policy.thresholdRatio : Number(form.thresholdPercent) / 100,
-      headroomTokens: baseline?.form.headroomTokens === form.headroomTokens
-        ? baseline.policy.headroomTokens : Number(form.headroomTokens),
-      retainRatio: baseline?.form.retainPercent === form.retainPercent
-        ? baseline.policy.retainRatio : Number(form.retainPercent) / 100,
+      thresholdRatio: baselineValue(form, 'thresholdPercent', 'thresholdRatio', baseline) ?? Number(form.thresholdPercent) / 100,
+      headroomTokens: baselineValue(form, 'headroomTokens', 'headroomTokens', baseline) ?? Number(form.headroomTokens),
+      retainRatio: baselineValue(form, 'retainPercent', 'retainRatio', baseline) ?? Number(form.retainPercent) / 100,
     })
     const validPercent = (value) => {
       if (typeof value !== 'string' || !/^\d+(?:\.\d+)?$/.test(value.trim())) return false
@@ -155,7 +159,7 @@ window.__ModuleLoader__.load({
     const compactionValidation = (form) => {
       if (!validPercent(form.thresholdPercent) || !validPercent(form.retainPercent)) return 'compaction.validation'
       const headroom = form.headroomTokens.trim()
-      if (!Number.isSafeInteger(Number(headroom)) || Number(headroom) < 1 || Number(headroom) > 1_000_000 || !/^\d+$/.test(headroom)) return 'compaction.validation'
+      if (!Number.isSafeInteger(Number(headroom)) || Number(headroom) < 1 || Number(headroom) > HEADROOM_MAX_TOKENS || !/^\d+$/.test(headroom)) return 'compaction.validation'
       if (Number(form.retainPercent) >= Number(form.thresholdPercent)) return 'compaction.validation'
       return ''
     }
@@ -191,7 +195,9 @@ window.__ModuleLoader__.load({
       const load = () => {
         if (loadPending.current) return
         loadPending.current = true
+        baseline.current = null
         setLoading(true)
+        setInitialized(false)
         setError('')
         api.get().then((policy) => {
           if (!mounted.current) return
@@ -199,7 +205,7 @@ window.__ModuleLoader__.load({
           baseline.current = { policy, form: loaded }
           setForm(loaded)
           setInitialized(true)
-          if (policy.invalid === true) setError('compaction.invalidStored')
+          if (policy.invalid === true) setError({ key: 'compaction.invalidStored' })
         }).catch((cause) => {
           if (!mounted.current) return
           setError(compactionErrorText(cause))

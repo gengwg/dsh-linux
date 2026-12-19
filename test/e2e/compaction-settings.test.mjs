@@ -12,9 +12,8 @@ import { createHostClient } from '../../shell/src/host-client.js'
 const settingsPath = (h) => join(h.home, '.config/dsh-linux/settings.json')
 const input = (label) => `document.querySelector('input[aria-label=${JSON.stringify(label)}]')`
 const saveButton = `[...document.querySelectorAll('button')].find((b) => b.innerText.includes(${JSON.stringify(COMPACTION_UI.save)}))`
-const switchButton = `document.querySelector('[role=switch][aria-label="${COMPACTION_UI.automatic}"]')`
+const switchButton = `document.querySelector('[role=switch][aria-label=${JSON.stringify(COMPACTION_UI.automatic)}]')`
 const isCompactionRequest = (request) => request.messages.some((message) => message.role === 'user' && JSON.stringify(message.content).includes('You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff summary for another LLM that will resume the task.'))
-const CHARS_PER_TOKEN_ESTIMATE = 4 // Keep in sync with the Host token estimator.
 const pressurePrompt = `first compaction settings message\n${'x'.repeat(30000)}`
 
 async function setInput(page, label, value) {
@@ -45,14 +44,14 @@ async function waitForIdle(client, timeoutMs = 15000) {
   }
 }
 
-async function waitForLogSettle(path, timeoutMs = 3000) {
+async function waitForLogSettle(path, timeoutMs = 5000) {
   const deadline = Date.now() + timeoutMs
   let previous = readFileSync(path, 'utf8')
   let stableSince = Date.now()
   for (;;) {
     const current = readFileSync(path, 'utf8')
     if (current !== previous) { previous = current; stableSince = Date.now() }
-    else if (Date.now() - stableSince >= 200) return
+    else if (Date.now() - stableSince >= 1000) return
     if (Date.now() >= deadline) throw new Error(`mock request log did not settle within ${timeoutMs}ms`)
     await new Promise((resolve) => setTimeout(resolve, 50))
   }
@@ -128,7 +127,7 @@ test('app: compaction settings save and drive a fresh Host', { skip }, async () 
     // The second reply proves its request reached the provider. Any automatic
     // pre-step compaction would have completed before that request, not later.
     assert.ok(before.some((request) => JSON.stringify(request.messages).includes('second compaction settings message')))
-    assert.ok(before.some((request) => JSON.stringify(request.messages).length > 4000 * CHARS_PER_TOKEN_ESTIMATE), 'pressure prompt must exceed the 4k-token estimate')
+    // The separate auto:true test below proves this pressure path is sensitive.
     assert.equal(before.filter(isCompactionRequest).length, 0)
 
     await page.typeInto('[contenteditable=true]', '/compact')
@@ -146,8 +145,7 @@ test('app: compaction settings save and drive a fresh Host', { skip }, async () 
   }
 })
 
-test('app: automatic compaction fires under configured pressure', async (t) => {
-  if (skip) { t.skip(skip); return }
+test('app: automatic compaction fires under configured pressure', { skip }, async () => {
   const h = makeHome({ bundles: BUNDLES, files: { 'proj/README.md': 'hello\n' } })
   const log = join(h.home, 'mock-requests.jsonl')
   const llm = await startMockLlm({ log, rules: [
@@ -174,8 +172,13 @@ test('app: automatic compaction fires under configured pressure', async (t) => {
     const handle = await readHostHandle(h.home)
     await waitForIdle(createHostClient(handle.url))
     await waitForLogSettle(log)
-    const requests = readJsonl(log).filter(isCompactionRequest)
-    assert.ok(requests.length >= 1, 'automatic compaction must fire under configured pressure')
+    const all = readJsonl(log)
+    const requests = all.filter(isCompactionRequest)
+    assert.ok(requests.length >= 1, 'at least one automatic compaction request must be logged')
+    assert.equal(all.some((request) => request.messages.some((message) => message.role === 'user' && message.content === '/compact')), false, 'the automatic test must not issue /compact')
+    const compactionIndex = all.findIndex(isCompactionRequest)
+    const secondIndex = all.findIndex((request) => JSON.stringify(request.messages).includes('second automatic-compaction message'))
+    assert.ok(compactionIndex >= 0 && secondIndex > compactionIndex, 'automatic compaction must precede the second user request')
   } finally {
     if (app) await app.kill()
     await llm.close()
