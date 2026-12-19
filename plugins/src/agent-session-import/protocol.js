@@ -10,7 +10,7 @@ export function json(value, status = 200) {
   return new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } })
 }
 
-export async function readJsonBody(request, limit = MAX_BODY_BYTES) {
+export async function readJsonValue(request, limit = MAX_BODY_BYTES) {
   if (request.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase() !== 'application/json') throw new HttpError(415, 'content type must be application/json')
   const declared = Number(request.headers.get('content-length') ?? 0)
   if (declared > limit) {
@@ -32,6 +32,11 @@ export async function readJsonBody(request, limit = MAX_BODY_BYTES) {
   }
   let value
   try { value = JSON.parse(new TextDecoder().decode(Buffer.concat(chunks))) } catch { throw new HttpError(400, 'request body must be valid JSON') }
+  return value
+}
+
+export async function readJsonBody(request, limit = MAX_BODY_BYTES) {
+  const value = await readJsonValue(request, limit)
   if (!value || typeof value !== 'object' || !Array.isArray(value.selections)) throw new HttpError(400, 'selections must be an array')
   return value.selections
 }
