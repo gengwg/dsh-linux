@@ -1,12 +1,12 @@
 {
   "name": "dsh-linux-plugins",
-  "version": "0.3.0-rc.5",
+  "version": "0.3.0-rc.6",
   "private": true,
   "description": "First-party dsh plugins of the DSH Linux client: tool policy, connector approvals, context import, keyring credentials, GitLab merge requests in the change-request panel, read-only user services for Debug mode, skills of enabled Claude Code plugins, on-call host diagnostics, the /rename command. Upstream @deepseek-ai packages come from the dsh install beside it (runtime/), never from its own dependencies.",
   "type": "module",
   "license": "MIT",
   "dependencies": {
-    "@deepseek-ai/dsh-client-ui-primitives": "0.3.0-rc.3"
+    "@deepseek-ai/dsh-client-ui-primitives": "0.3.0-rc.4"
   },
   "exports": {
     ".": "./src/agent-session-import/index.js",
@@ -20,6 +20,7 @@
     "./opencode-skills": "./src/opencode-skills.js",
     "./oncall-hosts": "./src/oncall-hosts.js",
     "./teamwork": "./src/teamwork.js",
+    "./default-auto": "./src/default-auto.js",
     "./network-retry": "./src/network-retry.js",
     "./rename-command": "./src/rename-command.js",
     "./slack-thread-fallback": "./src/slack-thread-fallback.js",

@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { classify, decide, parseMcpName, preview, apply, Config } from '../src/connector-approvals.js'
 
 const config = { trustedServers: ['memory'], readTools: [], askTools: [], maxPreviewChars: 600 }
@@ -91,6 +92,99 @@ test('write verbs hidden behind a read verb still ask', () => {
   for (const name of ['list_then_sync', 'fetch_and_acknowledge', 'get_or_open', 'list_and_silence', 'find_and_dismiss']) assert.equal(classify(name), 'write', name)
 })
 
+test('Grafana API passes reviewed alert-rule reads', () => {
+  const defaults = { ...Config({}), chromeEnabled: true }
+  const call = (args) => ({ name: 'mcp__grafana__grafana_api_request', arguments: args })
+  const detail = '/apis/rules.alerting.grafana.app/v0alpha1/namespaces/stacks-1470159/alertrules/fg1q917lvbb41b'
+  const list = '/apis/rules.alerting.grafana.app/v0alpha1/namespaces/stacks-1470159/alertrules'
+  for (const args of [
+    { endpoint: detail, method: 'GET' },
+    { endpoint: detail, method: 'GET', jq: '{name: .metadata.name, paused: .spec.paused, state: .status.state, execErrState: .spec.execErrState, interval: .spec.trigger.interval}' },
+    { endpoint: list, jq: '{metadata: .metadata, query: .query, description: .description, objectives: .objectives, annotations: .alerting.annotations, labels: .alerting.labels, expression: .expression, folder: .folder, folder_uid: .folder.uid, rule_group: .rule_group, state: .state, source_datasource: .source_datasource, destination_datasource: .destination_datasource, provenance: .provenance, status: .status}' },
+  ]) {
+    assert.equal(decide(call(args), defaults).action, 'pass', JSON.stringify(args))
+  }
+  for (const args of [
+    { endpoint: detail, method: 'POST' },
+    { endpoint: detail, method: 'GET', body: '{}' },
+    { endpoint: detail, method: 'GET', headers: { 'X-Method': 'POST' } },
+    { endpoint: detail, method: 'GET', jq: '.[]' },
+    { endpoint: detail, method: 'GET', jq: '{query: .spec.query} | .[]' },
+    { endpoint: detail, method: 'GET', jq: '{env: $ENV}' },
+    { endpoint: detail, method: 'GET', jq: '{env: $__env}' },
+    { endpoint: detail, method: 'GET', jq: '{query: tostring(.spec.query)}' },
+    { endpoint: detail, method: 'GET', jq: '{name: .metadata.name' },
+    { endpoint: detail, method: 'GET', jq: '{a: {b: {c: .x}}}' },
+    { endpoint: `${detail}/rules`, method: 'GET' },
+    { endpoint: '/apis/rules.alerting.grafana.app/v0alpha1/namespaces/stacks-1470159/alertrules/..', method: 'GET' },
+    { endpoint: '/api/org', method: 'GET', jq: '{name: .metadata.name}' },
+  ]) {
+    assert.equal(decide(call(args), defaults).action, 'ask', JSON.stringify(args))
+  }
+})
+
+test('Grafana API accepts only bounded dot-path object projections', () => {
+  const defaults = { ...Config({}), chromeEnabled: true }
+  const call = (args) => ({ name: 'mcp__grafana__grafana_api_request', arguments: args })
+  const endpoint = '/api/plugins/grafana-slo-app/resources/v1/slo/slo-123'
+  for (const args of [
+    { endpoint, method: 'GET', jq: '{name: .metadata.name, paused: .spec.paused, state: .status.state, execErrState: .spec.execErrState, interval: .spec.trigger.interval}' },
+    { endpoint, method: 'GET', jq: '{metadata: {resourceVersion: .metadata.resourceVersion, generation: .metadata.generation, annotations: .metadata.annotations}, paused: .spec.paused, state: .status.state}' },
+    { endpoint, method: 'GET', jq: '{\n metadata: { name: .metadata.name },\n query: .spec.query,\n annotations: .alerting.annotations,\n state: .status.state\n}' },
+  ]) {
+    assert.equal(decide(call(args), defaults).action, 'pass', JSON.stringify(args))
+  }
+  for (const args of [
+    { endpoint, method: 'GET', jq: '.[]' },
+    { endpoint, method: 'GET', jq: '{query: .spec.query} | .[]' },
+    { endpoint, method: 'GET', jq: '{env: $ENV}' },
+    { endpoint, method: 'GET', jq: '{env: $__env}' },
+    { endpoint, method: 'GET', jq: '{query: tostring(.spec.query)}' },
+    { endpoint, method: 'GET', jq: '{name: .metadata.name' },
+    { endpoint, method: 'GET', jq: '{a: {b: {c: .x}}}' },
+    { endpoint, method: 'GET', jq: '{"name": .metadata.name}' },
+    { endpoint, method: 'GET', jq: `{${'a'.repeat(2001)}: .metadata.name}` },
+  ]) {
+    assert.equal(decide(call(args), defaults).action, 'ask', JSON.stringify(args))
+  }
+})
+
+test('Grafana API passes reviewed SLO reads and rejects other calls', () => {
+  const defaults = { ...Config({}), chromeEnabled: true }
+  const call = (args) => ({ name: 'mcp__grafana__grafana_api_request', arguments: args })
+  for (const args of [
+    { endpoint: '/api/v1/slos' },
+    { endpoint: '/api/v1/slos', method: 'GET' },
+    { endpoint: '/api/plugins/grafana-slo-app/resources/v1/slo/slo-123', method: 'GET' },
+  ]) {
+    assert.equal(decide(call(args), defaults).action, 'pass', JSON.stringify(args))
+  }
+  for (const args of [
+    {},
+    { endpoint: null },
+    { endpoint: '/api/serviceaccounts' },
+    { endpoint: '/api/v1/slos?query=private' },
+    { endpoint: '/api/plugins/grafana-slo-app/resources/v1/slo/slo-123/rules' },
+    { endpoint: '/api/plugins/grafana-slo-app/resources/v1/slo/..' },
+    { endpoint: '/api/plugins/grafana-slo-app/resources/v1/slo/%2e%2e' },
+    { endpoint: `/api/plugins/grafana-slo-app/resources/v1/slo/${'a'.repeat(256)}` },
+    { endpoint: '/api/v1/slos#fragment' },
+    { endpoint: 'https://evil.example/api/v1/slos' },
+    { endpoint: '/api/v1/slos', method: 'HEAD' },
+    { endpoint: '/api/v1/slos', method: 'POST' },
+    { endpoint: '/api/v1/slos', method: 'DELETE' },
+    { endpoint: '/api/v1/slos', body: '{}' },
+    { endpoint: '/api/v1/slos', headers: { 'X-Method': 'POST' } },
+    { endpoint: '/api/v1/slos', jq: '.[]' },
+    { endpoint: '/api/v1/slos', unexpected: true },
+  ]) {
+    assert.equal(decide(call(args), defaults).action, 'ask', JSON.stringify(args))
+  }
+  assert.equal(decide({ name: 'mcp__other__grafana_api_request', arguments: { endpoint: '/api/v1/slos' } }, defaults).action, 'ask')
+  const customRead = { ...defaults, readTools: ['mcp__grafana__grafana_api_request'] }
+  assert.equal(decide(call({ endpoint: '/api/org' }), customRead).action, 'pass', 'an operator readTools grant keeps its existing precedence')
+})
+
 test('the GitLab reads the verb rule gets wrong pass by default; GitLab writes still ask', () => {
   const defaults = { ...Config({}), chromeEnabled: true }
   for (const tool of ['list_merge_requests', 'get_merge_request', 'get_commit', 'validate_ci_file']) {
@@ -130,6 +224,13 @@ test('Slack drafts pass without posting; messages, schedules and other Slack wri
   assert.equal(decide({ name: 'mcp__slack__slack_send_message_draft' }, explicit).action, 'ask')
 })
 
+test('Slack draft exception follows the connector no-share contract', () => {
+  const tool = JSON.parse(readFileSync(new URL('./fixtures/slack-send-message-draft.json', import.meta.url), 'utf8'))
+  assert.match(tool.description, /Drafts & Sent/)
+  assert.match(tool.description, /attached_draft_exists/)
+  assert.match(tool.description, /fails with error code/)
+})
+
 test('glab MCP: only explicitly reviewed reads and the on-demand loader pass', () => {
   const defaults = { ...Config({}), chromeEnabled: true }
   const reads = [
@@ -161,6 +262,9 @@ test('glab API passes only the reviewed user endpoint as a bodyless GET or HEAD'
   for (const args of [
     {},
     { args: [] },
+    { args: [null] },
+    { args: [42] },
+    { args: [{}] },
     { args: ['user', 'projects'] },
     { args: ['--delete'] },
     { args: ['projects/123/releases'] },
@@ -189,6 +293,90 @@ test('glab API passes only the reviewed user endpoint as a bodyless GET or HEAD'
     { args: ['user'], unexpected: true },
   ]) {
     assert.equal(decide(api(args), defaults).action, 'ask', JSON.stringify(args))
+  }
+})
+
+test('glab API passes numeric-project pipeline reads with bounded query parameters', () => {
+  const defaults = { ...Config({}), chromeEnabled: true }
+  const api = (args, flags) => ({ name: 'mcp__gitlab__glab_api', arguments: { args: [args], flags, limit: 20000 } })
+  for (const call of [
+    api('projects/123/pipelines?ref=main&per_page=10'),
+    api('projects/123/pipelines', { method: 'HEAD' }),
+    api('projects/123/pipelines?page=2&per_page=100&ref=feature%2Fapi'),
+  ]) {
+    assert.equal(decide(call, defaults).action, 'pass', JSON.stringify(call))
+  }
+  for (const call of [
+    api('projects/:fullpath/pipelines'),
+    api('projects/123/pipelines/456'),
+    api('projects/123/pipelines?ref=main&unknown=x'),
+    api('projects/123/pipelines?ref=%ZZ'),
+    api('projects/123/pipelines?ref=main%'),
+    api('projects/123/pipelines?ref=a%26private_token%3Dx'),
+    api('projects/123/pipelines?ref=..%2Fmain'),
+    api('projects/123/pipelines?ref=feature%2F.lock'),
+    api('projects/123/pipelines?ref=main.lock'),
+    api('projects/123/pipelines?ref=main.'),
+    api('projects/123/pipelines?ref=feature%2F%2Fmain'),
+    api('projects/123/pipelines?ref=%2e%2e'),
+    api('projects/123/pipelines?ref=a+b'),
+    api('projects/123/pipelines?ref=..%2F'),
+    api('projects/123/pipelines?ref=main&ref=other'),
+    api('projects/123/pipelines?per_page=101'),
+    api('projects/123/pipelines?page=0'),
+    api('projects/123/pipelines?ref=main', { method: 'POST' }),
+    api('https://evil.example/projects/123/pipelines'),
+  ]) {
+    assert.equal(decide(call, defaults).action, 'ask', JSON.stringify(call))
+  }
+})
+
+test('glab API passes only simple numeric-project branch reads', () => {
+  const defaults = { ...Config({}), chromeEnabled: true }
+  const api = (endpoint, flags) => ({ name: 'mcp__gitlab__glab_api', arguments: { args: [endpoint], flags } })
+  assert.equal(decide(api('projects/123/repository/branches/main'), defaults).action, 'pass')
+  assert.equal(decide(api('projects/123/repository/branches/release-1.2', { method: 'HEAD' }), defaults).action, 'pass')
+  assert.equal(decide(api('projects/123/repository/branches/feature%2Fapi'), defaults).action, 'pass')
+  assert.equal(decide(api('projects/123/repository/branches/feature%2fapi'), defaults).action, 'pass')
+  for (const endpoint of [
+    'projects/:fullpath/repository/branches/main',
+    'projects/123/repository/branches/feature/api',
+    'projects/123/repository/branches/feature%2F.lock',
+    'projects/123/repository/branches/main%2Elock',
+    'projects/123/repository/branches/%2e%2e',
+    'projects/123/repository/branches/%ZZ',
+    'projects/123/repository/branches/feature%252Fapi',
+    'projects/123/repository/branches/main/..',
+    'projects/123/repository/branches/main.lock',
+    'projects/123/repository/branches/main.',
+    'projects/123/repository/branches/main?private=true',
+    'projects/123/repository/branches/main/files',
+  ]) {
+    assert.equal(decide(api(endpoint), defaults).action, 'ask', endpoint)
+  }
+  assert.equal(decide(api('projects/123/repository/branches/main', { method: 'DELETE' }), defaults).action, 'ask')
+})
+
+test('glab MCP: reviewed reads accept a leading repo positional pair', () => {
+  const defaults = { ...Config({}), chromeEnabled: true }
+  const call = (args) => ({
+    name: 'mcp__gitlab__glab_ci_list',
+    arguments: { args, flags: { ref: 'main', per_page: 3 }, limit: 12000 },
+  })
+  assert.equal(decide(call(['--repo', 'group/subgroup/project']), defaults).action, 'pass')
+  assert.equal(decide({
+    name: 'mcp__gitlab__glab_mr_view',
+    arguments: { args: ['--repo', 'group/project', '123'] },
+  }, defaults).action, 'pass')
+  for (const args of [
+    ['--repo'],
+    ['--repo', 'https://evil.example/group/project'],
+    ['--repo', 'group/project', 'delete'],
+    ['--repo', 'group/one', '--repo', 'group/two'],
+    ['group/project', '--repo'],
+    ['--repo', '--evil'],
+  ]) {
+    assert.equal(decide(call(args), defaults).action, 'ask', JSON.stringify(args))
   }
 })
 

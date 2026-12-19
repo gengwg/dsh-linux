@@ -9,7 +9,7 @@ import { createRequire } from 'node:module'
 import { launchApp } from '../support/cdp.mjs'
 import { startMockLlm } from '../support/mock-llm.mjs'
 import { makeHome, mockProviderPatch, runtimeDir } from '../support/dsh-env.mjs'
-import { fakeZenity, clickExpr, openWorkspace } from '../support/app-ui.mjs'
+import { fakeZenity, openWorkspace, sendMessage } from '../support/app-ui.mjs'
 
 const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux-bundle', '@deepseek-ai/dsh-experimental-session-titles-bundle']
 const YAML = createRequire(join(runtimeDir, 'package.json'))('yaml')
@@ -54,8 +54,7 @@ test('app: titles follow a session whose prompts outgrow the title input limit',
     await openWorkspace(page)
 
     const send = async (text) => {
-      await page.typeInto('[contenteditable=true]', text)
-      assert.ok(await page.evaluate(clickExpr('Send message')), `send ${text.slice(0, 40)}`)
+      await sendMessage(page, text)
     }
     // A first prompt over the limit on its own: upstream refuses it and keeps the fallback title.
     const kernelEntry = (i) => `[${i}.000] usb 1-1: device descriptor read/64, error -71`

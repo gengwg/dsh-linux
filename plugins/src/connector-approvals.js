@@ -20,6 +20,49 @@ export const GRAFANA_READ_TOOLS = [
   'render_grafana_app', 'suggest_loki_alloy_label_config', 'user_info', 'validate_provisioning_file',
 ].map((tool) => `mcp__grafana__${tool}`)
 
+function grafanaJqIsRead(value, depth = 0) {
+  // Only bounded object projections with literal keys and dot-path values.
+  // One nested object level inside the outer object is enough for metadata/resourceVersion shapes;
+  // pipes, functions, environment access and recursive expressions stay out.
+  if (typeof value !== 'string' || value.length > 2000) return false
+  const text = value.trim()
+  if (depth > 1 || !text.startsWith('{') || !text.endsWith('}')) return false
+  const body = text.slice(1, -1)
+  const entries = []
+  let nested = 0
+  let start = 0
+  for (let i = 0; i <= body.length; i++) {
+    if (body[i] === '{') nested++
+    else if (body[i] === '}') nested--
+    else if ((body[i] === ',' && nested === 0) || i === body.length) {
+      entries.push(body.slice(start, i))
+      start = i + 1
+    }
+    if (nested < 0) return false
+  }
+  if (nested !== 0) return false
+  return entries.every((entry) => {
+    const colon = entry.indexOf(':')
+    if (colon < 1 || !/^[a-z_][a-z0-9_]*$/i.test(entry.slice(0, colon).trim())) return false
+    const entryValue = entry.slice(colon + 1).trim()
+    if (/^\.[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)*$/i.test(entryValue)) return true
+    return grafanaJqIsRead(entryValue, depth + 1)
+  })
+}
+
+function grafanaApiArgumentsAreReads(exec) {
+  const args = exec.arguments
+  if (!args || typeof args !== 'object' || Array.isArray(args)) return false
+  if (Object.keys(args).some((key) => !['endpoint', 'method', 'jq'].includes(key))) return false
+  if (args.method !== undefined && args.method !== 'GET') return false
+  if (typeof args.endpoint !== 'string') return false
+  if (args.jq !== undefined && !grafanaJqIsRead(args.jq)) return false
+  const isSlo = args.endpoint === '/api/v1/slos'
+    || /^\/api\/plugins\/grafana-slo-app\/resources\/v1\/slo\/[a-z0-9_-]{1,255}$/i.test(args.endpoint)
+  const isAlertRule = /^\/apis\/rules\.alerting\.grafana\.app\/v0alpha1\/namespaces\/[a-z0-9_-]{1,255}\/alertrules(?:\/[a-z0-9_-]{1,255})?$/i.test(args.endpoint)
+  return isSlo || isAlertRule
+}
+
 // GitHub reads whose nouns the verb rule treats as writes. Other GitHub reads
 // already pass the verb rule; unknown names and actual writes still ask.
 export const GITHUB_READ_TOOLS = ['get_commit', 'get_label', 'get_latest_release', 'get_release_by_tag', 'get_tag']
@@ -38,7 +81,8 @@ export const GITLAB_READ_TOOLS = ['list_merge_requests', 'get_merge_request', 'g
 // glab's MCP server does not set readOnlyHint. Keep this list bounded to
 // commands that only read remote data. auth_status can print tokens, CI lint
 // can read and upload Host files, and downloads write local files. Generic API
-// calls pass only for the reviewed current-user read. Unknown commands and arguments ask.
+// calls pass only for reviewed current-user and numeric-project reads. Unknown
+// commands and arguments ask.
 export const GLAB_READ_TOOLS = [
   'glab_mr_list', 'glab_mr_view', 'glab_mr_diff', 'glab_mr_approvers', 'glab_mr_issues',
   'glab_issue_list', 'glab_issue_view', 'glab_ci_list', 'glab_ci_get', 'glab_ci_status',
@@ -192,19 +236,71 @@ function glabFlagValueIsRead(flag, value) {
 }
 
 function glabPositionalsAreReads(tool, args) {
-  if (args.length === 0) return true
-  if (args.length > 1 || !GLAB_POSITIONAL_READ_TOOLS.has(tool) || args.some((arg) => !glabSafeText(arg))) return false
-  if (GLAB_ID_POSITIONALS.has(tool)) return /^\d+$/.test(args[0])
-  if (GLAB_REPO_POSITIONALS.has(tool)) return glabRepoIsRead(args[0])
+  let positionals = args
+  // The glab MCP adapter exposes Cobra's inherited --repo flag in this
+  // positional array rather than in flags. Accept only its leading pair.
+  if (positionals[0] === '--repo') {
+    if (positionals.length < 2 || !glabRepoIsRead(positionals[1])) return false
+    positionals = positionals.slice(2)
+  }
+  if (positionals.length === 0) return true
+  if (positionals.length > 1 || !GLAB_POSITIONAL_READ_TOOLS.has(tool) || positionals.some((arg) => !glabSafeText(arg))) return false
+  if (GLAB_ID_POSITIONALS.has(tool)) return /^\d+$/.test(positionals[0])
+  if (GLAB_REPO_POSITIONALS.has(tool)) return glabRepoIsRead(positionals[0])
   return true
 }
 
+function glabApiPipelineQueryIsRead(query) {
+  if (query === undefined) return true
+  if (/%(?![0-9a-f]{2})/i.test(query)) return false
+  const seen = new Set()
+  for (const [key, value] of new URLSearchParams(query)) {
+    if (seen.has(key)) return false
+    seen.add(key)
+    if (key === 'ref' && glabRefIsRead(value)) continue
+    if (['page', 'per_page'].includes(key) && /^[1-9]\d*$/.test(value)) {
+      const number = Number(value)
+      // GitLab caps per_page at 100, keeping each approved request bounded.
+      if (Number.isSafeInteger(number) && (key !== 'per_page' || number <= 100)) continue
+    }
+    return false
+  }
+  return true
+}
+
+function glabRefIsRead(value) {
+  // Accept conservative Git-ref-shaped names after URL decoding: no '..',
+  // empty or dot-bounded segments, or components ending in '.lock'.
+  if (!/^[a-z0-9][a-z0-9._\/-]*$/i.test(value) || value.includes('..')) return false
+  return value.split('/').every((part) => part && !part.startsWith('.') && !part.endsWith('.') && !part.endsWith('.lock'))
+}
+
+function glabBranchIsRead(value) {
+  // A slash in a branch name must be percent-encoded exactly once. Decoding
+  // also rejects malformed escapes and double-encoded traversal before the
+  // same ref grammar is applied. Validation does not rewrite the call: glab
+  // still receives the original encoded endpoint, as GitLab expects.
+  try { return glabRefIsRead(decodeURIComponent(value)) } catch { return false }
+}
+
+function glabApiEndpointIsRead(endpoint) {
+  if (typeof endpoint !== 'string') return false
+  if (endpoint === 'user') return true
+  const queryAt = endpoint.indexOf('?')
+  const path = queryAt === -1 ? endpoint : endpoint.slice(0, queryAt)
+  const query = queryAt === -1 ? undefined : endpoint.slice(queryAt + 1)
+  if (/^projects\/[1-9]\d*\/pipelines$/.test(path)) return glabApiPipelineQueryIsRead(query)
+  if (query !== undefined) return false
+  const branch = /^projects\/[1-9]\d*\/repository\/branches\/([a-z0-9][a-z0-9._%-]*)$/i.exec(path)
+  return branch !== null && glabBranchIsRead(branch[1])
+}
+
 function glabApiArgumentsAreReads(exec) {
-  // Only GET/HEAD of the exact current-user endpoint is a read; every other
-  // endpoint, method, body flag or positional must ask.
+  // Only GET/HEAD of reviewed endpoints is a read; every other endpoint,
+  // method, body flag or positional must ask.
   const args = exec.arguments
   if (!glabEnvelopeIsValid(args)) return false
-  if (!Array.isArray(args.args) || args.args.length !== 1 || args.args[0] !== 'user') return false
+  if (!Array.isArray(args.args) || args.args.length !== 1 || !glabApiEndpointIsRead(args.args[0])) return false
   for (const [flag, value] of Object.entries(args.flags ?? {})) {
     if (flag === 'method' && !['GET', 'HEAD'].includes(value)) return false
     if (['include', 'paginate', 'silent'].includes(flag) && typeof value !== 'boolean') return false
@@ -371,6 +467,9 @@ export function decide(exec, config) {
   if (config.readTools.includes(exec.name)) {
     if (parsed.tool.startsWith('glab_') && !glabArgumentsAreReads(exec, parsed.tool)) return { action: 'ask', parsed }
     return { action: 'pass' }
+  }
+  if (parsed.tool === 'grafana_api_request' && matchesServer(exec.name, 'grafana')) {
+    return grafanaApiArgumentsAreReads(exec) ? { action: 'pass' } : { action: 'ask', parsed }
   }
   // glab prefixes every command with glab_, so a later "get", "list" or
   // "read" is not proof of safety. Only the reviewed full names above pass.
