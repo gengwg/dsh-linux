@@ -5,13 +5,18 @@ import { fileURLToPath } from 'node:url'
 
 const PACKAGE = 'node_modules/@deepseek-ai/dsh-client-ui-workspace'
 const EXPECTED = {
+  // Older accepted states are handed to the Session move patch next; update these hash lists whenever that patch changes the client bundle.
   'src/client/rows/WorkspaceBrowser.tsx': {
     pristine: 'f5f2a8dec1b759d785503054d2a51fbbb8fdf2f5899c27b99838feeb0d516f2e',
-    patched: '86feef8bd99d98b8c9adb6ac7bfe6e32b872b95165b39b16d2eaf931d39b45b0',
+    intermediate: ['54d476272453427043ada14b8ff444e80ccc2c9a466abc74113ffb298aaaacfc', '9769b4d4ac80f35f31aa2d9c51aaa2e7d9cd35ff0c47e323d22ae3007858869b'],
+    previous: ['7c4962b88c1320f5919cf73ee3cc4384b4698b99b5505dae99ce9d7dadbc626e'],
+    patched: ['86feef8bd99d98b8c9adb6ac7bfe6e32b872b95165b39b16d2eaf931d39b45b0', 'fb15a56fde4fe9c04c6489d6a94d6b6491805b9654c4d7f348b3a61baa5d1652', '7c4962b88c1320f5919cf73ee3cc4384b4698b99b5505dae99ce9d7dadbc626e'],
   },
   'lib/client.js': {
     pristine: '72586b2d0f3f15abe8565846eea854ba69efc78662b6bbc2f05e1b385b3340ce',
-    patched: 'bfe147a8ddff478332dae87a20d95b5780e0c5d51bc8e3de10235d99f7c6dc73',
+    intermediate: ['2d251f3409b20a1cbadec50a212c844cb2d33f4e10d41560c84736202905d132', 'bb0eafc508f04a909e01f874a449e13ca91d06b29b0c4bd48db444fe44cea71f', '5abeaf570b2dd522141c8b9c5331ac5a6cb951f488a4b38feea2c68560d75d09'],
+    previous: ['5a777ae1ff72b258e050cbe4e332a147873331ed4e6a3ba076a3470cc76abda1'],
+    patched: ['bfe147a8ddff478332dae87a20d95b5780e0c5d51bc8e3de10235d99f7c6dc73', 'f785edf4a90648b34c07bc5c83eb225f8127568e0a03a3adfd3c90865e729aa6', '5a777ae1ff72b258e050cbe4e332a147873331ed4e6a3ba076a3470cc76abda1', '959f86f27041ab5a8f5f83543a2c5398f1c3c3cef27faefc11307ca117baafee'],
   },
 }
 const sha256 = text => createHash('sha256').update(text).digest('hex')
@@ -72,15 +77,15 @@ export function patchWorkspaceActivityOrder(runtimeRoot) {
     const original = readFileSync(path, 'utf8')
     const expected = EXPECTED[relative]
     const beforeHash = sha256(original)
-    if (beforeHash === expected.patched) {
+    if (expected.patched.includes(beforeHash)) {
       updates.set(path, original)
       return
     }
-    if (beforeHash !== expected.pristine) {
+    if (beforeHash !== expected.pristine && !expected.intermediate.includes(beforeHash) && !expected.previous?.includes(beforeHash)) {
       throw new Error(`${relative}: workspace activity order content anchor is unrecognized`)
     }
     const updated = transform(original, relative)
-    if (sha256(updated) !== expected.patched) {
+    if (!expected.patched.includes(sha256(updated))) {
       throw new Error(`${relative}: workspace activity order patched content hash mismatch`)
     }
     updates.set(path, updated)
@@ -139,10 +144,13 @@ export function patchWorkspaceActivityOrder(runtimeRoot) {
         'const activeSessionOrders=(0,react.useMemo)(()=>Object.fromEntries([...orderedWorkspaces.map(workspace=>[workspace.workspaceId,workspace.sessionIds]),[``,orderedUngroupedSessionIds],[FLAT_SESSION_ORDER_KEY,orderedFlatSessionIds]]),[orderedFlatSessionIds,orderedUngroupedSessionIds,orderedWorkspaces]);const reorderWorkspace=(0,react.useCallback)(async(workspaceId,beforeWorkspaceId)=>{if(orderBy===`updated`){const desired=workspaceOrderAfterDrop(recencyWorkspaces,workspaceId,beforeWorkspaceId);try{await applyWorkspaceOrder(desired,insertWorkspaceBefore)}catch(error){try{await applyWorkspaceOrder(storedWorkspaces,insertWorkspaceBefore)}catch(rollbackError){console.warn(`Workspace order rollback failed:`,rollbackError)}throw error}actions.setOrderBy(`manual`,activeSessionOrders);return}return insertWorkspaceBefore(workspaceId,beforeWorkspaceId)},[actions,activeSessionOrders,insertWorkspaceBefore,orderBy,recencyWorkspaces,storedWorkspaces]);(0,react.useEffect)(()=>{',
         file, 'bundle Manual drag wrapper')
     }
-    text = replaceOnce(text,
-      'insertWorkspaceBefore,revealSessionId,onSessionRevealed:acknowledgeSessionReveal',
-      'insertWorkspaceBefore:reorderWorkspace,revealSessionId,onSessionRevealed:acknowledgeSessionReveal',
-      file, 'bundle Manual drag binding')
+    // The Session move patch runs after this patch and adds moveSessionToWorkspace; keep the exact binding as the idempotence guard.
+    if (!text.includes('insertWorkspaceBefore:reorderWorkspace,moveSessionToWorkspace,revealSessionId,onSessionRevealed:acknowledgeSessionReveal')) {
+      text = replaceOnce(text,
+        'insertWorkspaceBefore,revealSessionId,onSessionRevealed:acknowledgeSessionReveal',
+        'insertWorkspaceBefore:reorderWorkspace,revealSessionId,onSessionRevealed:acknowledgeSessionReveal',
+        file, 'bundle Manual drag binding')
+    }
     return text
   })
 
