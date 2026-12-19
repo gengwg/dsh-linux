@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -6,34 +6,72 @@ import { fileURLToPath } from 'node:url'
 const PACKAGE = 'node_modules/@deepseek-ai/dsh-workspace'
 const CONTROLLER_PACKAGE = 'node_modules/@deepseek-ai/dsh-api-workspace-controller'
 const EXPECTED = {
-  'src/spec.ts': { pristine: '5066b6bd70c579cd84c2e3bfc16e0262483d0bcffbb269ea0b1b1a3ca2ad6b41', patched: 'cf442f31c5897f9a7dff1f7a105f3ac80ef4525945e7eb52ddd164b37380ea0e' },
-  'src/entity.ts': { pristine: 'c525de7671cc2e93143bcfe413034107f50b3d87d5f568d058b6fe1d1a817d0e', patched: '4b8eb8db2a3940d9d2be9905febda788808103fe9431ae330b54e9e13f1cea0f' },
-  'src/index.ts': { pristine: '9240a563f3ae9c3148c1dda51f463d92ccc54498d024334efe5ddc944c72738b', patched: '55c7e7c2ad44b5b3a8fcb823213859bc70bd0d515c6a1d41a9dd917554b72a72' },
-  'lib/index.js': { pristine: 'cfdcbf33f6b672a99d07447db36b7bb6a6eb18848813ba4854f4ed9a5b11cda5', patched: '8ae61dbe59dde6ae7c5c38ea4c38277f92cc0b93196553ba54fa97facaffba83' },
-  'lib/types/spec.d.ts': { pristine: 'ee033503c25c0a66a4e35623ba780b32f5ac2b1c9edc558daddb0f01a635c2ef', patched: 'ea480f107caf056887d7b8aab55ff0ee9be5515211582315e6c75f51bb7b8c06' },
-  'lib/types/entity.d.ts': { pristine: '69e187aecd15eb3686dc763b41d4bd00c42fd12e446ba9e0e230fc0cdb99c6b4', patched: '5c34cf1c8f99edfe796b628b04095ea247d8f15449f7d8533d5ec0bcd81a2582' },
-  'lib/types/index.d.ts': { pristine: '62c10059b009ea16ea0d5adc355cb3117a0524d108581bf8cd3abf395ad4d0d7', patched: '9cb7f36b1790822f91e31774d500b8a9480ecf873d0b47fae2f1bbb9b996e211' },
+  'src/spec.ts': { pristine: '5066b6bd70c579cd84c2e3bfc16e0262483d0bcffbb269ea0b1b1a3ca2ad6b41', previous: ['cf442f31c5897f9a7dff1f7a105f3ac80ef4525945e7eb52ddd164b37380ea0e', '9ce8c3a30d3ef3144d497b5f860ba9bab17f8af5781de998ab60b9272430f874'], patched: '1727d4f5b7e42f0e92654e4260fcf28c0566b8f5ee2b977bd62339205fd4a2e2' },
+  'src/entity.ts': { pristine: 'c525de7671cc2e93143bcfe413034107f50b3d87d5f568d058b6fe1d1a817d0e', previous: ['4b8eb8db2a3940d9d2be9905febda788808103fe9431ae330b54e9e13f1cea0f', 'ef82c5a0f33cafb470ecfe5a01cf7d05a57e86cebc1417f9621d67fa9ceb101b'], patched: '0cdcffe2b8d173eca5193c3369a171408d81324452645e25c62a77391dde1a02' },
+  'src/index.ts': { pristine: '9240a563f3ae9c3148c1dda51f463d92ccc54498d024334efe5ddc944c72738b', previous: ['55c7e7c2ad44b5b3a8fcb823213859bc70bd0d515c6a1d41a9dd917554b72a72', '0c4769176b764025581534e77274879a97bd11ace732c46ddd458fd215fb4298'], patched: '1509f7634a49bfa2f13adbc84803dd13a937e8e6951e12052dc060f944ec9563' },
+  'lib/index.js': { pristine: 'cfdcbf33f6b672a99d07447db36b7bb6a6eb18848813ba4854f4ed9a5b11cda5', previous: ['8ae61dbe59dde6ae7c5c38ea4c38277f92cc0b93196553ba54fa97facaffba83', '5cf985e4b8a8b5e366eb5403e747d80356966c5ec731ec6f0da75305b1c25a1d'], patched: '94cada67b1389437242e6e9d2091071bff07d23d37a1867b4e6ce685788e4d26' },
+  'lib/types/spec.d.ts': { pristine: 'ee033503c25c0a66a4e35623ba780b32f5ac2b1c9edc558daddb0f01a635c2ef', previous: ['ea480f107caf056887d7b8aab55ff0ee9be5515211582315e6c75f51bb7b8c06', '69853344e3b80585e21b4322d618f07f68c6d52684c0a014f2561b9a632956bc'], patched: '530166f56e39176eec77e571f6c8fb2059415203c67fbf2e067ff3e98c37a39d' },
+  'lib/types/entity.d.ts': { pristine: '69e187aecd15eb3686dc763b41d4bd00c42fd12e446ba9e0e230fc0cdb99c6b4', previous: ['5c34cf1c8f99edfe796b628b04095ea247d8f15449f7d8533d5ec0bcd81a2582', '05979a0c448d695125725de9f775f040e109029250c8fc313bb967c3b542032e'], patched: '8a4829452cc07883c65d516d1155949bc80c238798348a5d55dc6810d6b0ac24' },
+  'lib/types/index.d.ts': { pristine: '62c10059b009ea16ea0d5adc355cb3117a0524d108581bf8cd3abf395ad4d0d7', previous: ['9cb7f36b1790822f91e31774d500b8a9480ecf873d0b47fae2f1bbb9b996e211', '2c9b27c52b2c5d46f84f56c2e3097cb46ebf0d45fee5ec55d726f2db5773b359'], patched: '035d7aef766d3781708ec7d7c51c2f6e747c526045d8474fc076869a6193dcb3' },
 }
 const CONTROLLER_EXPECTED = {
   'package.json': { pristine: '400dcf4e3c6692f83455eff10ada3457ca1ed4fd7e10550e5b82ef9d728baafd', patched: 'cea97bee785a772156977fe35779a5ff3855ad51d4f50302ce2cdb0626673528' },
   'src/index.ts': { pristine: 'faf0685e86e52f674d33fca5e40a3367db460e692e1dffbbfe6f4f8318508b75', patched: '5d200192ad6059006e477951bf9f528ebe4a223d296feb13d15e71e6e596004b' },
   'src/commands.ts': { pristine: 'b56f3d3399008929942f77860c9fa8a0b9dee12665fe7be117f44bc6c97087dd', patched: '1678baed556bbe986b2b27c6beba5a7469b62f8c0c1ce18623e1b8f03fea9585' },
-  'lib/index.js': { pristine: '0170cd253078bc7f7e2be75b4bd07e188b939b8699113e78b778ad6c2cfa8387', patched: '4f8c2c2e6d3e4f56f83dab0ac7b22db3082873d1d7ec230745801014ef13b391' },
+  'lib/index.js': { pristine: '0170cd253078bc7f7e2be75b4bd07e188b939b8699113e78b778ad6c2cfa8387', previous: ['4f8c2c2e6d3e4f56f83dab0ac7b22db3082873d1d7ec230745801014ef13b391', '361e4d8f92252abc0c8d8c37b80f0666c523264f2c54f5b948f2b554adae61ff'], patched: '521f0dc1c55c1587939b3c8cb2a807fe9890f1ebaff9d9de21ef53d35d8c0609' },
+  'src/feed.ts': { pristine: 'da0ed777d64fa8996083879f09d771e0fa1d5bebc6136060efbdc73cae76f4f0', patched: '0335e8265b6a24db1d2d482be41af089bc6948f5b4643b381a00d645e068b959' },
 }
 const UI_PACKAGE = 'node_modules/@deepseek-ai/dsh-client-ui-workspace'
 const UI_EXPECTED = {
-  'src/client/index.ts': { pristine: '88c8b24154d84dd07583b4d4bb33e3bac2cd59417b6afc98c648aab3c52dfcaf', patched: '2f2285a9c0ef8b12da098a4e767ea76ecef9fca147385a15368aa37674476a7d' },
-  'src/client/contract/slots.ts': { pristine: '2f53ea20faf267e9bbfb3a66d3eea29e01abee33285c5855c5f73cc744793749', patched: 'bc00748121af4236b82e4cc1284c36c2b38857591bda8c1800e3b8f6bad56c65' },
-  'src/client/toast/register.ts': { pristine: 'befe1a0624b179ecd64da59c2026de50a55cd0b883fd8333469f694942498ab9', patched: '054de41d124853198e717afda2f997538ff656a5865b44006a112affeb1d2860' },
-  'src/client/locales.ts': { pristine: '74b28791f7a3eada0bf2a37a8426a28e35bbc1f4435a644933ace70c5ab2235f', patched: 'c7dc28b8c9eecc14b14d77e958cdba6472bab51cf546fe50ea86f5e17e915dae' },
-  'src/client/rows/WorkspaceBrowser.tsx': { pristine: '86feef8bd99d98b8c9adb6ac7bfe6e32b872b95165b39b16d2eaf931d39b45b0', patched: 'fb15a56fde4fe9c04c6489d6a94d6b6491805b9654c4d7f348b3a61baa5d1652' },
-  'src/client/rows/Rows.tsx': { pristine: 'd8312d6229080ad6f616c520e7e2342a7e9929d4ce88d3dce1081dffbe581ae7', patched: 'c8bf4861358cd74385106266c099934c64f04acab73302161d200b7650d7e4f3' },
-  'src/client/rows/Rows.module.css': { pristine: '60baf8d434011aa1916bed90c8e6fd2d6972a12410eeada55181008c2cf8045b', patched: '40e474c09cd2a4009f4e480361305c44511690e5ba40c871049a80e6b2954bb2' },
-  'lib/client.js': { pristine: 'bfe147a8ddff478332dae87a20d95b5780e0c5d51bc8e3de10235d99f7c6dc73', patched: 'f785edf4a90648b34c07bc5c83eb225f8127568e0a03a3adfd3c90865e729aa6' },
-  'lib/types/client/contract/slots.d.ts': { pristine: 'c2581216927062a436357e82344d9b3f6094cbe33d58b6bbc237b25ba9a5ac24', patched: '34e826f5d2ccfd8bc6820f3fdddde49cf10acf99db3d226d28be8476b0561d30' },
-  'lib/types/client/rows/Rows.d.ts': { pristine: '030f62fb644370f609312b97638068575460ffaa311693512a5af87331a38c22', patched: '11e72379c8a8910dceb6db715d31f15177efab9786fdc8d4c8b846a34e96931b' },
+  'src/client/index.ts': { pristine: '88c8b24154d84dd07583b4d4bb33e3bac2cd59417b6afc98c648aab3c52dfcaf', previous: ['2f2285a9c0ef8b12da098a4e767ea76ecef9fca147385a15368aa37674476a7d'], patched: null },
+  'src/client/contract/slots.ts': { pristine: '2f53ea20faf267e9bbfb3a66d3eea29e01abee33285c5855c5f73cc744793749', previous: ['bc00748121af4236b82e4cc1284c36c2b38857591bda8c1800e3b8f6bad56c65'], patched: null },
+  'src/client/toast/register.ts': { pristine: 'befe1a0624b179ecd64da59c2026de50a55cd0b883fd8333469f694942498ab9', previous: ['054de41d124853198e717afda2f997538ff656a5865b44006a112affeb1d2860'], patched: null },
+  'src/client/locales.ts': { pristine: '74b28791f7a3eada0bf2a37a8426a28e35bbc1f4435a644933ace70c5ab2235f', previous: ['c7dc28b8c9eecc14b14d77e958cdba6472bab51cf546fe50ea86f5e17e915dae'], patched: null },
+  'src/client/rows/WorkspaceBrowser.tsx': { pristine: '86feef8bd99d98b8c9adb6ac7bfe6e32b872b95165b39b16d2eaf931d39b45b0', previous: ['fb15a56fde4fe9c04c6489d6a94d6b6491805b9654c4d7f348b3a61baa5d1652'], patched: '7c4962b88c1320f5919cf73ee3cc4384b4698b99b5505dae99ce9d7dadbc626e' },
+  'src/client/rows/Rows.tsx': { pristine: 'd8312d6229080ad6f616c520e7e2342a7e9929d4ce88d3dce1081dffbe581ae7', previous: ['c8bf4861358cd74385106266c099934c64f04acab73302161d200b7650d7e4f3'], patched: 'd5661005b757115a781f5c4ddf8e26d64b53ef10a1abecf727d6229c43a9d0ed' },
+  'src/client/rows/Rows.module.css': { pristine: '60baf8d434011aa1916bed90c8e6fd2d6972a12410eeada55181008c2cf8045b', previous: ['40e474c09cd2a4009f4e480361305c44511690e5ba40c871049a80e6b2954bb2'], patched: null },
+  'lib/client.js': { pristine: 'bfe147a8ddff478332dae87a20d95b5780e0c5d51bc8e3de10235d99f7c6dc73', previous: ['f785edf4a90648b34c07bc5c83eb225f8127568e0a03a3adfd3c90865e729aa6'], patched: '5a777ae1ff72b258e050cbe4e332a147873331ed4e6a3ba076a3470cc76abda1' },
+  'lib/types/client/contract/slots.d.ts': { pristine: 'c2581216927062a436357e82344d9b3f6094cbe33d58b6bbc237b25ba9a5ac24', previous: ['34e826f5d2ccfd8bc6820f3fdddde49cf10acf99db3d226d28be8476b0561d30'], patched: null },
+  'lib/types/client/rows/Rows.d.ts': { pristine: '030f62fb644370f609312b97638068575460ffaa311693512a5af87331a38c22', previous: ['11e72379c8a8910dceb6db715d31f15177efab9786fdc8d4c8b846a34e96931b'], patched: '125540371729827a2e59a81a68bc51bbdeea73fec18adfb00557c8e8cc4c277e' },
 }
 const sha256 = text => createHash('sha256').update(text).digest('hex')
+let writeGeneration = 0
+
+/** Apply staged runtime writes as one rollback-capable transaction. */
+export function commitRuntimeUpdates(updates) {
+  const generation = `${process.pid}-${++writeGeneration}`
+  const staged = []
+  const backups = []
+  try {
+    for (const [path, text] of updates) {
+      const temporary = `${path}.session-move-${generation}.tmp`
+      writeFileSync(temporary, text)
+      staged.push([path, temporary])
+    }
+    for (const [path] of updates) {
+      const backup = `${path}.session-move-${generation}.bak`
+      const existed = existsSync(path)
+      if (existed) cpSync(path, backup, { recursive: true })
+      backups.push([path, backup, existed])
+    }
+    for (const [path, temporary] of staged) renameSync(temporary, path)
+  } catch (error) {
+    const rollbackErrors = []
+    for (const [path, backup, existed] of backups) {
+      try {
+        rmSync(path, { recursive: true, force: true })
+        if (existed) renameSync(backup, path)
+      } catch (rollbackError) {
+        rollbackErrors.push(rollbackError)
+      }
+    }
+    for (const [, temporary] of staged) rmSync(temporary, { force: true })
+    for (const [, backup] of backups) rmSync(backup, { recursive: true, force: true })
+    if (rollbackErrors.length > 0) throw new AggregateError([error, ...rollbackErrors], 'runtime update and rollback both failed')
+    throw error
+  }
+  for (const [, backup] of backups) rmSync(backup, { recursive: true, force: true })
+}
 
 const ACCOUNT = `/**
  * @typedef {import('@deepseek-ai/dsh-session').SessionId} SessionId
@@ -49,7 +87,13 @@ export class WorkspaceMoveInvalidError extends Error {
 }
 
 /** Put one explicitly moved Session into an account without touching other records. */
-export function moveAccount(record, sessionId, beforeSessionId) {
+let lastMoveAt = 0
+function nextMoveAt() {
+  lastMoveAt = Math.max(Date.now(), lastMoveAt + 1)
+  return new Date(lastMoveAt).toISOString()
+}
+
+export function moveAccount(record, sessionId, beforeSessionId, fromDirectory, append = false) {
   const without = record.sessionIds.filter(id => id !== sessionId)
   if (beforeSessionId !== undefined && !without.includes(beforeSessionId)) {
     throw new WorkspaceMoveInvalidError(
@@ -57,21 +101,31 @@ export function moveAccount(record, sessionId, beforeSessionId) {
       + 'the anchor session is not accounted',
     )
   }
-  const at = beforeSessionId === undefined ? 0 : without.indexOf(beforeSessionId)
+  const at = append ? without.length : beforeSessionId === undefined ? 0 : without.indexOf(beforeSessionId)
   return {
     ...record,
     sessionIds: [...without.slice(0, at), sessionId, ...without.slice(at)],
     movedSessionIds: [sessionId, ...(record.movedSessionIds ?? []).filter(id => id !== sessionId)],
+    ...fromDirectory === undefined ? {} : {
+      movedFromPaths: { ...record.movedFromPaths, [sessionId]: fromDirectory },
+    },
+    movedAtPaths: { ...record.movedAtPaths, [sessionId]: nextMoveAt() },
   }
 }
 
 /** Remove a Session and any explicit-move marker from one account. */
 export function detachAccount(record, sessionId) {
   if (!record.sessionIds.includes(sessionId) && !(record.movedSessionIds ?? []).includes(sessionId)) return record
+  const movedFromPaths = { ...record.movedFromPaths }
+  delete movedFromPaths[sessionId]
+  const movedAtPaths = { ...record.movedAtPaths }
+  delete movedAtPaths[sessionId]
   return {
     ...record,
     sessionIds: record.sessionIds.filter(id => id !== sessionId),
     movedSessionIds: (record.movedSessionIds ?? []).filter(id => id !== sessionId),
+    movedFromPaths,
+    movedAtPaths,
   }
 }
 `
@@ -81,7 +135,7 @@ import type { WorkspaceRecord } from './spec.ts';
 export declare class WorkspaceMoveInvalidError extends Error {
     constructor(message: string);
 }
-export declare function moveAccount(record: WorkspaceRecord, sessionId: SessionId, beforeSessionId?: SessionId): WorkspaceRecord;
+export declare function moveAccount(record: WorkspaceRecord, sessionId: SessionId, beforeSessionId?: SessionId, fromDirectory?: string, append?: boolean): WorkspaceRecord;
 export declare function detachAccount(record: WorkspaceRecord, sessionId: SessionId): WorkspaceRecord;
 `
 
@@ -96,6 +150,30 @@ function moveInvalid(request, error) {
   }, { cause: error })
 }
 
+const sessionMoveTails = new Map()
+
+function queueSessionMove(sessionId, action) {
+  const previous = sessionMoveTails.get(sessionId) ?? Promise.resolve()
+  const pending = previous.then(action, action)
+  const tracked = pending.finally(() => {
+    if (sessionMoveTails.get(sessionId) === tracked) sessionMoveTails.delete(sessionId)
+  })
+  sessionMoveTails.set(sessionId, tracked)
+  return tracked
+}
+
+/** Recheck activity inside the working-directory access waterfall before its commit. */
+export async function admitDirectoryMove(ctx, sessionId, next) {
+  const activity = await ctx.waterfall(
+    'workspace/session-activity', { sessionId }, () => Promise.resolve([]),
+  )
+  if (activity.length > 0) {
+    const error = new WorkspaceActiveSessionError(sessionId, activity)
+    throw new RemoteError('workspace/session-active', error.message, { sessionId, activity }, { cause: error })
+  }
+  return next()
+}
+
 /** Insert into the current account by reorder, or perform a real cross-Workspace move. */
 export async function insertSessionIntoWorkspace(ctx, workspace, request) {
   if (workspace.sessionIds.includes(request.sessionId)) {
@@ -108,6 +186,10 @@ export async function insertSessionIntoWorkspace(ctx, workspace, request) {
     return
   }
 
+  return queueSessionMove(request.sessionId, async () => {
+  if (ctx.get('agents') === undefined) {
+    throw new RemoteError('gateway/internal', 'workspace activity provider is unavailable', { sessionId: request.sessionId })
+  }
   const found = await ctx.sessionController.resolveAgent(request.sessionId)
   if ('error' in found) throw found.error
   const activity = await ctx.waterfall(
@@ -120,29 +202,65 @@ export async function insertSessionIntoWorkspace(ctx, workspace, request) {
     }, { cause: error })
   }
 
+  const previousOwner = ctx.workspaceRegistry.list().find(candidate => candidate.sessionIds.includes(request.sessionId))
+  const previousIndex = previousOwner?.sessionIds.indexOf(request.sessionId) ?? -1
+  const previousAnchor = previousIndex < 0 ? undefined : previousOwner.sessionIds[previousIndex + 1]
   const previousDirectory = ctx.workingDirectory.get(found.agent.session)
-  await ctx.workingDirectory.set(found.agent, workspace.path)
+  await ctx.workspaceRegistry.moveSession(request.sessionId, workspace.id, request.beforeSessionId, previousDirectory)
+  const disposeAdmission = ctx.on('working-directory/access', (access, next) => {
+    if (access.agent.session.id !== request.sessionId) return next()
+    return admitDirectoryMove(ctx, request.sessionId, next)
+  })
   try {
-    await ctx.workspaceRegistry.moveSession(request.sessionId, workspace.id, request.beforeSessionId)
+    await ctx.workingDirectory.set(found.agent, workspace.path)
   } catch (error) {
+    disposeAdmission()
     try {
+      if (previousOwner === undefined) await workspace.detachSession(request.sessionId)
+      else {
+        await ctx.workspaceRegistry.moveSession(request.sessionId, previousOwner.id, previousAnchor, workspace.path, previousAnchor === undefined)
+      }
       await ctx.workingDirectory.set(found.agent, previousDirectory)
     } catch (rollbackError) {
       throw new AggregateError(
         [error, rollbackError],
-        \`Session Workspace move failed and working-directory rollback failed: \${rollbackError instanceof Error ? rollbackError.message : String(rollbackError)}\`,
+        \`Session Workspace move failed and rollback failed: \${rollbackError instanceof Error ? rollbackError.message : String(rollbackError)}\`,
       )
     }
     throw error
+  } finally {
+    disposeAdmission()
   }
+  })
 }
 `
 
 const SESSION_MOVE_TYPES = `import type { Context } from '@deepseek-ai/cordis';
+import type { SessionId } from '@deepseek-ai/dsh-session/types';
 import type { Workspace } from '@deepseek-ai/dsh-workspace';
 import type { WorkspaceInsertSessionBeforeRequest } from './types.ts';
+export declare function admitDirectoryMove(ctx: Context, sessionId: SessionId, next: () => Promise<string>): Promise<string>;
 export declare function insertSessionIntoWorkspace(ctx: Context, workspace: Workspace, request: WorkspaceInsertSessionBeforeRequest): Promise<void>;
 `
+
+const DIRECTORY_ASSIGNMENT = `/** Resolve a directory only when a membership-first move was interrupted before its directory write. */
+export function assignedDirectory(ctx, session, path, current) {
+  if (path !== undefined) return path
+  const assignment = ctx.get('workspaceRegistry')?.moveOrigin(session.id)
+  return assignment !== undefined && current === assignment.fromPath ? assignment.path : undefined
+}
+`
+
+const DIRECTORY_ASSIGNMENT_TYPES = `import type { Context } from '@deepseek-ai/cordis';
+import type { Session, SessionId } from '@deepseek-ai/dsh-session/types';
+export declare function assignedDirectory(ctx: Context, session: Session, path: string | undefined, current: string): string | undefined;
+`
+
+const WORKING_DIRECTORY_PACKAGE = 'node_modules/@deepseek-ai/dsh-working-directory'
+const WORKING_DIRECTORY_EXPECTED = {
+  'src/index.ts': { pristine: '2ffb0ba4130f4af0082a623ada51f4a989924d95e3c4ec9ca7903e05fc9a1c98', previous: ['e33509be67ffe687ec823b488c35c951e8bbf70e975b17165dd8b6e1f786a193'], patched: 'e33509be67ffe687ec823b488c35c951e8bbf70e975b17165dd8b6e1f786a193' },
+  'lib/index.js': { pristine: '551a79b6f5c11f11e4b9a5b7c688b900b218ef399069097a8612c5ad4ad8f5f8', previous: ['dbde6c41fd17eeb261c21c5c630a7032abc8570f54000c5648efdf948caba9b1', 'fac956dc3c67354a7b1d57b95307492980211ee4fe0bed1ce4abe11a2e9d168c'], patched: 'dbde6c41fd17eeb261c21c5c630a7032abc8570f54000c5648efdf948caba9b1' },
+}
 
 function replaceOnce(text, before, after, file, name) {
   const count = text.split(before).length - 1
@@ -151,7 +269,44 @@ function replaceOnce(text, before, after, file, name) {
   throw new Error(`${file}: session workspace move ${name} anchor did not match exactly once`)
 }
 
+function patchWorkingDirectorySource(text, file) {
+  if (!text.includes("import { assignedDirectory } from './directory-assignment.js'")) {
+    text = replaceOnce(text,
+      "import { WorkingDirectoryError } from './error.ts'\n",
+      "import { WorkingDirectoryError } from './error.ts'\nimport { assignedDirectory } from './directory-assignment.js'\n",
+      file, 'assignment import')
+  }
+  return replaceOnce(text,
+    '      const current = this.get(agent.session)\n      const target = await this.ctx.fs.resolve(current, { signal: control })',
+    '      const current = assignedDirectory(this.ctx, agent.session, undefined, this.get(agent.session)) ?? this.get(agent.session)\n      const target = await this.ctx.fs.resolve(current, { signal: control })',
+    file, 'assignment recovery')
+}
+
+function patchWorkingDirectoryBundle(text, file) {
+  const existing = `function assignedDirectory(ctx, session, path, current) {
+	if (path !== void 0) return path;
+	const assignment = ctx.get("workspaceRegistry")?.moveOrigin(session.id);
+	return assignment !== void 0 && current === assignment.fromPath ? assignment.path : void 0;
+}
+`
+  if (text.includes(existing)) return text.replace(existing + existing, existing)
+  text = replaceOnce(text,
+    'var WorkingDirectoryService = class extends Service {',
+    `function assignedDirectory(ctx, session, path, current) {
+	if (path !== void 0) return path;
+	const assignment = ctx.get("workspaceRegistry")?.moveOrigin(session.id);
+	return assignment !== void 0 && current === assignment.fromPath ? assignment.path : void 0;
+}
+var WorkingDirectoryService = class extends Service {`,
+    file, 'assignment helper')
+  return replaceOnce(text,
+    '\t\t\tconst current = this.get(agent.session);\n\t\t\tconst target = await this.ctx.fs.resolve(current, { signal: control });',
+    '      const current = assignedDirectory(this.ctx, agent.session, void 0, this.get(agent.session)) ?? this.get(agent.session);\n      const target = await this.ctx.fs.resolve(current, { signal: control });',
+    file, 'assignment recovery')
+}
+
 function patchClientIndex(text, file) {
+  if (text.includes('moveSessionToWorkspace')) return text
   return replaceOnce(text,
     `    insertWorkspaceBefore: async (workspaceId, beforeWorkspaceId) => {
       await workspaces.insertBefore(workspaceId, beforeWorkspaceId)
@@ -172,6 +327,7 @@ function patchClientIndex(text, file) {
 }
 
 function patchClientSlots(text, file) {
+  if (text.includes('moveSessionToWorkspace')) return text
   text = replaceOnce(text,
     '  insertWorkspaceBefore: (workspaceId: WorkspaceId, beforeWorkspaceId?: WorkspaceId) => Promise<void>\n',
     '  insertWorkspaceBefore: (workspaceId: WorkspaceId, beforeWorkspaceId?: WorkspaceId) => Promise<void>\n  /** Move an existing Session and its future working directory to another Workspace. */\n  moveSessionToWorkspace: (sessionId: SessionId, targetWorkspaceId: WorkspaceId) => Promise<void>\n',
@@ -183,6 +339,7 @@ function patchClientSlots(text, file) {
 }
 
 function patchClientToasts(text, file) {
+  if (text.includes("key: 'sessionMoveFailed'")) return text
   return replaceOnce(text,
     `    yield ctx.slots.register({
       name: 'workspace.toast', key: 'createFailed', locale: 'workspace',`,
@@ -198,6 +355,7 @@ function patchClientToasts(text, file) {
 }
 
 function patchClientLocales(text, file) {
+  if (text.includes('toast.sessionMoveFailed')) return text
   const entries = [
     ['新建会话失败：{message}', '移动会话失败：{message}'],
     ['New session failed: {message}', 'Session move failed: {message}'],
@@ -209,6 +367,7 @@ function patchClientLocales(text, file) {
     ['Falha na nova sessão: {message}', 'Falha ao mover a sessão: {message}'],
   ]
   for (const [original, translated] of entries) {
+    if (text.includes(`'toast.sessionMoveFailed': '${translated}'`)) continue
     text = replaceOnce(text,
       `'toast.createFailed': '${original}',`,
       `'toast.createFailed': '${original}',\n  'toast.sessionMoveFailed': '${translated}',`,
@@ -218,6 +377,19 @@ function patchClientLocales(text, file) {
 }
 
 function patchClientRows(text, file) {
+  if (text.includes('sessionMoveTarget')) {
+    if (!text.includes('leave: () => void')) {
+      text = text.replace('  drop: () => void\n}', '  drop: () => void\n  leave: () => void\n}')
+    }
+    if (!text.includes('onDragLeave={sessionDrop')) {
+      text = text.replace('      onDrop={sessionDrop === undefined ? undefined : (e) => {', `      onDragLeave={sessionDrop === undefined ? undefined : (e) => {
+        const related = e.relatedTarget as Node | null
+        if (related === null || !e.currentTarget.contains(related)) sessionDrop.leave()
+      }}
+      onDrop={sessionDrop === undefined ? undefined : (e) => {`)
+    }
+    return text
+  }
   text = replaceOnce(text,
     `interface WorkspaceRowDragProps {
   start: () => void
@@ -232,6 +404,7 @@ interface SessionWorkspaceDropProps {
   active: boolean
   hover: () => void
   drop: () => void
+  leave: () => void
 }`,
     file, 'Session drop props')
   text = replaceOnce(text,
@@ -274,6 +447,10 @@ interface SessionWorkspaceDropProps {
         e.dataTransfer.dropEffect = 'move'
         sessionDrop.hover()
       }}
+      onDragLeave={sessionDrop === undefined ? undefined : (e) => {
+        const related = e.relatedTarget as Node | null
+        if (related === null || !e.currentTarget.contains(related)) sessionDrop.leave()
+      }}
       onDrop={sessionDrop === undefined ? undefined : (e) => {
         e.preventDefault()
         e.stopPropagation()
@@ -284,6 +461,7 @@ interface SessionWorkspaceDropProps {
 }
 
 function patchClientRowsStyles(text, file) {
+  if (text.includes('.sessionMoveTarget')) return text
   return replaceOnce(text,
     '/* Session drag insert marker: a leading chevron and 2px rule between rows,',
     `.projectRow.sessionMoveTarget {
@@ -297,6 +475,12 @@ function patchClientRowsStyles(text, file) {
 }
 
 function patchClientBrowser(text, file) {
+  if (text.includes('sessionMoveTarget')) {
+    if (!text.includes('leave: () =>')) {
+      text = text.replace('        hover: () => { setSessionMoveTarget(group.key) },\n        drop:', '        hover: () => { setSessionMoveTarget(group.key) },\n        leave: () => { setSessionMoveTarget(current => current === group.key ? null : current) },\n        drop:')
+    }
+    return text
+  }
   text = replaceOnce(text,
     "  | 'insertWorkspaceBefore' | 't' | 'usePanelInfo'",
     "  | 'insertWorkspaceBefore' | 'moveSessionToWorkspace' | 't' | 'usePanelInfo'",
@@ -329,6 +513,7 @@ function patchClientBrowser(text, file) {
       : {
         active: sessionMoveTarget === group.key,
         hover: () => { setSessionMoveTarget(group.key) },
+        leave: () => { setSessionMoveTarget(current => current === group.key ? null : current) },
         drop: () => { commitSessionWorkspaceMove(workspaceId) },
       }
     const workspaceMarker = workspaceId !== undefined && workspaceDrag?.over?.id === workspaceId`,
@@ -360,14 +545,25 @@ function patchClientBrowser(text, file) {
 }
 
 function patchClientBundle(text, file) {
+  if (text.includes('sessionMoveTarget')) {
+    if (!text.includes('onDragLeave:sessionDrop')) {
+      text = text.replace('onDrop:sessionDrop===void 0?void 0:e=>{e.preventDefault();e.stopPropagation();sessionDrop.drop()},children:', 'onDragLeave:sessionDrop===void 0?void 0:e=>{const related=e.relatedTarget;if(related===null||!e.currentTarget.contains(related))sessionDrop.leave()},onDrop:sessionDrop===void 0?void 0:e=>{e.preventDefault();e.stopPropagation();sessionDrop.drop()},children:')
+    }
+    if (!text.includes('leave:()=>')) {
+      text = text.replace('hover:()=>{setSessionMoveTarget(group.key)},drop:', 'hover:()=>{setSessionMoveTarget(group.key)},leave:()=>{setSessionMoveTarget(current=>current===group.key?null:current)},drop:')
+    }
+    return text
+  }
   text = replaceOnce(text,
     'insertWorkspaceBefore:async(workspaceId,beforeWorkspaceId)=>{await workspaces.insertBefore(workspaceId,beforeWorkspaceId)},unarchiveSession:',
     'insertWorkspaceBefore:async(workspaceId,beforeWorkspaceId)=>{await workspaces.insertBefore(workspaceId,beforeWorkspaceId)},moveSessionToWorkspace:async(sessionId,targetWorkspaceId)=>{try{await workspaces.insertSessionBefore(targetWorkspaceId,sessionId)}catch(reason){const message=reason instanceof Error?reason.message:String(reason);notify({kind:`sessionMoveFailed`,message});throw reason}},unarchiveSession:',
     file, 'move callback')
-  text = replaceOnce(text,
-    'yield ctx.slots.register({name:`workspace.toast`,key:`createFailed`,locale:`workspace`,',
-    'yield ctx.slots.register({name:`workspace.toast`,key:`sessionMoveFailed`,locale:`workspace`,inject:()=>({display:(notice,t)=>({text:t(`toast.sessionMoveFailed`,{message:notice.message}),tone:`warning`,holdMs:6e3})})},ToastEntry);yield ctx.slots.register({name:`workspace.toast`,key:`createFailed`,locale:`workspace`,',
-    file, 'move failure toast')
+  if (!text.includes('key:`sessionMoveFailed`')) {
+    text = replaceOnce(text,
+      'yield ctx.slots.register({name:`workspace.toast`,key:`createFailed`,locale:`workspace`,',
+      'yield ctx.slots.register({name:`workspace.toast`,key:`sessionMoveFailed`,locale:`workspace`,inject:()=>({display:(notice,t)=>({text:t(`toast.sessionMoveFailed`,{message:notice.message}),tone:`warning`,holdMs:6e3})})},ToastEntry);yield ctx.slots.register({name:`workspace.toast`,key:`createFailed`,locale:`workspace`,',
+      file, 'move failure toast')
+  }
   const localeEntries = [
     ['新建会话失败：{message}', '移动会话失败：{message}'],
     ['New session failed: {message}', 'Session move failed: {message}'],
@@ -379,6 +575,7 @@ function patchClientBundle(text, file) {
     ['Falha na nova sessão: {message}', 'Falha ao mover a sessão: {message}'],
   ]
   for (const [original, translated] of localeEntries) {
+    if (text.includes(`"toast.sessionMoveFailed":\`${translated}\``)) continue
     text = replaceOnce(text,
       `"toast.createFailed":\`${original}\``,
       `"toast.createFailed":\`${original}\`,"toast.sessionMoveFailed":\`${translated}\``,
@@ -410,7 +607,7 @@ function patchClientBundle(text, file) {
     file, 'Session drop highlight')
   text = replaceOnce(text,
     'onDragEnd:()=>{if(dragPreview.clear())drag?.end()},children:',
-    'onDragEnd:()=>{if(dragPreview.clear())drag?.end()},onDragOver:sessionDrop===void 0?void 0:e=>{e.preventDefault();e.stopPropagation();e.dataTransfer.dropEffect=`move`;sessionDrop.hover()},onDrop:sessionDrop===void 0?void 0:e=>{e.preventDefault();e.stopPropagation();sessionDrop.drop()},children:',
+    'onDragEnd:()=>{if(dragPreview.clear())drag?.end()},onDragOver:sessionDrop===void 0?void 0:e=>{e.preventDefault();e.stopPropagation();e.dataTransfer.dropEffect=`move`;sessionDrop.hover()},onDragLeave:sessionDrop===void 0?void 0:e=>{const related=e.relatedTarget;if(related===null||!e.currentTarget.contains(related))sessionDrop.leave()},onDrop:sessionDrop===void 0?void 0:e=>{e.preventDefault();e.stopPropagation();sessionDrop.drop()},children:',
     file, 'Session drop handlers')
   text = replaceOnce(text,
     '.YDXeBa_projectRow.YDXeBa_menuOpen,.YDXeBa_sessionRow.YDXeBa_menuOpen{background-color:var(--dsw-alias-interactive-bg-hover)}',
@@ -430,7 +627,7 @@ function patchClientBundle(text, file) {
     file, 'Session move commit')
   text = replaceOnce(text,
     'const workspaceMarker=workspaceId!==void 0&&workspaceDrag?.over?.id===workspaceId',
-    'const sessionDrop=workspaceId===void 0||drag===null||drag.accountKey===group.key?void 0:{active:sessionMoveTarget===group.key,hover:()=>{setSessionMoveTarget(group.key)},drop:()=>{commitSessionWorkspaceMove(workspaceId)}};const workspaceMarker=workspaceId!==void 0&&workspaceDrag?.over?.id===workspaceId',
+    'const sessionDrop=workspaceId===void 0||drag===null||drag.accountKey===group.key?void 0:{active:sessionMoveTarget===group.key,hover:()=>{setSessionMoveTarget(group.key)},leave:()=>{setSessionMoveTarget(current=>current===group.key?null:current)},drop:()=>{commitSessionWorkspaceMove(workspaceId)}};const workspaceMarker=workspaceId!==void 0&&workspaceDrag?.over?.id===workspaceId',
     file, 'Session drop target')
   text = replaceOnce(text,
     'startSession,drag:workspaceDragProps})',
@@ -459,6 +656,7 @@ function patchClientBundle(text, file) {
 }
 
 function patchClientSlotTypes(text, file) {
+  if (text.includes('sessionMoveFailed')) return text
   text = replaceOnce(text,
     '    insertWorkspaceBefore: (workspaceId: WorkspaceId, beforeWorkspaceId?: WorkspaceId) => Promise<void>;\n',
     '    insertWorkspaceBefore: (workspaceId: WorkspaceId, beforeWorkspaceId?: WorkspaceId) => Promise<void>;\n    moveSessionToWorkspace: (sessionId: SessionId, targetWorkspaceId: WorkspaceId) => Promise<void>;\n',
@@ -470,6 +668,9 @@ function patchClientSlotTypes(text, file) {
 }
 
 function patchClientRowTypes(text, file) {
+  if (text.includes('SessionWorkspaceDropProps') && !text.includes('leave: () => void')) {
+    return text.replace('    drop: () => void;\n}', '    drop: () => void;\n    leave: () => void;\n}')
+  }
   text = replaceOnce(text,
     `interface WorkspaceRowDragProps {
     start: () => void;
@@ -483,6 +684,7 @@ interface SessionWorkspaceDropProps {
     active: boolean;
     hover: () => void;
     drop: () => void;
+    leave: () => void;
 }`,
     file, 'Session drop props declaration')
   return replaceOnce(text,
@@ -551,51 +753,122 @@ function patchControllerCommands(text, file) {
     file, 'insert command')
 }
 
-function patchControllerBundle(text, file) {
+function patchControllerFeed(text, file) {
   text = replaceOnce(text,
-    'var WorkspaceCommands = class {',
-    `function moveInvalid(request, error) {
-	return new RemoteError("workspace/move-invalid", error.message, {
-		workspaceId: request.workspaceId,
-		sessionId: request.sessionId,
-		...request.beforeSessionId === void 0 ? {} : { beforeSessionId: request.beforeSessionId }
-	}, { cause: error });
+    "import type { Workspace, WorkspaceRecord } from '@deepseek-ai/dsh-workspace'\n",
+    "import type { Workspace, WorkspaceRecord, WorkspaceRegistry } from '@deepseek-ai/dsh-workspace'\n",
+    file, 'feed registry type')
+  text = replaceOnce(text,
+    'function changedWorkspaceView(workspaceId: string, value: unknown): WorkspaceView {',
+    'export function changedWorkspaceView(workspaceId: string, value: unknown, registry?: WorkspaceRegistry): WorkspaceView {',
+    file, 'filtered feed export')
+  text = replaceOnce(text,
+    '    sessionIds: [...record.sessionIds],',
+    '    sessionIds: [...(registry?.get(workspaceId)?.sessionIds ?? record.sessionIds)],',
+    file, 'filtered feed projection')
+  return replaceOnce(text,
+    'changedWorkspaceView(change.key, change.value)',
+    'changedWorkspaceView(change.key, change.value, this.ctx.workspaceRegistry)',
+    file, 'filtered feed call site')
+}
+
+function replaceControllerMoveHelper(text, file) {
+  const endMarker = 'var WorkspaceCommands = class {'
+  const start = text.indexOf('function moveInvalid(')
+  const end = text.indexOf(endMarker)
+  if (end < 0) throw new Error(`${file}: WorkspaceCommands boundary is missing`)
+  const helper = `function moveInvalid(request, error) {
+\treturn new RemoteError("workspace/move-invalid", error.message, {
+\t\tworkspaceId: request.workspaceId,
+\t\tsessionId: request.sessionId,
+\t\t...request.beforeSessionId === void 0 ? {} : { beforeSessionId: request.beforeSessionId }
+\t}, { cause: error });
+}
+const sessionMoveTails = new Map();
+function queueSessionMove(sessionId, action) {
+\tconst previous = sessionMoveTails.get(sessionId) ?? Promise.resolve();
+\tconst pending = previous.then(action, action);
+\tconst tracked = pending.finally(() => {
+\t\tif (sessionMoveTails.get(sessionId) === tracked) sessionMoveTails.delete(sessionId);
+\t});
+\tsessionMoveTails.set(sessionId, tracked);
+\treturn tracked;
+}
+async function admitDirectoryMove(ctx, sessionId, next) {
+\tconst activity = await ctx.waterfall("workspace/session-activity", { sessionId }, () => Promise.resolve([]));
+\tif (activity.length > 0) {
+\t\tconst error = new WorkspaceActiveSessionError(sessionId, activity);
+\t\tthrow new RemoteError("workspace/session-active", error.message, { sessionId, activity }, { cause: error });
+\t}
+\treturn next();
 }
 async function insertSessionIntoWorkspace(ctx, workspace, request) {
-	if (workspace.sessionIds.includes(request.sessionId)) {
-		try {
-			await workspace.insertSessionBefore(request.sessionId, request.beforeSessionId);
-		} catch (error) {
-			if (!(error instanceof WorkspaceMoveInvalidError)) throw error;
-			throw moveInvalid(request, error);
-		}
-		return;
-	}
-	const found = await ctx.sessionController.resolveAgent(request.sessionId);
-	if ("error" in found) throw found.error;
-	const activity = await ctx.waterfall("workspace/session-activity", { sessionId: request.sessionId }, () => Promise.resolve([]));
-	if (activity.length > 0) {
-		const error = new WorkspaceActiveSessionError(request.sessionId, activity);
-		throw new RemoteError("workspace/session-active", error.message, {
-			sessionId: request.sessionId,
-			activity: error.activity
-		}, { cause: error });
-	}
-	const previousDirectory = ctx.workingDirectory.get(found.agent.session);
-	await ctx.workingDirectory.set(found.agent, workspace.path);
-	try {
-		await ctx.workspaceRegistry.moveSession(request.sessionId, workspace.id, request.beforeSessionId);
-	} catch (error) {
-		try {
-			await ctx.workingDirectory.set(found.agent, previousDirectory);
-		} catch (rollbackError) {
-			throw new AggregateError([error, rollbackError], \`Session Workspace move failed and working-directory rollback failed: \${rollbackError instanceof Error ? rollbackError.message : String(rollbackError)}\`);
-		}
-		throw error;
-	}
+\tif (workspace.sessionIds.includes(request.sessionId)) {
+\t\ttry {
+\t\t\tawait workspace.insertSessionBefore(request.sessionId, request.beforeSessionId);
+\t\t} catch (error) {
+\t\t\tif (!(error instanceof WorkspaceMoveInvalidError)) throw error;
+\t\t\tthrow moveInvalid(request, error);
+\t\t}
+\t\treturn;
+\t}
+\treturn queueSessionMove(request.sessionId, async () => {
+\t\tif (ctx.get("agents") === void 0) throw new RemoteError("gateway/internal", "workspace activity provider is unavailable", { sessionId: request.sessionId });
+\t\tconst found = await ctx.sessionController.resolveAgent(request.sessionId);
+\t\tif ("error" in found) throw found.error;
+\t\tconst activity = await ctx.waterfall("workspace/session-activity", { sessionId: request.sessionId }, () => Promise.resolve([]));
+\t\tif (activity.length > 0) {
+\t\t\tconst error = new WorkspaceActiveSessionError(request.sessionId, activity);
+\t\t\tthrow new RemoteError("workspace/session-active", error.message, { sessionId: request.sessionId, activity: error.activity }, { cause: error });
+\t\t}
+\t\tconst previousOwner = ctx.workspaceRegistry.list().find((candidate) => candidate.sessionIds.includes(request.sessionId));
+\t\tconst previousIndex = previousOwner?.sessionIds.indexOf(request.sessionId) ?? -1;
+\t\tconst previousAnchor = previousIndex < 0 ? void 0 : previousOwner.sessionIds[previousIndex + 1];
+\t\tconst previousDirectory = ctx.workingDirectory.get(found.agent.session);
+\t\tawait ctx.workspaceRegistry.moveSession(request.sessionId, workspace.id, request.beforeSessionId, previousDirectory);
+\t\tconst disposeAdmission = ctx.on("working-directory/access", (access, next) => {
+\t\t\tif (access.agent.session.id !== request.sessionId) return next();
+\t\t\treturn admitDirectoryMove(ctx, request.sessionId, next);
+\t\t});
+\t\ttry {
+\t\t\tawait ctx.workingDirectory.set(found.agent, workspace.path);
+\t\t} catch (error) {
+\t\t\tdisposeAdmission();
+\t\t\ttry {
+\t\t\t\tif (previousOwner === void 0) await workspace.detachSession(request.sessionId);
+\t\t\t\telse await ctx.workspaceRegistry.moveSession(request.sessionId, previousOwner.id, previousAnchor, workspace.path, previousAnchor === void 0);
+\t\t\t\tawait ctx.workingDirectory.set(found.agent, previousDirectory);
+\t\t\t} catch (rollbackError) {
+\t\t\t\tthrow new AggregateError([error, rollbackError], \`Session Workspace move failed and rollback failed: \${rollbackError instanceof Error ? rollbackError.message : String(rollbackError)}\`);
+\t\t\t}
+\t\t\tthrow error;
+\t\t} finally {
+\t\t\tdisposeAdmission();
+\t\t}
+\t});
 }
-var WorkspaceCommands = class {`,
-    file, 'move helper')
+`
+  return text.slice(0, start < 0 ? end : start) + helper + text.slice(end)
+}
+
+function patchControllerBundle(text, file) {
+  text = replaceOnce(text,
+    'function changedWorkspaceView(workspaceId, value) {',
+    'function changedWorkspaceView(workspaceId, value, registry) {',
+    file, 'filtered feed signature')
+  text = replaceOnce(text,
+    '\t\tsessionIds: [...record.sessionIds],',
+    '\t\tsessionIds: [...(registry?.get(workspaceId)?.sessionIds ?? record.sessionIds)],',
+    file, 'filtered feed projection')
+  text = replaceOnce(text,
+    'changedWorkspaceView(change.key, change.value)',
+    'changedWorkspaceView(change.key, change.value, this.ctx.workspaceRegistry)',
+    file, 'filtered feed call site')
+  text = replaceOnce(text,
+    'export { DirectoryPickerController, WorkspaceController, WorkspaceController as default };',
+    'export { changedWorkspaceView, DirectoryPickerController, WorkspaceController, WorkspaceController as default };',
+    file, 'filtered feed export')
+  text = replaceControllerMoveHelper(text, file)
   text = replaceOnce(text,
     `	async insertSessionBefore(request) {
 		const workspace = this.requireWorkspace(request.workspaceId);
@@ -624,13 +897,65 @@ var WorkspaceCommands = class {`,
 }
 
 function patchSpec(text, file) {
-  return replaceOnce(text,
-    '  sessionIds: z.array(sessionId),\n  createdAt:',
-    '  sessionIds: z.array(sessionId),\n  movedSessionIds: z.array(sessionId).default([]),\n  createdAt:',
+  if (text.includes('movedAtPaths')) return text
+  const before = text.includes('movedFromPaths')
+    ? '  sessionIds: z.array(sessionId),\n  movedSessionIds: z.array(sessionId).default([]),\n  movedFromPaths: z.record(sessionId, z.string()).default({}),\n  createdAt:'
+    : text.includes('movedSessionIds')
+      ? '  sessionIds: z.array(sessionId),\n  movedSessionIds: z.array(sessionId).default([]),\n  createdAt:'
+      : '  sessionIds: z.array(sessionId),\n  createdAt:'
+  return replaceOnce(text, before,
+    '  sessionIds: z.array(sessionId),\n  movedSessionIds: z.array(sessionId).default([]),\n  movedFromPaths: z.record(sessionId, z.string()).default({}),\n  movedAtPaths: z.record(sessionId, z.string()).default({}),\n  createdAt:',
     file, 'record schema')
 }
 
+function replaceEntityMoveMethods(text, file) {
+  const bundled = file === 'lib/index.js'
+  const startMarker = bundled ? '\tasync moveSessionHere(' : '  async moveSessionHere('
+  const endMarker = bundled ? '\tasync status() {' : '  async status():'
+  let start = text.indexOf(startMarker)
+  if (start < 0) start = text.indexOf(bundled ? '\tasync detachSession(' : '  async detachSession(')
+  const end = text.indexOf(endMarker, start)
+  if (start < 0 || end < 0) throw new Error(`${file}: entity move boundaries are missing`)
+  const replacement = bundled ? `\tpendingMoveSessionId;
+\tasync moveSessionHere(sessionId, beforeSessionId, fromDirectory, append = false) {
+\t\tthis.pendingMoveSessionId = sessionId;
+\t\ttry {
+\t\t\tawait this.mutate((record) => moveAccount(record, sessionId, beforeSessionId, fromDirectory, append));
+\t\t} finally {
+\t\t\tthis.pendingMoveSessionId = void 0;
+\t\t}
+\t}
+\tasync detachSession(sessionId) {
+\t\tconst explicitlyMoved = this.record.movedSessionIds.includes(sessionId);
+\t\tawait this.mutate((record) => detachAccount(record, sessionId));
+\t\tif (explicitlyMoved) this.host.releaseMovedSession(sessionId, this.record.path);
+\t}
+` : `  private pendingMoveSessionId: SessionId | undefined
+
+  async moveSessionHere(sessionId: SessionId, beforeSessionId?: SessionId, fromDirectory?: string, append = false): Promise<void> {
+    this.pendingMoveSessionId = sessionId
+    try {
+      await this.mutate(record => moveAccount(record, sessionId, beforeSessionId, fromDirectory, append))
+    } finally {
+      this.pendingMoveSessionId = undefined
+    }
+  }
+
+  async detachSession(sessionId: SessionId): Promise<void> {
+    const explicitlyMoved = this.record.movedSessionIds.includes(sessionId)
+    await this.mutate(record => detachAccount(record, sessionId))
+    if (explicitlyMoved) this.host.releaseMovedSession(sessionId, this.record.path)
+  }
+
+`
+  return text.slice(0, start) + replacement + text.slice(end)
+}
+
 function patchEntity(text, file) {
+  text = replaceOnce(text,
+    '    return this.record.sessionIds.filter(id => this.host.candidateMatches(id, this.record.path))',
+    '    return this.record.sessionIds.filter(id => this.host.candidateMatches(id, this.record.path) || (this.pendingMoveSessionId === id && this.record.movedSessionIds.includes(id)))',
+    file, 'explicit membership getter')
   text = replaceOnce(text,
     "import type { WorkspaceRecord } from './spec.ts'\n",
     "import type { WorkspaceRecord } from './spec.ts'\nimport { detachAccount, moveAccount, WorkspaceMoveInvalidError } from './account.js'\nexport { WorkspaceMoveInvalidError } from './account.js'\n",
@@ -658,33 +983,32 @@ export class WorkspaceMoveInvalidError extends Error {
   releaseMovedSession(id: SessionId, path: string): void
 }`,
     file, 'host release')
-  text = replaceOnce(text,
-    `  async detachSession(sessionId: SessionId): Promise<void> {
-    await this.mutate(record => record.sessionIds.includes(sessionId)
-      ? { ...record, sessionIds: record.sessionIds.filter(id => id !== sessionId) }
-      : record)
-  }`,
-    `  async moveSessionHere(sessionId: SessionId, beforeSessionId?: SessionId): Promise<void> {
-    await this.mutate(record => moveAccount(record, sessionId, beforeSessionId))
-  }
-
-  async detachSession(sessionId: SessionId): Promise<void> {
-    const explicitlyMoved = this.record.movedSessionIds.includes(sessionId)
-    await this.mutate(record => detachAccount(record, sessionId))
-    if (explicitlyMoved) this.host.releaseMovedSession(sessionId, this.record.path)
-  }`,
-    file, 'entity move methods')
-  text = replaceOnce(text,
-    `        const sessionIds = changed.sessionIds.filter(
+  text = replaceEntityMoveMethods(text, file)
+  const mutationBefore = text.includes('const movedSessionIds = (changed.movedSessionIds')
+    ? `        const changed = fn(current)
+        const movedSessionIds = (changed.movedSessionIds ?? []).filter(id => changed.sessionIds.includes(id))
+        const sessionIds = changed.sessionIds.filter(
+          id => this.host.candidateMatches(id, changed.path),
+        )
+        if (changed === current && sessionIds.length === current.sessionIds.length
+          && movedSessionIds.length === current.movedSessionIds.length) {
+          throw unchangedSentinel
+        }
+        return { ...changed, sessionIds, movedSessionIds, updatedAt: new Date().toISOString() }`
+    : `        const changed = fn(current)
+        const sessionIds = changed.sessionIds.filter(
           id => this.host.candidateMatches(id, changed.path),
         )
         if (changed === current && sessionIds.length === current.sessionIds.length) {
           throw unchangedSentinel
         }
-        return { ...changed, sessionIds, updatedAt: new Date().toISOString() }`,
-    `        const movedSessionIds = (changed.movedSessionIds ?? []).filter(id => changed.sessionIds.includes(id))
+        return { ...changed, sessionIds, updatedAt: new Date().toISOString() }`
+  text = replaceOnce(text,
+    mutationBefore,
+    `        const changed = fn(current)
+        const movedSessionIds = (changed.movedSessionIds ?? []).filter(id => changed.sessionIds.includes(id))
         const sessionIds = changed.sessionIds.filter(
-          id => this.host.candidateMatches(id, changed.path),
+          id => this.host.candidateMatches(id, changed.path) || (this.pendingMoveSessionId === id && changed.movedSessionIds.includes(id)),
         )
         if (changed === current && sessionIds.length === current.sessionIds.length
           && movedSessionIds.length === current.movedSessionIds.length) {
@@ -695,10 +1019,220 @@ export class WorkspaceMoveInvalidError extends Error {
   return text
 }
 
+function replaceRegistryStateValidation(text, file) {
+  const bundled = file === 'lib/index.js'
+  const startMarker = bundled ? '\tvalidateStoredState(state)' : '  private validateStoredState(state'
+  const endMarker = bundled ? '\trebuildEntities() {' : '  private rebuildEntities(): void {'
+  const start = text.indexOf(startMarker)
+  const end = text.indexOf(endMarker, start)
+  if (start < 0 || end < 0) throw new Error(`${file}: registry state validation boundaries are missing`)
+  const replacement = bundled ? `\tvalidateStoredState(state) {
+\t\tconst table = this.requireTable();
+\t\tconst order = /* @__PURE__ */ new Set();
+\t\tfor (const id of state.workspaceIds) {
+\t\t\tif (order.has(id)) throw new Error(\`workspace domain is inconsistent: registry order repeats workspace '\${id}'\`);
+\t\t\tif (table.get(id) === void 0) throw new Error(\`workspace domain is inconsistent: registry order references missing workspace '\${id}'\`);
+\t\t\torder.add(id);
+\t\t}
+\t\tif (state.initialized && order.size !== table.size) {
+\t\t\tconst orphan = [...table.keys()].find((id) => !order.has(id));
+\t\t\tthrow new Error(\`workspace domain is inconsistent: workspace '\${orphan}' is absent from registry order\`);
+\t\t}
+\t\tconst paths = /* @__PURE__ */ new Map();
+\t\tconst accounted = /* @__PURE__ */ new Map();
+\t\tconst explicitlyMoved = /* @__PURE__ */ new Map();
+\t\tfor (const [id, record] of table.entries()) {
+\t\t\tconst pathHolder = paths.get(record.path);
+\t\t\tif (pathHolder !== void 0) throw new Error(\`workspace domain is inconsistent: path '\${record.path}' is claimed by both workspace '\${pathHolder}' and workspace '\${id}'\`);
+\t\t\tpaths.set(record.path, id);
+\t\t\tfor (const sessionId of record.sessionIds) {
+\t\t\t\tconst owners = accounted.get(sessionId) ?? [];
+\t\t\t\towners.push(id);
+\t\t\t\taccounted.set(sessionId, owners);
+\t\t\t\tif (!record.movedSessionIds.includes(sessionId)) continue;
+\t\t\t\tconst movedAt = record.movedAtPaths[sessionId] ?? record.updatedAt;
+\t\t\t\tconst previous = explicitlyMoved.get(sessionId);
+\t\t\t\tif (previous !== void 0 && previous.workspaceId !== id && previous.movedAt === movedAt) throw new Error(\`workspace domain is inconsistent: session '\${sessionId}' is explicitly moved to both workspace '\${previous.workspaceId}' and workspace '\${id}' at the same move timestamp\`);
+\t\t\t\tif (previous === void 0 || movedAt > previous.movedAt) explicitlyMoved.set(sessionId, { workspaceId: id, movedAt });
+\t\t\t}
+\t\t\tfor (const sessionId of record.movedSessionIds) if (!record.sessionIds.includes(sessionId)) throw new Error(\`workspace domain is inconsistent: workspace '\${id}' marks unaccounted session '\${sessionId}' as moved\`);
+\t\t}
+\t\tfor (const [sessionId, owners] of accounted) if (owners.length > 1 && !explicitlyMoved.has(sessionId)) throw new Error(\`workspace domain is inconsistent: session '\${sessionId}' is accounted by both workspace '\${owners[0]}' and workspace '\${owners[1]}'\`);
+\t}
+\trebuildMovedSessionPaths() {
+\t\tthis.movedSessionPaths.clear();
+\t\tthis.movedFromPaths.clear();
+\t\tconst latest = /* @__PURE__ */ new Map();
+\t\tfor (const [, record] of this.requireTable().entries()) {
+\t\t\tfor (const sessionId of record.movedSessionIds) {
+\t\t\t\tconst movedAt = record.movedAtPaths[sessionId] ?? record.updatedAt;
+\t\t\t\tconst previous = latest.get(sessionId);
+\t\t\t\tif (previous !== void 0 && previous.movedAt >= movedAt) continue;
+\t\t\t\tlatest.set(sessionId, { path: record.path, fromPath: record.movedFromPaths[sessionId], movedAt });
+\t\t\t}
+\t\t}
+\t\tfor (const [sessionId, move] of latest) {
+\t\t\tthis.movedSessionPaths.set(sessionId, move.path);
+\t\t\tif (move.fromPath !== void 0) this.movedFromPaths.set(sessionId, move.fromPath);
+\t\t}
+\t}
+` : `  private validateStoredState(state: WorkspaceDomainState): void {
+    const table = this.requireTable()
+    const order = new Set<WorkspaceId>()
+    for (const id of state.workspaceIds) {
+      if (order.has(id)) throw new Error(\`workspace domain is inconsistent: registry order repeats workspace '\${id}'\`)
+      if (table.get(id) === undefined) throw new Error(\`workspace domain is inconsistent: registry order references missing workspace '\${id}'\`)
+      order.add(id)
+    }
+    if (state.initialized && order.size !== table.size) {
+      const orphan = [...table.keys()].find(id => !order.has(id))
+      throw new Error(\`workspace domain is inconsistent: workspace '\${orphan}' is absent from registry order\`)
+    }
+
+    const paths = new Map<string, WorkspaceId>()
+    const accounted = new Map<SessionId, WorkspaceId[]>()
+    const explicitlyMoved = new Map<SessionId, { workspaceId: WorkspaceId; movedAt: string }>()
+    for (const [id, record] of table.entries()) {
+      const pathHolder = paths.get(record.path)
+      if (pathHolder !== undefined) throw new Error(
+        \`workspace domain is inconsistent: path '\${record.path}' is claimed \`
+        + \`by both workspace '\${pathHolder}' and workspace '\${id}'\`,
+      )
+      paths.set(record.path, id)
+      for (const sessionId of record.sessionIds) {
+        const owners = accounted.get(sessionId) ?? []
+        owners.push(id)
+        accounted.set(sessionId, owners)
+        if (!record.movedSessionIds.includes(sessionId)) continue
+        const movedAt = record.movedAtPaths[sessionId] ?? record.updatedAt
+        const previous = explicitlyMoved.get(sessionId)
+        if (previous !== undefined && previous.workspaceId !== id && previous.movedAt === movedAt) throw new Error(
+          \`workspace domain is inconsistent: session '\${sessionId}' is explicitly moved to both workspace \`
+          + \`'\${previous.workspaceId}' and workspace '\${id}' at the same move timestamp\`,
+        )
+        if (previous === undefined || movedAt > previous.movedAt) explicitlyMoved.set(sessionId, { workspaceId: id, movedAt })
+      }
+      for (const sessionId of record.movedSessionIds) if (!record.sessionIds.includes(sessionId)) throw new Error(
+        \`workspace domain is inconsistent: workspace '\${id}' marks unaccounted session '\${sessionId}' as moved\`,
+      )
+    }
+    for (const [sessionId, owners] of accounted) if (owners.length > 1 && !explicitlyMoved.has(sessionId)) throw new Error(
+      \`workspace domain is inconsistent: session '\${sessionId}' is accounted by both workspace '\${owners[0]}' and workspace '\${owners[1]}'\`,
+    )
+  }
+
+  private rebuildMovedSessionPaths(): void {
+    this.movedSessionPaths.clear()
+    this.movedFromPaths.clear()
+    const latest = new Map<SessionId, { path: string; fromPath: string | undefined; movedAt: string }>()
+    for (const [, record] of this.requireTable().entries()) {
+      for (const sessionId of record.movedSessionIds) {
+        const movedAt = record.movedAtPaths[sessionId] ?? record.updatedAt
+        const previous = latest.get(sessionId)
+        if (previous !== undefined && previous.movedAt >= movedAt) continue
+        latest.set(sessionId, { path: record.path, fromPath: record.movedFromPaths[sessionId], movedAt })
+      }
+    }
+    for (const [sessionId, move] of latest) {
+      this.movedSessionPaths.set(sessionId, move.path)
+      if (move.fromPath !== undefined) this.movedFromPaths.set(sessionId, move.fromPath)
+    }
+  }
+`
+  return text.slice(0, start) + replacement + text.slice(end)
+}
+
+function replaceRegistryMoveMethod(text, file) {
+  const bundled = file === 'lib/index.js'
+  const moveMarker = bundled ? '\tasync moveSession(' : '  /** Move one Session to an explicit Workspace account'
+  const archiveMarker = bundled
+    ? '\t/**\n\t* The registry-global archive set'
+    : '  /**\n   * The registry-global archive set'
+  const method = bundled ? `\tasync moveSession(sessionId, targetWorkspaceId, beforeSessionId, fromDirectory, append = false) {
+\t\treturn this.enqueueOperation(async () => {
+\t\t\tconst target = this.entities.get(targetWorkspaceId);
+\t\t\tif (target === void 0) throw new WorkspaceMoveInvalidError(\`cannot move session '\${sessionId}' to missing workspace '\${targetWorkspaceId}'\`);
+\t\t\tconst previousFromPath = this.movedFromPaths.get(sessionId);
+\t\t\tif (fromDirectory !== void 0) this.movedFromPaths.set(sessionId, fromDirectory);
+\t\t\ttry {
+\t\t\t\tawait target.moveSessionHere(sessionId, beforeSessionId, fromDirectory, append);
+\t\t\t} catch (error) {
+\t\t\t\tif (previousFromPath === void 0) this.movedFromPaths.delete(sessionId);
+\t\t\t\telse this.movedFromPaths.set(sessionId, previousFromPath);
+\t\t\t\tthrow error;
+\t\t\t}
+\t\t\tthis.movedSessionPaths.set(sessionId, target.path);
+\t\t\tfor (const entity of this.entities.values()) {
+\t\t\t\tif (entity.id === target.id) continue;
+\t\t\t\ttry {
+\t\t\t\t\tawait entity.detachSession(sessionId);
+\t\t\t\t} catch (error) {
+\t\t\t\t\tthis.ctx.logger.warn(\`workspace '\${entity.id}' could not prune moved session '\${sessionId}': \${String(error)}\`);
+\t\t\t\t\tthis.ctx.emit('domain/changed', {
+\t\t\t\t\t\tdomain: 'workspace', table: 'workspaces', key: entity.id,
+\t\t\t\t\t\toperation: 'put', value: this.requireTable().get(entity.id)
+\t\t\t\t\t});
+\t\t\t\t}
+\t\t\t}
+\t\t\treturn target;
+\t\t});
+\t}
+\tmoveOrigin(sessionId) {
+\t\tconst fromPath = this.movedFromPaths.get(sessionId);
+\t\tconst path = this.movedSessionPaths.get(sessionId);
+\t\treturn fromPath === void 0 || path === void 0 ? void 0 : { fromPath, path };
+\t}
+` : `  /** Move one Session to an explicit Workspace account, independent of its immutable header. */
+  async moveSession(sessionId: SessionId, targetWorkspaceId: WorkspaceId, beforeSessionId?: SessionId, fromDirectory?: string, append = false): Promise<Workspace> {
+    return this.enqueueOperation(async () => {
+      const target = this.entities.get(targetWorkspaceId)
+      if (target === undefined) {
+        throw new WorkspaceMoveInvalidError(\`cannot move session '\${sessionId}' to missing workspace '\${targetWorkspaceId}'\`)
+      }
+      const previousFromPath = this.movedFromPaths.get(sessionId)
+      if (fromDirectory !== undefined) this.movedFromPaths.set(sessionId, fromDirectory)
+      try {
+        await target.moveSessionHere(sessionId, beforeSessionId, fromDirectory, append)
+      } catch (error) {
+        if (previousFromPath === undefined) this.movedFromPaths.delete(sessionId)
+        else this.movedFromPaths.set(sessionId, previousFromPath)
+        throw error
+      }
+      this.movedSessionPaths.set(sessionId, target.path)
+      for (const entity of this.entities.values()) {
+        if (entity.id === target.id) continue
+        try {
+          await entity.detachSession(sessionId)
+        } catch (error) {
+          this.ctx.logger.warn(\`workspace '\${entity.id}' could not prune moved session '\${sessionId}': \${String(error)}\`)
+          this.ctx.emit('domain/changed', {
+            domain: 'workspace', table: 'workspaces', key: entity.id,
+            operation: 'put', value: this.requireTable().get(entity.id),
+          })
+        }
+      }
+      return target
+    })
+  }
+
+  /** Recover the directory a membership-first move came from, for resume after an interrupted directory write. */
+  moveOrigin(sessionId: SessionId): { fromPath: string; path: string } | undefined {
+    const fromPath = this.movedFromPaths.get(sessionId)
+    const path = this.movedSessionPaths.get(sessionId)
+    return fromPath === undefined || path === undefined ? undefined : { fromPath, path }
+  }
+`
+  const archive = text.indexOf(archiveMarker)
+  if (archive < 0) throw new Error(`${file}: registry archive boundary is missing`)
+  const start = text.indexOf(moveMarker)
+  if (start >= 0 && start < archive) return text.slice(0, start) + method + text.slice(archive)
+  return text.slice(0, archive) + method + '\n' + text.slice(archive)
+}
+
 function patchRegistry(text, file) {
   text = replaceOnce(text,
     '  private readonly sessionPaths = new Map<SessionId, string>()\n',
-    '  private readonly sessionPaths = new Map<SessionId, string>()\n  private readonly movedSessionPaths = new Map<SessionId, string>()\n',
+    '  private readonly sessionPaths = new Map<SessionId, string>()\n  private readonly movedSessionPaths = new Map<SessionId, string>()\n  private readonly movedFromPaths = new Map<SessionId, string>()\n',
     file, 'moved path index')
   text = replaceOnce(text,
     '    candidateMatches: (id, path) => this.sessionPaths.get(id) === path || this.missingSessionPaths.has(id),',
@@ -728,68 +1262,7 @@ function patchRegistry(text, file) {
     '    this.validateStoredState(this.requireState())\n    this.rebuildEntities()',
     '    this.validateStoredState(this.requireState())\n    this.rebuildMovedSessionPaths()\n    this.rebuildEntities()',
     file, 'startup moved index')
-  text = replaceOnce(text,
-    `  insertBefore(id: WorkspaceId, beforeId?: WorkspaceId): Promise<readonly WorkspaceId[]> {
-    return this.enqueueOperation(async () => {
-      const state = this.requireState()
-      if (!state.workspaceIds.includes(id)) throw new WorkspaceOrderInvalidError(id)
-      if (beforeId !== undefined && !state.workspaceIds.includes(beforeId)) {
-        throw new WorkspaceOrderInvalidError(beforeId)
-      }
-      if (beforeId === id) return state.workspaceIds
-      const without = state.workspaceIds.filter(workspaceId => workspaceId !== id)
-      const at = beforeId === undefined ? without.length : without.indexOf(beforeId)
-      const workspaceIds = [...without.slice(0, at), id, ...without.slice(at)]
-      if (sameIds(workspaceIds, state.workspaceIds)) return state.workspaceIds
-      await this.setState({ ...state, workspaceIds })
-      return workspaceIds
-    })
-  }`,
-    `  insertBefore(id: WorkspaceId, beforeId?: WorkspaceId): Promise<readonly WorkspaceId[]> {
-    return this.enqueueOperation(async () => {
-      const state = this.requireState()
-      if (!state.workspaceIds.includes(id)) throw new WorkspaceOrderInvalidError(id)
-      if (beforeId !== undefined && !state.workspaceIds.includes(beforeId)) {
-        throw new WorkspaceOrderInvalidError(beforeId)
-      }
-      if (beforeId === id) return state.workspaceIds
-      const without = state.workspaceIds.filter(workspaceId => workspaceId !== id)
-      const at = beforeId === undefined ? without.length : without.indexOf(beforeId)
-      const workspaceIds = [...without.slice(0, at), id, ...without.slice(at)]
-      if (sameIds(workspaceIds, state.workspaceIds)) return state.workspaceIds
-      await this.setState({ ...state, workspaceIds })
-      return workspaceIds
-    })
-  }
-
-  /** Move one Session to an explicit Workspace account, independent of its immutable header. */
-  async moveSession(sessionId: SessionId, targetWorkspaceId: WorkspaceId, beforeSessionId?: SessionId): Promise<Workspace> {
-    return this.enqueueOperation(async () => {
-      const target = this.entities.get(targetWorkspaceId)
-      if (target === undefined) {
-        throw new WorkspaceMoveInvalidError(\`cannot move session '\${sessionId}' to missing workspace '\${targetWorkspaceId}'\`)
-      }
-      const previousPath = this.movedSessionPaths.get(sessionId)
-      this.movedSessionPaths.set(sessionId, target.path)
-      try {
-        await target.moveSessionHere(sessionId, beforeSessionId)
-      } catch (error) {
-        if (previousPath === undefined) this.movedSessionPaths.delete(sessionId)
-        else this.movedSessionPaths.set(sessionId, previousPath)
-        throw error
-      }
-      for (const entity of this.entities.values()) {
-        if (entity.id === target.id) continue
-        try {
-          await entity.detachSession(sessionId)
-        } catch (error) {
-          this.ctx.logger.warn(\`workspace '\${entity.id}' could not prune moved session '\${sessionId}': \${String(error)}\`)
-        }
-      }
-      return target
-    })
-  }`,
-    file, 'registry move method')
+  text = replaceRegistryMoveMethod(text, file)
   text = replaceOnce(text,
     '      sessionIds: [],\n      createdAt: now,',
     '      sessionIds: [],\n      movedSessionIds: [],\n      createdAt: now,',
@@ -802,81 +1275,7 @@ function patchRegistry(text, file) {
     '      await this.requireTable().delete(id)\n    } catch (error) {',
     '      await this.requireTable().delete(id)\n      this.rebuildMovedSessionPaths()\n    } catch (error) {',
     file, 'delete moved index')
-  text = replaceOnce(text,
-    `    const paths = new Map<string, WorkspaceId>()
-    const accounted = new Map<SessionId, WorkspaceId>()
-    for (const [id, record] of table.entries()) {
-      const pathHolder = paths.get(record.path)
-      if (pathHolder !== undefined) {
-        throw new Error(
-          \`workspace domain is inconsistent: path '\${record.path}' is claimed \`
-          + \`by both workspace '\${pathHolder}' and workspace '\${id}'\`,
-        )
-      }
-      paths.set(record.path, id)
-      for (const sessionId of record.sessionIds) {
-        const holder = accounted.get(sessionId)
-        if (holder !== undefined) {
-          throw new Error(
-            \`workspace domain is inconsistent: session '\${sessionId}' is accounted \`
-            + \`by both workspace '\${holder}' and workspace '\${id}'\`,
-          )
-        }
-        accounted.set(sessionId, id)
-      }
-    }`,
-    `    const paths = new Map<string, WorkspaceId>()
-    const accounted = new Map<SessionId, WorkspaceId[]>()
-    const explicitlyMoved = new Map<SessionId, WorkspaceId>()
-    for (const [id, record] of table.entries()) {
-      const pathHolder = paths.get(record.path)
-      if (pathHolder !== undefined) {
-        throw new Error(
-          \`workspace domain is inconsistent: path '\${record.path}' is claimed \`
-          + \`by both workspace '\${pathHolder}' and workspace '\${id}'\`,
-        )
-      }
-      paths.set(record.path, id)
-      for (const sessionId of record.sessionIds) {
-        const owners = accounted.get(sessionId) ?? []
-        owners.push(id)
-        accounted.set(sessionId, owners)
-        if (!record.movedSessionIds.includes(sessionId)) continue
-        const movedHolder = explicitlyMoved.get(sessionId)
-        if (movedHolder !== undefined && movedHolder !== id) {
-          throw new Error(
-            \`workspace domain is inconsistent: session '\${sessionId}' is explicitly moved to both workspace \`
-            + \`'\${movedHolder}' and workspace '\${id}'\`,
-          )
-        }
-        explicitlyMoved.set(sessionId, id)
-      }
-      for (const sessionId of record.movedSessionIds) {
-        if (!record.sessionIds.includes(sessionId)) {
-          throw new Error(\`workspace domain is inconsistent: workspace '\${id}' marks unaccounted session '\${sessionId}' as moved\`)
-        }
-      }
-    }
-    for (const [sessionId, owners] of accounted) {
-      if (owners.length > 1 && !explicitlyMoved.has(sessionId)) {
-        throw new Error(
-          \`workspace domain is inconsistent: session '\${sessionId}' is accounted \`
-          + \`by both workspace '\${owners[0]}' and workspace '\${owners[1]}'\`,
-        )
-      }
-    }`,
-    file, 'one-owner validation')
-  text = replaceOnce(text,
-    `  private rebuildEntities(): void {`,
-    `  private rebuildMovedSessionPaths(): void {
-    this.movedSessionPaths.clear()
-    for (const [, record] of this.requireTable().entries()) {
-      for (const sessionId of record.movedSessionIds) this.movedSessionPaths.set(sessionId, record.path)
-    }
-  }
-
-  private rebuildEntities(): void {`,
-    file, 'moved index rebuild')
+  text = replaceRegistryStateValidation(text, file)
   text = replaceOnce(text,
     '        if (this.host.candidateMatches(sessionId, record.path)) continue',
     '        if (this.movedSessionPaths.has(sessionId) || this.host.candidateMatches(sessionId, record.path)) continue',
@@ -884,77 +1283,106 @@ function patchRegistry(text, file) {
   return text
 }
 
-function patchBundle(text, file) {
-  text = replaceOnce(text,
-    'var WorkspaceEntity = class {',
-    `function moveAccount(record, sessionId, beforeSessionId) {
-	const without = record.sessionIds.filter((id) => id !== sessionId);
-	if (beforeSessionId !== void 0 && !without.includes(beforeSessionId)) throw new WorkspaceMoveInvalidError(\`cannot move session '\${sessionId}' before '\${beforeSessionId}' in workspace '\${record.path}': the anchor session is not accounted\`);
-	const at = beforeSessionId === void 0 ? 0 : without.indexOf(beforeSessionId);
-	return {
-		...record,
-		sessionIds: [
-			...without.slice(0, at),
-			sessionId,
-			...without.slice(at)
-		],
-		movedSessionIds: [
-			sessionId,
-			...(record.movedSessionIds ?? []).filter((id) => id !== sessionId)
-		]
-	};
+function replaceBundleAccountHelpers(text, file) {
+  const endMarker = 'var WorkspaceEntity = class {'
+  const start = text.indexOf('function moveAccount(')
+  const end = text.indexOf(endMarker)
+  if (end < 0) throw new Error(`${file}: WorkspaceEntity boundary is missing`)
+const helpers = `let lastMoveAt = 0;
+function nextMoveAt() {
+\tlastMoveAt = Math.max(Date.now(), lastMoveAt + 1);
+\treturn new Date(lastMoveAt).toISOString();
+}
+function moveAccount(record, sessionId, beforeSessionId, fromDirectory, append = false) {
+\tconst without = record.sessionIds.filter((id) => id !== sessionId);
+\tif (beforeSessionId !== void 0 && !without.includes(beforeSessionId)) throw new WorkspaceMoveInvalidError(\`cannot move session '\${sessionId}' before '\${beforeSessionId}' in workspace '\${record.path}': the anchor session is not accounted\`);
+\tconst at = append ? without.length : beforeSessionId === void 0 ? 0 : without.indexOf(beforeSessionId);
+\treturn {
+\t\t...record,
+\t\tsessionIds: [
+\t\t\t...without.slice(0, at),
+\t\t\tsessionId,
+\t\t\t...without.slice(at)
+\t\t],
+\t\tmovedSessionIds: [
+\t\t\tsessionId,
+\t\t\t...(record.movedSessionIds ?? []).filter((id) => id !== sessionId)
+\t\t],
+\t\t...fromDirectory === void 0 ? {} : { movedFromPaths: { ...record.movedFromPaths, [sessionId]: fromDirectory } },
+\t\tmovedAtPaths: { ...record.movedAtPaths, [sessionId]: nextMoveAt() }
+\t};
 }
 function detachAccount(record, sessionId) {
-	if (!record.sessionIds.includes(sessionId) && !(record.movedSessionIds ?? []).includes(sessionId)) return record;
-	return {
-		...record,
-		sessionIds: record.sessionIds.filter((id) => id !== sessionId),
-		movedSessionIds: (record.movedSessionIds ?? []).filter((id) => id !== sessionId)
-	};
+\tif (!record.sessionIds.includes(sessionId) && !(record.movedSessionIds ?? []).includes(sessionId)) return record;
+\tconst movedFromPaths = { ...record.movedFromPaths };
+\tdelete movedFromPaths[sessionId];
+\tconst movedAtPaths = { ...record.movedAtPaths };
+\tdelete movedAtPaths[sessionId];
+\treturn {
+\t\t...record,
+\t\tsessionIds: record.sessionIds.filter((id) => id !== sessionId),
+\t\tmovedSessionIds: (record.movedSessionIds ?? []).filter((id) => id !== sessionId),
+\t\tmovedFromPaths,
+\t\tmovedAtPaths
+\t};
 }
-var WorkspaceEntity = class {`,
-    file, 'account helpers')
+`
+  return text.slice(0, start < 0 ? end : start) + helpers + text.slice(end)
+}
+
+function patchBundle(text, file) {
   text = replaceOnce(text,
-    `	async detachSession(sessionId) {
-		await this.mutate((record) => record.sessionIds.includes(sessionId) ? {
-			...record,
-			sessionIds: record.sessionIds.filter((id) => id !== sessionId)
-		} : record);
-	}`,
-    `	async moveSessionHere(sessionId, beforeSessionId) {
-		await this.mutate((record) => moveAccount(record, sessionId, beforeSessionId));
-	}
-	async detachSession(sessionId) {
-		const explicitlyMoved = this.record.movedSessionIds.includes(sessionId);
-		await this.mutate((record) => detachAccount(record, sessionId));
-		if (explicitlyMoved) this.host.releaseMovedSession(sessionId, this.record.path);
-	}`,
-    file, 'entity move methods')
+    'return this.record.sessionIds.filter((id) => this.host.candidateMatches(id, this.record.path));',
+    'return this.record.sessionIds.filter((id) => this.host.candidateMatches(id, this.record.path) || (this.pendingMoveSessionId === id && this.record.movedSessionIds.includes(id)));',
+    file, 'explicit membership getter')
+  text = replaceBundleAccountHelpers(text, file)
+  text = replaceEntityMoveMethods(text, file)
+  const mutationBefore = text.includes('const movedSessionIds = (changed.movedSessionIds')
+    ? `\t\t\t\tconst changed = fn(current);
+\t\t\t\tconst movedSessionIds = (changed.movedSessionIds ?? []).filter((id) => changed.sessionIds.includes(id));
+\t\t\t\tconst sessionIds = changed.sessionIds.filter((id) => this.host.candidateMatches(id, changed.path));
+\t\t\t\tif (changed === current && sessionIds.length === current.sessionIds.length && movedSessionIds.length === current.movedSessionIds.length) throw unchangedSentinel;
+\t\t\t\treturn {
+\t\t\t\t\t...changed,
+\t\t\t\t\tsessionIds,
+\t\t\t\t\tmovedSessionIds,
+\t\t\t\t\tupdatedAt: (/* @__PURE__ */ new Date()).toISOString()
+\t\t\t\t};`
+    : `\t\t\t\tconst changed = fn(current);
+\t\t\t\tconst sessionIds = changed.sessionIds.filter((id) => this.host.candidateMatches(id, changed.path));
+\t\t\t\tif (changed === current && sessionIds.length === current.sessionIds.length) throw unchangedSentinel;
+\t\t\t\treturn {
+\t\t\t\t\t...changed,
+\t\t\t\t\tsessionIds,
+\t\t\t\t\tupdatedAt: (/* @__PURE__ */ new Date()).toISOString()
+\t\t\t\t};`
   text = replaceOnce(text,
-    `				const sessionIds = changed.sessionIds.filter((id) => this.host.candidateMatches(id, changed.path));
-				if (changed === current && sessionIds.length === current.sessionIds.length) throw unchangedSentinel;
-				return {
-					...changed,
-					sessionIds,
-					updatedAt: (/* @__PURE__ */ new Date()).toISOString()
-				};`,
-    `				const movedSessionIds = (changed.movedSessionIds ?? []).filter((id) => changed.sessionIds.includes(id));
-				const sessionIds = changed.sessionIds.filter((id) => this.host.candidateMatches(id, changed.path));
-				if (changed === current && sessionIds.length === current.sessionIds.length && movedSessionIds.length === current.movedSessionIds.length) throw unchangedSentinel;
-				return {
-					...changed,
-					sessionIds,
-					movedSessionIds,
-					updatedAt: (/* @__PURE__ */ new Date()).toISOString()
-				};`,
+    mutationBefore,
+    `\t\t\t\tconst changed = fn(current);
+\t\t\t\tconst movedSessionIds = (changed.movedSessionIds ?? []).filter((id) => changed.sessionIds.includes(id));
+\t\t\t\tconst sessionIds = changed.sessionIds.filter((id) => this.host.candidateMatches(id, changed.path) || (this.pendingMoveSessionId === id && changed.movedSessionIds.includes(id)));
+\t\t\t\tif (changed === current && sessionIds.length === current.sessionIds.length && movedSessionIds.length === current.movedSessionIds.length) throw unchangedSentinel;
+\t\t\t\treturn {
+\t\t\t\t\t...changed,
+\t\t\t\t\tsessionIds,
+\t\t\t\t\tmovedSessionIds,
+\t\t\t\t\tupdatedAt: (/* @__PURE__ */ new Date()).toISOString()
+\t\t\t\t};`,
     file, 'mutation pruning')
-  text = replaceOnce(text,
-    '\tsessionIds: z$1.array(sessionId),\n\tcreatedAt:',
-    '\tsessionIds: z$1.array(sessionId),\n\tmovedSessionIds: z$1.array(sessionId).default([]),\n\tcreatedAt:',
+  const schemaBefore = text.includes('movedAtPaths: z$1.record')
+    ? null
+    : text.includes('movedFromPaths: z$1.record')
+      ? '\tsessionIds: z$1.array(sessionId),\n\tmovedSessionIds: z$1.array(sessionId).default([]),\n\tmovedFromPaths: z$1.record(sessionId, z$1.string()).default({}),\n\tcreatedAt:'
+      : text.includes('movedSessionIds: z$1.array')
+        ? '\tsessionIds: z$1.array(sessionId),\n\tmovedSessionIds: z$1.array(sessionId).default([]),\n\tcreatedAt:'
+        : '\tsessionIds: z$1.array(sessionId),\n\tcreatedAt:'
+  if (schemaBefore !== null) text = replaceOnce(text,
+    schemaBefore,
+    '\tsessionIds: z$1.array(sessionId),\n\tmovedSessionIds: z$1.array(sessionId).default([]),\n\tmovedFromPaths: z$1.record(sessionId, z$1.string()).default({}),\n\tmovedAtPaths: z$1.record(sessionId, z$1.string()).default({}),\n\tcreatedAt:',
     file, 'record schema')
   text = replaceOnce(text,
     '\tsessionPaths = /* @__PURE__ */ new Map();\n',
-    '\tsessionPaths = /* @__PURE__ */ new Map();\n\tmovedSessionPaths = /* @__PURE__ */ new Map();\n',
+    '\tsessionPaths = /* @__PURE__ */ new Map();\n\tmovedSessionPaths = /* @__PURE__ */ new Map();\n\tmovedFromPaths = /* @__PURE__ */ new Map();\n',
     file, 'moved path index')
   text = replaceOnce(text,
     '		candidateMatches: (id, path) => this.sessionPaths.get(id) === path || this.missingSessionPaths.has(id),',
@@ -982,38 +1410,7 @@ var WorkspaceEntity = class {`,
     '		this.validateStoredState(this.requireState());\n\t\tthis.rebuildEntities();',
     '		this.validateStoredState(this.requireState());\n\t\tthis.rebuildMovedSessionPaths();\n\t\tthis.rebuildEntities();',
     file, 'startup moved index')
-  text = replaceOnce(text,
-    '\t\t\treturn workspaceIds;\n\t\t});\n\t}\n\t/**\n\t* The registry-global archive set',
-    `\t\t\treturn workspaceIds;
-\t\t});
-\t}
-\tasync moveSession(sessionId, targetWorkspaceId, beforeSessionId) {
-\t\treturn this.enqueueOperation(async () => {
-\t\t\tconst target = this.entities.get(targetWorkspaceId);
-\t\t\tif (target === void 0) throw new WorkspaceMoveInvalidError(\`cannot move session '\${sessionId}' to missing workspace '\${targetWorkspaceId}'\`);
-\t\t\tconst previousPath = this.movedSessionPaths.get(sessionId);
-\t\t\tthis.movedSessionPaths.set(sessionId, target.path);
-\t\t\ttry {
-\t\t\t\tawait target.moveSessionHere(sessionId, beforeSessionId);
-\t\t\t} catch (error) {
-\t\t\t\tif (previousPath === void 0) this.movedSessionPaths.delete(sessionId);
-\t\t\t\telse this.movedSessionPaths.set(sessionId, previousPath);
-\t\t\t\tthrow error;
-\t\t\t}
-\t\t\tfor (const entity of this.entities.values()) {
-\t\t\t\tif (entity.id === target.id) continue;
-\t\t\t\ttry {
-\t\t\t\t\tawait entity.detachSession(sessionId);
-\t\t\t\t} catch (error) {
-\t\t\t\t\tthis.ctx.logger.warn(\`workspace '\${entity.id}' could not prune moved session '\${sessionId}': \${String(error)}\`);
-\t\t\t\t}
-\t\t\t}
-\t\t\treturn target;
-\t\t});
-\t}
-\t/**
-\t* The registry-global archive set`,
-    file, 'registry move method')
+  text = replaceRegistryMoveMethod(text, file)
   text = replaceOnce(text,
     '\t\t\tsessionIds: [],\n\t\t\tcreatedAt: now,',
     '\t\t\tsessionIds: [],\n\t\t\tmovedSessionIds: [],\n\t\t\tcreatedAt: now,',
@@ -1026,47 +1423,7 @@ var WorkspaceEntity = class {`,
     '\t\t\tawait this.requireTable().delete(id);\n\t\t} catch (error) {',
     '\t\t\tawait this.requireTable().delete(id);\n\t\t\tthis.rebuildMovedSessionPaths();\n\t\t} catch (error) {',
     file, 'delete moved index')
-  text = replaceOnce(text,
-    `		const paths = /* @__PURE__ */ new Map();
-		const accounted = /* @__PURE__ */ new Map();
-		for (const [id, record] of table.entries()) {
-			const pathHolder = paths.get(record.path);
-			if (pathHolder !== void 0) throw new Error(\`workspace domain is inconsistent: path '\${record.path}' is claimed by both workspace '\${pathHolder}' and workspace '\${id}'\`);
-			paths.set(record.path, id);
-			for (const sessionId of record.sessionIds) {
-				const holder = accounted.get(sessionId);
-				if (holder !== void 0) throw new Error(\`workspace domain is inconsistent: session '\${sessionId}' is accounted by both workspace '\${holder}' and workspace '\${id}'\`);
-				accounted.set(sessionId, id);
-			}
-		}`,
-    `		const paths = /* @__PURE__ */ new Map();
-		const accounted = /* @__PURE__ */ new Map();
-		const explicitlyMoved = /* @__PURE__ */ new Map();
-		for (const [id, record] of table.entries()) {
-			const pathHolder = paths.get(record.path);
-			if (pathHolder !== void 0) throw new Error(\`workspace domain is inconsistent: path '\${record.path}' is claimed by both workspace '\${pathHolder}' and workspace '\${id}'\`);
-			paths.set(record.path, id);
-			for (const sessionId of record.sessionIds) {
-				const owners = accounted.get(sessionId) ?? [];
-				owners.push(id);
-				accounted.set(sessionId, owners);
-				if (!record.movedSessionIds.includes(sessionId)) continue;
-				const movedHolder = explicitlyMoved.get(sessionId);
-				if (movedHolder !== void 0 && movedHolder !== id) throw new Error(\`workspace domain is inconsistent: session '\${sessionId}' is explicitly moved to both workspace '\${movedHolder}' and workspace '\${id}'\`);
-				explicitlyMoved.set(sessionId, id);
-			}
-			for (const sessionId of record.movedSessionIds) if (!record.sessionIds.includes(sessionId)) throw new Error(\`workspace domain is inconsistent: workspace '\${id}' marks unaccounted session '\${sessionId}' as moved\`);
-		}
-		for (const [sessionId, owners] of accounted) if (owners.length > 1 && !explicitlyMoved.has(sessionId)) throw new Error(\`workspace domain is inconsistent: session '\${sessionId}' is accounted by both workspace '\${owners[0]}' and workspace '\${owners[1]}'\`);`,
-    file, 'one-owner validation')
-  text = replaceOnce(text,
-    '\trebuildEntities() {',
-    `	rebuildMovedSessionPaths() {
-		this.movedSessionPaths.clear();
-		for (const [, record] of this.requireTable().entries()) for (const sessionId of record.movedSessionIds) this.movedSessionPaths.set(sessionId, record.path);
-	}
-	rebuildEntities() {`,
-    file, 'moved index rebuild')
+  text = replaceRegistryStateValidation(text, file)
   text = replaceOnce(text,
     '				if (this.host.candidateMatches(sessionId, record.path)) continue;',
     '				if (this.movedSessionPaths.has(sessionId) || this.host.candidateMatches(sessionId, record.path)) continue;',
@@ -1075,13 +1432,24 @@ var WorkspaceEntity = class {`,
 }
 
 function patchSpecTypes(text, file) {
+  if (text.includes('movedAtPaths')) return text
+  const schemaBefore = text.includes('movedFromPaths: z.ZodDefault')
+    ? '    sessionIds: z.ZodArray<z.ZodPipe<z.ZodString, z.ZodTransform<SessionId, string>>>;\n    movedSessionIds: z.ZodDefault<z.ZodArray<z.ZodPipe<z.ZodString, z.ZodTransform<SessionId, string>>>>;\n    movedFromPaths: z.ZodDefault<z.ZodRecord<z.ZodPipe<z.ZodString, z.ZodTransform<SessionId, string>>, z.ZodString>>;\n    createdAt:'
+    : text.includes('movedSessionIds: z.ZodDefault')
+      ? '    sessionIds: z.ZodArray<z.ZodPipe<z.ZodString, z.ZodTransform<SessionId, string>>>;\n    movedSessionIds: z.ZodDefault<z.ZodArray<z.ZodPipe<z.ZodString, z.ZodTransform<SessionId, string>>>>;\n    createdAt:'
+      : '    sessionIds: z.ZodArray<z.ZodPipe<z.ZodString, z.ZodTransform<SessionId, string>>>;\n    createdAt:'
   text = replaceOnce(text,
-    '    sessionIds: z.ZodArray<z.ZodPipe<z.ZodString, z.ZodTransform<SessionId, string>>>;\n    createdAt:',
-    '    sessionIds: z.ZodArray<z.ZodPipe<z.ZodString, z.ZodTransform<SessionId, string>>>;\n    movedSessionIds: z.ZodDefault<z.ZodArray<z.ZodPipe<z.ZodString, z.ZodTransform<SessionId, string>>>>;\n    createdAt:',
+    schemaBefore,
+    '    sessionIds: z.ZodArray<z.ZodPipe<z.ZodString, z.ZodTransform<SessionId, string>>>;\n    movedSessionIds: z.ZodDefault<z.ZodArray<z.ZodPipe<z.ZodString, z.ZodTransform<SessionId, string>>>>;\n    movedFromPaths: z.ZodDefault<z.ZodRecord<z.ZodPipe<z.ZodString, z.ZodTransform<SessionId, string>>, z.ZodString>>;\n    movedAtPaths: z.ZodDefault<z.ZodRecord<z.ZodPipe<z.ZodString, z.ZodTransform<SessionId, string>>, z.ZodString>>;\n    createdAt:',
     file, 'schema declaration')
+  const recordBefore = text.includes('movedFromPaths: Record<SessionId, string>')
+    ? '            sessionIds: SessionId[];\n            movedSessionIds: SessionId[];\n            movedFromPaths: Record<SessionId, string>;\n            createdAt: string;'
+    : text.includes('movedSessionIds: SessionId[]')
+      ? '            sessionIds: SessionId[];\n            movedSessionIds: SessionId[];\n            createdAt: string;'
+      : '            sessionIds: SessionId[];\n            createdAt: string;'
   return replaceOnce(text,
-    '            sessionIds: SessionId[];\n            createdAt: string;',
-    '            sessionIds: SessionId[];\n            movedSessionIds: SessionId[];\n            createdAt: string;',
+    recordBefore,
+    '            sessionIds: SessionId[];\n            movedSessionIds: SessionId[];\n            movedFromPaths: Record<SessionId, string>;\n            movedAtPaths: Record<SessionId, string>;\n            createdAt: string;',
     file, 'record declaration')
 }
 
@@ -1090,16 +1458,22 @@ function patchEntityTypes(text, file) {
     '    rememberSessionPath(id: SessionId, path: string): void;\n}',
     '    rememberSessionPath(id: SessionId, path: string): void;\n    releaseMovedSession(id: SessionId, path: string): void;\n}',
     file, 'host release declaration')
+  const before = text.includes('moveSessionHere')
+    ? '    insertSessionBefore(sessionId: SessionId, beforeSessionId?: SessionId): Promise<void>;\n    moveSessionHere(sessionId: SessionId, beforeSessionId?: SessionId): Promise<void>;\n    detachSession'
+    : '    insertSessionBefore(sessionId: SessionId, beforeSessionId?: SessionId): Promise<void>;\n    detachSession'
   return replaceOnce(text,
-    '    insertSessionBefore(sessionId: SessionId, beforeSessionId?: SessionId): Promise<void>;\n    detachSession',
-    '    insertSessionBefore(sessionId: SessionId, beforeSessionId?: SessionId): Promise<void>;\n    moveSessionHere(sessionId: SessionId, beforeSessionId?: SessionId): Promise<void>;\n    detachSession',
+    before,
+    '    insertSessionBefore(sessionId: SessionId, beforeSessionId?: SessionId): Promise<void>;\n    moveSessionHere(sessionId: SessionId, beforeSessionId?: SessionId, fromDirectory?: string, append?: boolean): Promise<void>;\n    detachSession',
     file, 'entity move declaration')
 }
 
 function patchRegistryTypes(text, file) {
+  const before = text.includes('moveSession(')
+    ? '    insertBefore(id: WorkspaceId, beforeId?: WorkspaceId): Promise<readonly WorkspaceId[]>;\n    moveSession(sessionId: SessionId, targetWorkspaceId: WorkspaceId, beforeSessionId?: SessionId): Promise<Workspace>;\n'
+    : '    insertBefore(id: WorkspaceId, beforeId?: WorkspaceId): Promise<readonly WorkspaceId[]>;\n'
   return replaceOnce(text,
-    '    insertBefore(id: WorkspaceId, beforeId?: WorkspaceId): Promise<readonly WorkspaceId[]>;\n',
-    '    insertBefore(id: WorkspaceId, beforeId?: WorkspaceId): Promise<readonly WorkspaceId[]>;\n    moveSession(sessionId: SessionId, targetWorkspaceId: WorkspaceId, beforeSessionId?: SessionId): Promise<Workspace>;\n',
+    before,
+    '    insertBefore(id: WorkspaceId, beforeId?: WorkspaceId): Promise<readonly WorkspaceId[]>;\n    moveSession(sessionId: SessionId, targetWorkspaceId: WorkspaceId, beforeSessionId?: SessionId, fromDirectory?: string, append?: boolean): Promise<Workspace>;\n    moveOrigin(sessionId: SessionId): { fromPath: string; path: string } | undefined;\n',
     file, 'registry move declaration')
 }
 
@@ -1108,6 +1482,7 @@ export function patchSessionWorkspaceMove(runtimeRoot) {
   const packageRoot = join(runtimeRoot, PACKAGE)
   const controllerRoot = join(runtimeRoot, CONTROLLER_PACKAGE)
   const uiRoot = join(runtimeRoot, UI_PACKAGE)
+  const workingRoot = join(runtimeRoot, WORKING_DIRECTORY_PACKAGE)
   const updates = new Map()
   const edit = (relative, transform) => {
     const path = join(packageRoot, relative)
@@ -1118,7 +1493,7 @@ export function patchSessionWorkspaceMove(runtimeRoot) {
       updates.set(path, original)
       return
     }
-    if (beforeHash !== expected.pristine) {
+    if (beforeHash !== expected.pristine && !expected.previous?.includes(beforeHash)) {
       throw new Error(`${relative}: session workspace move content anchor is unrecognized`)
     }
     const updated = transform(original, relative)
@@ -1127,9 +1502,10 @@ export function patchSessionWorkspaceMove(runtimeRoot) {
     }
     updates.set(path, updated)
   }
-  const helper = (relative, content) => {
+  const helper = (relative, content, previousHashes = []) => {
     const path = join(packageRoot, relative)
-    if (existsSync(path) && readFileSync(path, 'utf8') !== content) {
+    if (existsSync(path) && readFileSync(path, 'utf8') !== content
+      && !previousHashes.includes(sha256(readFileSync(path, 'utf8')))) {
       throw new Error(`${relative}: session workspace move helper differs from the expected local patch`)
     }
     updates.set(path, content)
@@ -1143,7 +1519,7 @@ export function patchSessionWorkspaceMove(runtimeRoot) {
       updates.set(path, original)
       return
     }
-    if (beforeHash !== expected.pristine) {
+    if (beforeHash !== expected.pristine && !expected.previous?.includes(beforeHash)) {
       throw new Error(`${relative}: session workspace move controller content anchor is unrecognized`)
     }
     const updated = transform(original, relative)
@@ -1152,9 +1528,10 @@ export function patchSessionWorkspaceMove(runtimeRoot) {
     }
     updates.set(path, updated)
   }
-  const controllerHelper = (relative, content) => {
+  const controllerHelper = (relative, content, previousHashes = []) => {
     const path = join(controllerRoot, relative)
-    if (existsSync(path) && readFileSync(path, 'utf8') !== content) {
+    if (existsSync(path) && readFileSync(path, 'utf8') !== content
+      && !previousHashes.includes(sha256(readFileSync(path, 'utf8')))) {
       throw new Error(`${relative}: session workspace move controller helper differs from the expected local patch`)
     }
     updates.set(path, content)
@@ -1168,7 +1545,7 @@ export function patchSessionWorkspaceMove(runtimeRoot) {
       updates.set(path, original)
       return
     }
-    if (beforeHash !== expected.pristine) {
+    if (beforeHash !== expected.pristine && !expected.previous?.includes(beforeHash)) {
       throw new Error(`${relative}: session workspace move client content anchor is unrecognized`)
     }
     const updated = transform(original, relative)
@@ -1177,9 +1554,34 @@ export function patchSessionWorkspaceMove(runtimeRoot) {
     }
     updates.set(path, updated)
   }
+  const workingEdit = (relative, transform) => {
+    const path = join(workingRoot, relative)
+    const original = readFileSync(path, 'utf8')
+    const expected = WORKING_DIRECTORY_EXPECTED[relative]
+    const beforeHash = sha256(original)
+    if (expected.patched !== null && beforeHash === expected.patched) {
+      updates.set(path, original)
+      return
+    }
+    if (beforeHash !== expected.pristine && !expected.previous?.includes(beforeHash)) {
+      throw new Error(`${relative}: session workspace move working-directory content anchor is unrecognized`)
+    }
+    const updated = transform(original, relative)
+    if (expected.patched !== null && sha256(updated) !== expected.patched) {
+      throw new Error(`${relative}: session workspace move working-directory patched content hash mismatch`)
+    }
+    updates.set(path, updated)
+  }
+  const workingHelper = (relative, content) => {
+    const path = join(workingRoot, relative)
+    if (existsSync(path) && readFileSync(path, 'utf8') !== content) {
+      throw new Error(`${relative}: session workspace move working-directory helper differs from the expected local patch`)
+    }
+    updates.set(path, content)
+  }
 
-  helper('src/account.js', ACCOUNT)
-  helper('lib/types/account.d.ts', ACCOUNT_TYPES)
+  helper('src/account.js', ACCOUNT, ['486fbb01b2fa2afb760ff86e4b0babe17bb707160b57da459c3732cfa6c7fc08', '03c836da372ddb1b290454eb97b813f482441ce1195dde25a08f8b71923d37e9'])
+  helper('lib/types/account.d.ts', ACCOUNT_TYPES, ['175763675a743e5dd25bc458f68bd63a8657a0a9729ee8b9105f8009c275d59a', '304dbdf8c875af15ff8e5263807d98ad8b21b85dffecd90d962328de0317f040'])
   edit('src/spec.ts', patchSpec)
   edit('src/entity.ts', patchEntity)
   edit('src/index.ts', patchRegistry)
@@ -1187,11 +1589,12 @@ export function patchSessionWorkspaceMove(runtimeRoot) {
   edit('lib/types/spec.d.ts', patchSpecTypes)
   edit('lib/types/entity.d.ts', patchEntityTypes)
   edit('lib/types/index.d.ts', patchRegistryTypes)
-  controllerHelper('src/session-move.js', SESSION_MOVE)
-  controllerHelper('lib/types/session-move.d.ts', SESSION_MOVE_TYPES)
+  controllerHelper('src/session-move.js', SESSION_MOVE, ['d4c50f359e8109972b0d943da73f1e6b7c509d50b02aa57da55fc7b5bbcacf22', 'f7fad1ce14c8cdb0746fdc3dd93a7413528d4401aa9caf53f824eb7f3ded9682'])
+  controllerHelper('lib/types/session-move.d.ts', SESSION_MOVE_TYPES, ['1d07f5f307972d3e94a03f3283847bf3683a53fbbd550f513cc2b71fc22bd18f'])
   controllerEdit('package.json', patchControllerPackage)
   controllerEdit('src/index.ts', patchControllerIndex)
   controllerEdit('src/commands.ts', patchControllerCommands)
+  controllerEdit('src/feed.ts', patchControllerFeed)
   controllerEdit('lib/index.js', patchControllerBundle)
   uiEdit('src/client/index.ts', patchClientIndex)
   uiEdit('src/client/contract/slots.ts', patchClientSlots)
@@ -1203,8 +1606,12 @@ export function patchSessionWorkspaceMove(runtimeRoot) {
   uiEdit('lib/types/client/contract/slots.d.ts', patchClientSlotTypes)
   uiEdit('lib/types/client/rows/Rows.d.ts', patchClientRowTypes)
   uiEdit('lib/client.js', patchClientBundle)
+  workingHelper('src/directory-assignment.js', DIRECTORY_ASSIGNMENT)
+  workingHelper('lib/types/directory-assignment.d.ts', DIRECTORY_ASSIGNMENT_TYPES)
+  workingEdit('src/index.ts', patchWorkingDirectorySource)
+  workingEdit('lib/index.js', patchWorkingDirectoryBundle)
 
-  for (const [path, text] of updates) writeFileSync(path, text)
+  commitRuntimeUpdates(updates)
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

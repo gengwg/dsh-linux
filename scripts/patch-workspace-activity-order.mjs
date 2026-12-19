@@ -7,13 +7,15 @@ const PACKAGE = 'node_modules/@deepseek-ai/dsh-client-ui-workspace'
 const EXPECTED = {
   'src/client/rows/WorkspaceBrowser.tsx': {
     pristine: 'f5f2a8dec1b759d785503054d2a51fbbb8fdf2f5899c27b99838feeb0d516f2e',
-    intermediate: '54d476272453427043ada14b8ff444e80ccc2c9a466abc74113ffb298aaaacfc',
-    patched: ['86feef8bd99d98b8c9adb6ac7bfe6e32b872b95165b39b16d2eaf931d39b45b0', 'fb15a56fde4fe9c04c6489d6a94d6b6491805b9654c4d7f348b3a61baa5d1652'],
+    intermediate: ['54d476272453427043ada14b8ff444e80ccc2c9a466abc74113ffb298aaaacfc', '9769b4d4ac80f35f31aa2d9c51aaa2e7d9cd35ff0c47e323d22ae3007858869b'],
+    previous: ['7c4962b88c1320f5919cf73ee3cc4384b4698b99b5505dae99ce9d7dadbc626e'],
+    patched: ['86feef8bd99d98b8c9adb6ac7bfe6e32b872b95165b39b16d2eaf931d39b45b0', 'fb15a56fde4fe9c04c6489d6a94d6b6491805b9654c4d7f348b3a61baa5d1652', '7c4962b88c1320f5919cf73ee3cc4384b4698b99b5505dae99ce9d7dadbc626e'],
   },
   'lib/client.js': {
     pristine: '72586b2d0f3f15abe8565846eea854ba69efc78662b6bbc2f05e1b385b3340ce',
-    intermediate: '2d251f3409b20a1cbadec50a212c844cb2d33f4e10d41560c84736202905d132',
-    patched: ['bfe147a8ddff478332dae87a20d95b5780e0c5d51bc8e3de10235d99f7c6dc73', 'f785edf4a90648b34c07bc5c83eb225f8127568e0a03a3adfd3c90865e729aa6'],
+    intermediate: ['2d251f3409b20a1cbadec50a212c844cb2d33f4e10d41560c84736202905d132', 'bb0eafc508f04a909e01f874a449e13ca91d06b29b0c4bd48db444fe44cea71f'],
+    previous: ['5a777ae1ff72b258e050cbe4e332a147873331ed4e6a3ba076a3470cc76abda1'],
+    patched: ['bfe147a8ddff478332dae87a20d95b5780e0c5d51bc8e3de10235d99f7c6dc73', 'f785edf4a90648b34c07bc5c83eb225f8127568e0a03a3adfd3c90865e729aa6', '5a777ae1ff72b258e050cbe4e332a147873331ed4e6a3ba076a3470cc76abda1'],
   },
 }
 const sha256 = text => createHash('sha256').update(text).digest('hex')
@@ -78,7 +80,7 @@ export function patchWorkspaceActivityOrder(runtimeRoot) {
       updates.set(path, original)
       return
     }
-    if (beforeHash !== expected.pristine && beforeHash !== expected.intermediate) {
+    if (beforeHash !== expected.pristine && !expected.intermediate.includes(beforeHash) && !expected.previous?.includes(beforeHash)) {
       throw new Error(`${relative}: workspace activity order content anchor is unrecognized`)
     }
     const updated = transform(original, relative)
