@@ -57,6 +57,7 @@ test('app: compaction settings save and drive a fresh Host', { skip }, async () 
   const marker = '          - id: mock-model\n'
   assert.ok(basePatch.includes(marker), 'mock provider patch must contain the mock-model entry')
   h.patch = basePatch.replace(marker, `${marker}            contextWindow: 200000\n            maxTokens: 4096\n`)
+  assert.ok(h.patch.includes('contextWindow: 200000') && h.patch.includes('maxTokens: 4096'), 'final mock patch must contain the pressure model settings')
   writeFileSync(join(h.dir, 'cordis.patch.yml'), h.patch)
   const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
   // Run headless with file-backed credentials so no desktop keyring is needed.
@@ -105,6 +106,7 @@ test('app: compaction settings save and drive a fresh Host', { skip }, async () 
     // The second reply proves its request reached the provider. Any automatic
     // pre-step compaction would have completed before that request, not later.
     assert.ok(before.some((request) => JSON.stringify(request.messages).includes('second compaction settings message')))
+    assert.ok(before.some((request) => JSON.stringify(request.messages).length > 4000 * 4), 'pressure prompt must exceed the 4k-token estimate')
     assert.equal(before.filter(isCompactionRequest).length, 0)
 
     await page.typeInto('[contenteditable=true]', '/compact')
