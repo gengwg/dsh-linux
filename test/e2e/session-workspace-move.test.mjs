@@ -1,13 +1,13 @@
 // Real Session moves through the Electron UI, Host registry, and working directory.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { launchApp, MODIFIERS } from '../support/cdp.mjs'
 import { startMockLlm } from '../support/mock-llm.mjs'
 import { makeHome, mockProviderPatch } from '../support/dsh-env.mjs'
-import { clickExpr, openWorkspace } from '../support/app-ui.mjs'
+import { fakeZenity, clickExpr, openWorkspace } from '../support/app-ui.mjs'
 
 const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux-bundle']
 const have = binary => spawnSync('sh', ['-c', `command -v ${binary}`]).status === 0
@@ -29,10 +29,8 @@ test('app: drag reorders a Session and moves it plus future tool access to anoth
   mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
   writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
   const chooser = join(h.home, 'chooser-path')
-  mkdirSync(join(h.home, 'bin'), { recursive: true })
-  const env = { ...h.env(), PATH: `${join(h.home, 'bin')}:${process.env.PATH}`, DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+  const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
   writeFileSync(join(h.home, 'bin/zenity'), `#!/bin/sh\ncat "${chooser}"\n`)
-  chmodSync(join(h.home, 'bin/zenity'), 0o755)
   writeFileSync(chooser, `${join(h.home, 'proj')}\n`)
   delete env.DISPLAY
   let app
@@ -80,7 +78,6 @@ test('app: drag reorders a Session and moves it plus future tool access to anoth
     await openWorkspace(page)
     await page.evaluate(`[...document.querySelectorAll('[data-row-key^="workspace:"]')].find(row => row.innerText.trim() === 'proj').click()`)
     await send('first activity', 'FIRST-ACTIVITY-DONE')
-
     assert.ok(await page.evaluate(clickExpr('New Session')))
     await page.evaluate(`[...document.querySelectorAll('[data-row-key^="session:"]')].at(-1).click()`)
     await send('second activity', 'SECOND-ACTIVITY-DONE')
@@ -95,7 +92,7 @@ test('app: drag reorders a Session and moves it plus future tool access to anoth
     writeFileSync(chooser, `${join(h.home, 'other')}\n`)
     assert.ok(await page.evaluate(clickExpr('Add workspace')))
     await page.waitFor(`[...document.querySelectorAll('[data-row-key^="workspace:"]')].some(row => row.innerText.trim() === 'other')`, { what: 'the other Workspace row' })
-    await page.waitFor(`!${visible('FIRST-ACTIVITY-DONE')}`, { what: 'a blank Session in other' })
+    await page.waitFor(`!${visible('SECOND-ACTIVITY-DONE')}`, { what: 'a blank Session in other' })
     const older = await page.evaluate(`document.querySelector('[data-row-key^="session:"]').getAttribute('data-row-key')`)
 
     const target = await page.evaluate(`(() => {
@@ -137,9 +134,9 @@ test('app: drag reorders a Session and moves it plus future tool access to anoth
     assert.ok(!existsSync(join(h.home, 'proj/moved.txt')), 'the command did not write in the original Workspace')
   } catch (error) {
     const body = page === undefined ? 'no page' : await page.evaluate('document.body.innerText')
-    const editorHtml = page === undefined ? 'no page' : await page.evaluate("document.querySelector('[data-composer-input=true]')?.outerHTML.slice(0, 1000)")
     const drops = page === undefined ? [] : await page.evaluate('window.__sessionDropEvents ?? []')
-    const consoleEvents = (page?.events ?? []).filter(event => event.method === 'Runtime.exceptionThrown'
+    const keys = page === undefined ? [] : await page.evaluate('window.__keyEvents ?? []')
+    const consoleEvents = page.events.filter(event => event.method === 'Runtime.exceptionThrown'
       || event.params?.type === 'error').map(event => ({
       method: event.method,
       args: event.params?.args?.map(arg => arg.value ?? arg.description),
@@ -148,6 +145,6 @@ test('app: drag reorders a Session and moves it plus future tool access to anoth
     const hostPath = join(h.home, '.local/state/dsh-linux/dsh.log')
     const host = existsSync(hostPath) ? readFileSync(hostPath, 'utf8').slice(-5000) : 'no host log'
     const output = app.output().slice(-8000)
-    throw new Error(`${error.message}\nUI:\n${body.slice(-2000)}\nEDITOR:${editorHtml}\nDROPS:\n${JSON.stringify(drops)}\nCONSOLE:\n${JSON.stringify(consoleEvents).slice(0, 4000)}\nHOST:\n${host}\nOUTPUT:\n${output}`, { cause: error })
+    throw new Error(`${error.message}\nUI:\n${body.slice(-2000)}\nKEYS:${JSON.stringify(keys)}\nDROPS:\n${JSON.stringify(drops)}\nCONSOLE:\n${JSON.stringify(consoleEvents).slice(0, 4000)}\nHOST:\n${host}\nOUTPUT:\n${output}`, { cause: error })
   }
 })
