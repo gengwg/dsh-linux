@@ -34,6 +34,7 @@ function scratchRoot() {
 }
 
 export function mockProviderPatch(baseURL, { defaultAuto = false } = {}) {
+  // Most scripted scenarios pin Workspace Write; default-auto.test.mjs opts in.
   return `
 - id: dsh-linux-default-auto
   disabled: ${!defaultAuto}

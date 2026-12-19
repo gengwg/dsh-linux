@@ -5,7 +5,8 @@ export const inject = ['permissionPresets']
 
 export function apply(ctx) {
   ctx.on('agent/created', ({ agent, source }) => {
-    if (source !== 'startup' || agent.session.header.origin === 'subagent' || agent.session.header.isSeeded === true) return
+    const { origin, isSeeded } = agent.session.header
+    if (source !== 'startup' || origin !== undefined || isSeeded) return
     ctx.permissionPresets.set(agent.session, 'auto')
   })
 }
