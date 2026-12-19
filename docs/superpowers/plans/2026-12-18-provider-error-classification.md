@@ -52,7 +52,7 @@ Expected: patch import fails because the new patcher is absent; after its skelet
 
 - [ ] **Step 3: Implement and wire the minimal patch**
 
-In both upstream files, evaluate `isQuotaExceededError(message) || /\bbudget limit exceeded\b/i.test(message)` first, return `INVALID_REQUEST` for a 403 whose message contains `Request blocked by content filter`, then retain the existing 401/403 `AUTH` rule. Add exact before/after anchors and all-or-nothing writes. Invoke the patcher after model failover in `scripts/dev-install.sh` and `pipeline/upgrade.mjs`, updating the expected install command list.
+In both upstream files, preserve `AUTH` for every 401, map a 403 with quota or `budget limit exceeded` wording to `QUOTA`, return `INVALID_REQUEST` for a 403 whose message contains `Request blocked by content filter`, and preserve `AUTH` for other 403 responses. Keep the existing quota detector for non-authentication statuses. Add exact before/after anchors and all-or-nothing writes. Invoke the patcher after model failover in `scripts/dev-install.sh` and `pipeline/upgrade.mjs`, updating the expected install command list.
 
 - [ ] **Step 4: Run focused tests to verify GREEN**
 

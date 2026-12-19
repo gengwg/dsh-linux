@@ -46,6 +46,7 @@ test('provider error patch classifies guardrails without hiding ordinary authent
 
   const budget = '403: {"message":"Org member budget limit exceeded (daily limit). Contact your org admin. $1.01 of $1.00 used; resets 2030-01-01T00:00:00.000Z.","code":403}'
   assert.equal(classifyPiAiError(budget, 403), 'QUOTA')
+  assert.equal(classifyPiAiError('401: {"message":"Org member budget limit exceeded (daily limit).","code":401}', 401), 'AUTH')
   assert.equal(classifyPiAiError('403: invalid API key', 403), 'AUTH')
   assert.equal(classifyPiAiError('401: invalid API key', 401), 'AUTH')
 })

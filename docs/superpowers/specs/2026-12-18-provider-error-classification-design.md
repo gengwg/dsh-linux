@@ -7,8 +7,8 @@ OpenRouter guardrail failures currently reach `dsh-llm-pi-ai` as HTTP 403 and ar
 ## Goals
 
 - Classify an HTTP 403 whose message says `Request blocked by content filter` as `INVALID_REQUEST`. The existing chat UI displays the original message for this code, and the default retry and model-failover policies do not retry it.
-- Check quota wording before the generic 401/403 rule, including OpenRouter’s `budget limit exceeded` wording, which the upstream quota detector does not recognize, so a budget-guardrail 403 becomes `QUOTA`.
-- Preserve `AUTH` for ordinary 401 responses and unrecognized 403 responses.
+- Gate quota wording, including OpenRouter’s `budget limit exceeded` wording, to 403 and other non-authentication statuses so a budget-guardrail 403 becomes `QUOTA`.
+- Preserve `AUTH` for every 401 response and unrecognized 403 responses, including a 401 whose text mentions a budget limit.
 - Patch the pinned upstream TypeScript source and shipped JavaScript with exact before/after anchors. Installation and upgrade must fail without partial writes when those anchors drift; unrelated upstream changes may proceed.
 - Verify the behavior through the real headless DSH JSON event stream, including one request only for each non-retryable rejection.
 
