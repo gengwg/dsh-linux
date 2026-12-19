@@ -7,19 +7,19 @@ const PACKAGE = 'node_modules/@deepseek-ai/dsh-workspace'
 const CONTROLLER_PACKAGE = 'node_modules/@deepseek-ai/dsh-api-workspace-controller'
 const EXPECTED = {
   'src/spec.ts': { pristine: '5066b6bd70c579cd84c2e3bfc16e0262483d0bcffbb269ea0b1b1a3ca2ad6b41', previous: ['cf442f31c5897f9a7dff1f7a105f3ac80ef4525945e7eb52ddd164b37380ea0e', '1727d4f5b7e42f0e92654e4260fcf28c0566b8f5ee2b977bd62339205fd4a2e2', '9ce8c3a30d3ef3144d497b5f860ba9bab17f8af5781de998ab60b9272430f874'], patched: '1727d4f5b7e42f0e92654e4260fcf28c0566b8f5ee2b977bd62339205fd4a2e2' },
-  'src/entity.ts': { pristine: 'c525de7671cc2e93143bcfe413034107f50b3d87d5f568d058b6fe1d1a817d0e', previous: ['4b8eb8db2a3940d9d2be9905febda788808103fe9431ae330b54e9e13f1cea0f', 'ef82c5a0f33cafb470ecfe5a01cf7d05a57e86cebc1417f9621d67fa9ceb101b', '0cdcffe2b8d173eca5193c3369a171408d81324452645e25c62a77391dde1a02'], patched: '0cdcffe2b8d173eca5193c3369a171408d81324452645e25c62a77391dde1a02' },
-  'src/index.ts': { pristine: '9240a563f3ae9c3148c1dda51f463d92ccc54498d024334efe5ddc944c72738b', previous: ['55c7e7c2ad44b5b3a8fcb823213859bc70bd0d515c6a1d41a9dd917554b72a72', '0c4769176b764025581534e77274879a97bd11ace732c46ddd458fd215fb4298', '1509f7634a49bfa2f13adbc84803dd13a937e8e6951e12052dc060f944ec9563'], patched: '04fbc89e462ec747e69fe074bad516123b896367571f3bf7ba553dbffad337cb' },
-  'lib/index.js': { pristine: 'cfdcbf33f6b672a99d07447db36b7bb6a6eb18848813ba4854f4ed9a5b11cda5', previous: ['8ae61dbe59dde6ae7c5c38ea4c38277f92cc0b93196553ba54fa97facaffba83', '5cf985e4b8a8b5e366eb5403e747d80356966c5ec731ec6f0da75305b1c25a1d', '94cada67b1389437242e6e9d2091071bff07d23d37a1867b4e6ce685788e4d26'], patched: '3f936e2952d3bbc94213cb9327a4ba2938c2ca7fe57bf2e85edd73cee4597ea6' },
+  'src/entity.ts': { pristine: 'c525de7671cc2e93143bcfe413034107f50b3d87d5f568d058b6fe1d1a817d0e', previous: ['4b8eb8db2a3940d9d2be9905febda788808103fe9431ae330b54e9e13f1cea0f', 'ef82c5a0f33cafb470ecfe5a01cf7d05a57e86cebc1417f9621d67fa9ceb101b', '0cdcffe2b8d173eca5193c3369a171408d81324452645e25c62a77391dde1a02'], patched: '22bc85e821acf9d1bdf57dd6c5fa5da558a57ec8b968baa485e9ba259b5479da' },
+  'src/index.ts': { pristine: '9240a563f3ae9c3148c1dda51f463d92ccc54498d024334efe5ddc944c72738b', previous: ['55c7e7c2ad44b5b3a8fcb823213859bc70bd0d515c6a1d41a9dd917554b72a72', '0c4769176b764025581534e77274879a97bd11ace732c46ddd458fd215fb4298', '1509f7634a49bfa2f13adbc84803dd13a937e8e6951e12052dc060f944ec9563'], patched: '437bf6865109acd13d865147f2357d51a446c5a862d93eea2c242e0e36360bfc' },
+  'lib/index.js': { pristine: 'cfdcbf33f6b672a99d07447db36b7bb6a6eb18848813ba4854f4ed9a5b11cda5', previous: ['8ae61dbe59dde6ae7c5c38ea4c38277f92cc0b93196553ba54fa97facaffba83', '5cf985e4b8a8b5e366eb5403e747d80356966c5ec731ec6f0da75305b1c25a1d', '94cada67b1389437242e6e9d2091071bff07d23d37a1867b4e6ce685788e4d26'], patched: '6889b05cfc4e3dc1374d5930e3ef8d0dd869e792521e912728408d9830bc3a11' },
   'lib/types/spec.d.ts': { pristine: 'ee033503c25c0a66a4e35623ba780b32f5ac2b1c9edc558daddb0f01a635c2ef', previous: ['ea480f107caf056887d7b8aab55ff0ee9be5515211582315e6c75f51bb7b8c06', '69853344e3b80585e21b4322d618f07f68c6d52684c0a014f2561b9a632956bc'], patched: '530166f56e39176eec77e571f6c8fb2059415203c67fbf2e067ff3e98c37a39d' },
-  'lib/types/entity.d.ts': { pristine: '69e187aecd15eb3686dc763b41d4bd00c42fd12e446ba9e0e230fc0cdb99c6b4', previous: ['5c34cf1c8f99edfe796b628b04095ea247d8f15449f7d8533d5ec0bcd81a2582', '05979a0c448d695125725de9f775f040e109029250c8fc313bb967c3b542032e'], patched: '8a4829452cc07883c65d516d1155949bc80c238798348a5d55dc6810d6b0ac24' },
-  'lib/types/index.d.ts': { pristine: '62c10059b009ea16ea0d5adc355cb3117a0524d108581bf8cd3abf395ad4d0d7', previous: ['9cb7f36b1790822f91e31774d500b8a9480ecf873d0b47fae2f1bbb9b996e211', '2c9b27c52b2c5d46f84f56c2e3097cb46ebf0d45fee5ec55d726f2db5773b359', '035d7aef766d3781708ec7d7c51c2f6e747c526045d8474fc076869a6193dcb3'], patched: '440b40710ebd1f148b4d2dcf064064d59d6d16e72e5f189952f28cced5188fbd' },
+  'lib/types/entity.d.ts': { pristine: '69e187aecd15eb3686dc763b41d4bd00c42fd12e446ba9e0e230fc0cdb99c6b4', previous: ['5c34cf1c8f99edfe796b628b04095ea247d8f15449f7d8533d5ec0bcd81a2582', '05979a0c448d695125725de9f775f040e109029250c8fc313bb967c3b542032e'], patched: 'd8c5d9343d072a927a26f6ab95f05968cc71d396df523b209d1ec91a83643d79' },
+  'lib/types/index.d.ts': { pristine: '62c10059b009ea16ea0d5adc355cb3117a0524d108581bf8cd3abf395ad4d0d7', previous: ['9cb7f36b1790822f91e31774d500b8a9480ecf873d0b47fae2f1bbb9b996e211', '2c9b27c52b2c5d46f84f56c2e3097cb46ebf0d45fee5ec55d726f2db5773b359', '035d7aef766d3781708ec7d7c51c2f6e747c526045d8474fc076869a6193dcb3'], patched: '36f2471fb7d83a8240b60f773e6daa402793ac3758fc473578319b5caaadc789' },
 }
 const CONTROLLER_EXPECTED = {
   'package.json': { pristine: '400dcf4e3c6692f83455eff10ada3457ca1ed4fd7e10550e5b82ef9d728baafd', patched: 'cea97bee785a772156977fe35779a5ff3855ad51d4f50302ce2cdb0626673528' },
   'src/index.ts': { pristine: 'faf0685e86e52f674d33fca5e40a3367db460e692e1dffbbfe6f4f8318508b75', patched: '5d200192ad6059006e477951bf9f528ebe4a223d296feb13d15e71e6e596004b' },
   'src/commands.ts': { pristine: 'b56f3d3399008929942f77860c9fa8a0b9dee12665fe7be117f44bc6c97087dd', patched: '1678baed556bbe986b2b27c6beba5a7469b62f8c0c1ce18623e1b8f03fea9585' },
-  'lib/index.js': { pristine: '0170cd253078bc7f7e2be75b4bd07e188b939b8699113e78b778ad6c2cfa8387', previous: ['4f8c2c2e6d3e4f56f83dab0ac7b22db3082873d1d7ec230745801014ef13b391', '361e4d8f92252abc0c8d8c37b80f0666c523264f2c54f5b948f2b554adae61ff', '521f0dc1c55c1587939b3c8cb2a807fe9890f1ebaff9d9de21ef53d35d8c0609', '386046f3c4434c41271a398661e3d9106da817d3f2468ef827049569e3d68f68'], patched: '600bc3932593849a14be868f866de042f9ab9e650cf3af203dbf31515f36423b' },
-  'src/feed.ts': { pristine: 'da0ed777d64fa8996083879f09d771e0fa1d5bebc6136060efbdc73cae76f4f0', patched: '0335e8265b6a24db1d2d482be41af089bc6948f5b4643b381a00d645e068b959' },
+  'lib/index.js': { pristine: '0170cd253078bc7f7e2be75b4bd07e188b939b8699113e78b778ad6c2cfa8387', previous: ['4f8c2c2e6d3e4f56f83dab0ac7b22db3082873d1d7ec230745801014ef13b391', '361e4d8f92252abc0c8d8c37b80f0666c523264f2c54f5b948f2b554adae61ff', '521f0dc1c55c1587939b3c8cb2a807fe9890f1ebaff9d9de21ef53d35d8c0609', '386046f3c4434c41271a398661e3d9106da817d3f2468ef827049569e3d68f68'], patched: '7a4942460b31f245968bb38d7894976dbab729c1fe49eda01026ef55f46ed4c4' },
+  'src/feed.ts': { pristine: 'da0ed777d64fa8996083879f09d771e0fa1d5bebc6136060efbdc73cae76f4f0', patched: 'f903c94b3db47eb6fe7f1556c9ff27ddb56c80c2922df5ef2bd1a763f14aa252' },
 }
 const UI_PACKAGE = 'node_modules/@deepseek-ai/dsh-client-ui-workspace'
 const UI_EXPECTED = {
@@ -769,9 +769,12 @@ function patchControllerFeed(text, file) {
     'function changedWorkspaceView(workspaceId: string, value: unknown): WorkspaceView {',
     'export function changedWorkspaceView(workspaceId: string, value: unknown, registry?: WorkspaceRegistry): WorkspaceView {',
     file, 'filtered feed export')
+  const projectionBefore = text.includes('registry?.get(workspaceId)?.sessionIds')
+    ? '    sessionIds: [...(registry?.get(workspaceId)?.sessionIds ?? record.sessionIds)],'
+    : '    sessionIds: [...record.sessionIds],'
   text = replaceOnce(text,
-    '    sessionIds: [...record.sessionIds],',
-    '    sessionIds: [...(registry?.get(workspaceId)?.sessionIds ?? record.sessionIds)],',
+    projectionBefore,
+    '    sessionIds: [...(registry?.projectSessionIds(brandString<WorkspaceId>(workspaceId), record) ?? record.sessionIds)],',
     file, 'filtered feed projection')
   return replaceOnce(text,
     'changedWorkspaceView(change.key, change.value)',
@@ -870,9 +873,12 @@ function patchControllerBundle(text, file) {
     'function changedWorkspaceView(workspaceId, value) {',
     'function changedWorkspaceView(workspaceId, value, registry) {',
     file, 'filtered feed signature')
+  const projectionBefore = text.includes('registry?.get(workspaceId)?.sessionIds')
+    ? '\t\tsessionIds: [...(registry?.get(workspaceId)?.sessionIds ?? record.sessionIds)],'
+    : '\t\tsessionIds: [...record.sessionIds],'
   text = replaceOnce(text,
-    '\t\tsessionIds: [...record.sessionIds],',
-    '\t\tsessionIds: [...(registry?.get(workspaceId)?.sessionIds ?? record.sessionIds)],',
+    projectionBefore,
+    '\t\tsessionIds: [...(registry?.projectSessionIds(workspaceId, record) ?? record.sessionIds)],',
     file, 'filtered feed projection')
   text = replaceOnce(text,
     'changedWorkspaceView(change.key, change.value)',
@@ -966,9 +972,17 @@ function replaceEntityMoveMethods(text, file) {
 }
 
 function patchEntity(text, file) {
+  const getterBefore = text.includes('this.pendingMoveSessionId === id && this.record.movedSessionIds.includes(id)')
+    ? '    return this.record.sessionIds.filter(id => this.host.candidateMatches(id, this.record.path) || (this.pendingMoveSessionId === id && this.record.movedSessionIds.includes(id)))'
+    : '    return this.record.sessionIds.filter(id => this.host.candidateMatches(id, this.record.path))'
   text = replaceOnce(text,
-    '    return this.record.sessionIds.filter(id => this.host.candidateMatches(id, this.record.path))',
-    '    return this.record.sessionIds.filter(id => this.host.candidateMatches(id, this.record.path) || (this.pendingMoveSessionId === id && this.record.movedSessionIds.includes(id)))',
+    getterBefore,
+    `    return this.projectSessionIds(this.record)
+  }
+
+  /** Project an event's committed record without reading the snapshot swapped after domain/changed. */
+  projectSessionIds(record: WorkspaceRecord): readonly SessionId[] {
+    return record.sessionIds.filter(id => this.host.candidateMatches(id, record.path) || (this.pendingMoveSessionId === id && record.movedSessionIds.includes(id))`,
     file, 'explicit membership getter')
   text = replaceOnce(text,
     "import type { WorkspaceRecord } from './spec.ts'\n",
@@ -1306,6 +1320,16 @@ function patchRegistry(text, file) {
     file, 'startup moved index')
   text = replaceRegistryMoveMethod(text, file)
   text = replaceOnce(text,
+    '  /**\n   * Synchronous workspace projection in durable registry order.',
+    `  /** Project an event's committed record with current membership before or after the entity snapshot swaps. */
+  projectSessionIds(workspaceId: WorkspaceId, record: WorkspaceRecord): readonly SessionId[] {
+    return this.entities.get(workspaceId)?.projectSessionIds(record) ?? record.sessionIds
+  }
+
+  /**
+   * Synchronous workspace projection in durable registry order.`,
+    file, 'committed record projection')
+  text = replaceOnce(text,
     '      sessionIds: [],\n      createdAt: now,',
     '      sessionIds: [],\n      movedSessionIds: [],\n      createdAt: now,',
     file, 'new record defaults')
@@ -1373,9 +1397,15 @@ function detachAccount(record, sessionId) {
 }
 
 function patchBundle(text, file) {
+  const getterBefore = text.includes('this.pendingMoveSessionId === id && this.record.movedSessionIds.includes(id)')
+    ? 'return this.record.sessionIds.filter((id) => this.host.candidateMatches(id, this.record.path) || (this.pendingMoveSessionId === id && this.record.movedSessionIds.includes(id)));'
+    : 'return this.record.sessionIds.filter((id) => this.host.candidateMatches(id, this.record.path));'
   text = replaceOnce(text,
-    'return this.record.sessionIds.filter((id) => this.host.candidateMatches(id, this.record.path));',
-    'return this.record.sessionIds.filter((id) => this.host.candidateMatches(id, this.record.path) || (this.pendingMoveSessionId === id && this.record.movedSessionIds.includes(id)));',
+    getterBefore,
+    `return this.projectSessionIds(this.record);
+\t}
+\tprojectSessionIds(record) {
+\t\treturn record.sessionIds.filter((id) => this.host.candidateMatches(id, record.path) || (this.pendingMoveSessionId === id && record.movedSessionIds.includes(id)));`,
     file, 'explicit membership getter')
   text = replaceBundleAccountHelpers(text, file)
   text = replaceEntityMoveMethods(text, file)
@@ -1454,6 +1484,13 @@ function patchBundle(text, file) {
     file, 'startup moved index')
   text = replaceRegistryMoveMethod(text, file)
   text = replaceOnce(text,
+    '\tlist() {',
+    `\tprojectSessionIds(workspaceId, record) {
+\t\treturn this.entities.get(workspaceId)?.projectSessionIds(record) ?? record.sessionIds;
+\t}
+\tlist() {`,
+    file, 'committed record projection')
+  text = replaceOnce(text,
     '\t\t\tsessionIds: [],\n\t\t\tcreatedAt: now,',
     '\t\t\tsessionIds: [],\n\t\t\tmovedSessionIds: [],\n\t\t\tcreatedAt: now,',
     file, 'new record defaults')
@@ -1503,13 +1540,25 @@ function patchEntityTypes(text, file) {
   const before = text.includes('moveSessionHere')
     ? '    insertSessionBefore(sessionId: SessionId, beforeSessionId?: SessionId): Promise<void>;\n    moveSessionHere(sessionId: SessionId, beforeSessionId?: SessionId): Promise<void>;\n    detachSession'
     : '    insertSessionBefore(sessionId: SessionId, beforeSessionId?: SessionId): Promise<void>;\n    detachSession'
-  return replaceOnce(text,
+  text = replaceOnce(text,
     before,
     '    insertSessionBefore(sessionId: SessionId, beforeSessionId?: SessionId): Promise<void>;\n    moveSessionHere(sessionId: SessionId, beforeSessionId?: SessionId, fromDirectory?: string, append?: boolean): Promise<void>;\n    detachSession',
     file, 'entity move declaration')
+  return replaceOnce(text,
+    '    get sessionIds(): readonly SessionId[];',
+    '    get sessionIds(): readonly SessionId[];\n    projectSessionIds(record: WorkspaceRecord): readonly SessionId[];',
+    file, 'committed record projection declaration')
 }
 
 function patchRegistryTypes(text, file) {
+  text = replaceOnce(text,
+    "export type { WorkspaceDomainState, WorkspaceRecord } from './spec.ts';",
+    "import type { WorkspaceRecord } from './spec.ts';\nexport type { WorkspaceDomainState, WorkspaceRecord } from './spec.ts';",
+    file, 'record projection import')
+  text = replaceOnce(text,
+    '    /**\n     * Synchronous workspace projection in durable registry order.',
+    '    projectSessionIds(workspaceId: WorkspaceId, record: WorkspaceRecord): readonly SessionId[];\n    /**\n     * Synchronous workspace projection in durable registry order.',
+    file, 'committed record projection declaration')
   const before = text.includes('moveSession(')
     ? '    insertBefore(id: WorkspaceId, beforeId?: WorkspaceId): Promise<readonly WorkspaceId[]>;\n    moveSession(sessionId: SessionId, targetWorkspaceId: WorkspaceId, beforeSessionId?: SessionId, fromDirectory?: string, append?: boolean): Promise<Workspace>;\n    moveOrigin(sessionId: SessionId): { fromPath: string; path: string } | undefined;\n'
     : '    insertBefore(id: WorkspaceId, beforeId?: WorkspaceId): Promise<readonly WorkspaceId[]>;\n'

@@ -96,6 +96,7 @@ async function bootRegistry(t, runtime, {
   pinnedSessionIds = [],
   entry = 'lib/index.js',
   beforeUpdate,
+  afterUpdate,
   onEmit,
 }) {
   const { WorkspaceRegistry, workspaceRecord } = await workspaceModule(runtime, entry)
@@ -119,6 +120,8 @@ async function bootRegistry(t, runtime, {
       await beforeUpdate?.(id, current)
       const next = workspaceRecord.parse(update(current))
       records.set(id, next)
+      // The real domain emits domain/changed here, before the entity swaps its snapshot.
+      afterUpdate?.(id, next)
       return next
     },
     async delete(id) { return records.delete(id) },
@@ -280,6 +283,38 @@ test('source publication uses authoritative filtered membership after cleanup fa
   assert.deepEqual(changedWorkspaceView('target', boot.records.get('target'), boot.registry).sessionIds, ['second'])
   assert.ok(emitted.some(event => event.name === 'domain/changed'
     && event.payload.operation === 'put' && event.payload.table === 'workspaces' && event.payload.key === 'source'))
+})
+
+test('feed projection keeps a newly attached Session during its committed change event', async (t) => {
+  const runtime = patched(t)
+  const dirs = directories(t)
+  const { changedWorkspaceView } = await import(pathToFileURL(join(runtime, CONTROLLER_PACKAGE, 'lib/index.js')).href)
+  let published
+  const boot = await bootRegistry(t, runtime, {
+    records: [['source', record(dirs.source, ['first'])]],
+    headers: [header('first', dirs.source), header('second', dirs.source)],
+    afterUpdate: (id, value) => {
+      published = changedWorkspaceView(id, value, boot.registry).sessionIds
+    },
+  })
+  await boot.registry.get('source').attachSession('second')
+  assert.deepEqual(published, ['second', 'first'])
+})
+
+test('move events project the committed target and source records', async (t) => {
+  const runtime = patched(t)
+  const dirs = directories(t)
+  const { changedWorkspaceView } = await import(pathToFileURL(join(runtime, CONTROLLER_PACKAGE, 'lib/index.js')).href)
+  const published = []
+  const boot = await bootRegistry(t, runtime, {
+    records: [['source', record(dirs.source, ['second'])], ['target', record(dirs.target)]],
+    headers: [header('second', dirs.source)],
+    afterUpdate: (id, value) => {
+      published.push([id, changedWorkspaceView(id, value, boot.registry).sessionIds])
+    },
+  })
+  await boot.registry.moveSession('second', 'target', undefined, dirs.source)
+  assert.deepEqual(published, [['target', ['second']], ['source', []]])
 })
 
 test('source writes during a failed target write cannot orphan the Session', async (t) => {

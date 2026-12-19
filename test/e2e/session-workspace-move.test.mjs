@@ -82,7 +82,7 @@ test('app: drag reorders a Session and moves it plus future tool access to anoth
     page = await app.attach(url => url.startsWith('http://127.0.0.1'))
     await page.send('Runtime.enable')
     await openWorkspace(page)
-    await page.evaluate(`[...document.querySelectorAll('[data-row-key^="workspace:"]')].find(row => row.innerText.trim() === 'proj').click()`)
+    await page.evaluate(`(() => { const row = [...document.querySelectorAll('[data-row-key^="workspace:"]')].find(row => row.innerText.trim() === 'proj'); if (row?.getAttribute('aria-expanded') === 'false') row.click() })()`)
     await send('first activity', 'FIRST-ACTIVITY-DONE')
     const firstSessionId = await page.evaluate(`document.querySelector('[data-row-key^="session:"]').getAttribute('data-row-key')`)
     assert.ok(await page.evaluate(clickExpr('New Session')))
