@@ -69,7 +69,7 @@ test('app: compaction settings save and drive a fresh Host', { skip }, async () 
     await page.waitFor(`${switchButton}.getAttribute('aria-checked') === 'false'`, { what: 'automatic compaction off' })
     await page.waitFor(`${saveButton}.disabled === false`, { what: 'a valid policy to enable Save' })
     await page.evaluate(`${saveButton}.click()`)
-    await page.waitFor('document.body.innerText.includes("Stop tasks and quit")', { what: 'the saved restart instruction' })
+    await page.waitFor('document.body.innerText.includes("Saved. Quit DSH with Stop tasks and quit")', { what: 'the saved restart instruction' })
     assert.deepEqual(JSON.parse(readFileSync(settingsPath(h), 'utf8')).compaction, {
       auto: false, thresholdRatio: 0.02, headroomTokens: 32768, retainRatio: 0.01,
     })
