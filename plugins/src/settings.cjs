@@ -6,7 +6,7 @@
 // CommonJS on purpose: the bundle's !!js expressions require() it while the
 // context plugin imports it, and Node refuses require() of an ES module that
 // is still loading (ERR_REQUIRE_ESM_RACE_CONDITION).
-const { closeSync, existsSync, fsyncSync, openSync, readFileSync, readdirSync, writeFileSync, mkdirSync, renameSync, rmdirSync, statSync, unlinkSync } = require('node:fs')
+const { closeSync, existsSync, fsyncSync, openSync, readFileSync, readdirSync, writeFileSync, mkdirSync, renameSync, rmdirSync, unlinkSync } = require('node:fs')
 const { randomUUID } = require('node:crypto')
 const { homedir } = require('node:os')
 const { dirname, isAbsolute, join } = require('node:path')
@@ -112,8 +112,9 @@ function acquireSettingsLock(path, writeOwner = (owner, token) => writeFileSync(
   throw new Error('settings.json.lock is held by another writer or a crashed writer; after confirming no writer is running, remove it and retry')
 }
 
+let corruptBackupSequence = 0
 function backupCorruptSettings(path) {
-  const backup = `${path}.corrupt-${Date.now()}-${randomUUID()}`
+  const backup = `${path}.corrupt-${Date.now()}-${++corruptBackupSequence}-${randomUUID()}`
   const tmp = `${backup}.tmp`
   try {
     const fd = openSync(tmp, 'w', 0o600)
@@ -131,11 +132,8 @@ function backupCorruptSettings(path) {
   const MAX_CORRUPT_BACKUPS = 3 // Keep three recovery copies, then discard older ones.
   const backups = readdirSync(dirname(path))
     .filter((file) => file.startsWith('settings.json.corrupt-'))
-    .flatMap((file) => {
-      try { return [{ file, mtime: statSync(join(dirname(path), file)).mtimeMs }] } catch { return [] }
-    })
-    .sort((a, b) => a.mtime - b.mtime)
-  for (const { file } of backups.slice(0, Math.max(0, backups.length - MAX_CORRUPT_BACKUPS))) {
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+  for (const file of backups.slice(0, Math.max(0, backups.length - MAX_CORRUPT_BACKUPS))) {
     try { unlinkSync(join(dirname(path), file)) } catch (error) { if (error?.code !== 'ENOENT') throw error }
   }
   // This shared module has no Cordis logger; the shell and Host both use console.warn.

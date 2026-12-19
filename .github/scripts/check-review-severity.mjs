@@ -47,7 +47,15 @@ export async function collectBlockingThreads({ owner, repo, pullNumber, token, f
       throw error
     }
     if (!response.ok) throw new Error(`severity-gate: GitHub returned HTTP ${response.status}`)
-    const payload = await response.json()
+    let payload
+    try {
+      payload = await response.json()
+    } catch (error) {
+      if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
+        throw new Error('severity-gate: GitHub API request timed out', { cause: error })
+      }
+      throw error
+    }
     if (payload.errors) throw new Error(`severity-gate: ${payload.errors.map((error) => error.message).join('; ')}`)
     const pullRequest = payload.data?.repository?.pullRequest
     if (!pullRequest) throw new Error('severity-gate: pull request not found')

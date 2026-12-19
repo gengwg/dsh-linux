@@ -80,6 +80,7 @@ test('app: compaction settings save and drive a fresh Host', { skip }, async () 
   ] })
   const env = prepareAppEnv(h, llm.url)
   try {
+    let firstOwner
     const firstApp = await launchApp({ env, command: appCommand })
     try {
       const page = await firstApp.attach((url) => url.startsWith('http://127.0.0.1'))
@@ -105,6 +106,7 @@ test('app: compaction settings save and drive a fresh Host', { skip }, async () 
       assert.equal(compaction.headroomTokens, 32768)
       assert.ok(Number.isFinite(compaction.thresholdRatio) && Math.abs(compaction.thresholdRatio - 0.02) <= Number.EPSILON)
       assert.ok(Number.isFinite(compaction.retainRatio) && Math.abs(compaction.retainRatio - 0.01) <= Number.EPSILON)
+      firstOwner = await readHostHandle(h.home)
     } finally {
       await firstApp.kill()
     }
@@ -116,10 +118,11 @@ test('app: compaction settings save and drive a fresh Host', { skip }, async () 
       // The 200k window and 2% threshold put pressure at 4k tokens. This first
       // exchange exceeds it, so an enabled automatic listener would run before
       // the second request. With auto:false, only the manual command may compact.
+      // Matches the Host's chars/4 estimator in dsh-token-meter/token-meter.ts.
       assert.ok(pressurePrompt.length > 4000 * 4, 'the pressure prompt must exceed the 4k-token estimate')
       await send(page, pressurePrompt, 'E2E-FIRST-REPLY')
       await send(page, 'second compaction settings message', 'E2E-SECOND-REPLY')
-    readHostHandle(h.home)
+      assert.notEqual((await readHostHandle(h.home)).supervisor.pid, firstOwner.supervisor.pid, 'second launch must start a fresh Host')
       const secondPrompt = 'second compaction settings message'
       const before = await waitForRequests(log, (requests) => requests.some((request) => hasUserPrompt(request, secondPrompt)))
       const secondIndex = before.findIndex((request) => hasUserPrompt(request, secondPrompt))
@@ -163,7 +166,7 @@ test('app: automatic compaction fires under configured pressure', { skip }, asyn
       await openWorkspace(page)
       await send(page, pressurePrompt, 'E2E-FIRST-REPLY')
       await send(page, 'second automatic-compaction message', 'E2E-SECOND-REPLY')
-    readHostHandle(h.home)
+      assert.ok((await readHostHandle(h.home)).supervisor.pid, 'Host lock must record an owner')
       const all = await waitForRequests(log, (requests) => requests.some(isCompactionRequest))
       const requests = all.filter(isCompactionRequest)
       assert.ok(requests.length >= 1, 'at least one automatic compaction request must be logged')
