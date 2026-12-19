@@ -20,14 +20,47 @@ export const GRAFANA_READ_TOOLS = [
   'render_grafana_app', 'suggest_loki_alloy_label_config', 'user_info', 'validate_provisioning_file',
 ].map((tool) => `mcp__grafana__${tool}`)
 
+function grafanaJqIsRead(value, depth = 0) {
+  // Only bounded object projections with literal keys and dot-path values.
+  // One nested object level is enough for metadata/resourceVersion shapes;
+  // pipes, functions, environment access and recursive expressions stay out.
+  if (typeof value !== 'string' || value.length > 2000) return false
+  const text = value.trim()
+  if (depth > 1 || !text.startsWith('{') || !text.endsWith('}')) return false
+  const body = text.slice(1, -1)
+  const entries = []
+  let nested = 0
+  let start = 0
+  for (let i = 0; i <= body.length; i++) {
+    if (body[i] === '{') nested++
+    else if (body[i] === '}') nested--
+    else if ((body[i] === ',' && nested === 0) || i === body.length) {
+      entries.push(body.slice(start, i))
+      start = i + 1
+    }
+    if (nested < 0) return false
+  }
+  if (nested !== 0) return false
+  return entries.every((entry) => {
+    const colon = entry.indexOf(':')
+    if (colon < 1 || !/^[a-z_][a-z0-9_]*$/i.test(entry.slice(0, colon).trim())) return false
+    const value = entry.slice(colon + 1).trim()
+    if (/^\.[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)*$/i.test(value)) return true
+    return grafanaJqIsRead(value, depth + 1)
+  })
+}
+
 function grafanaApiArgumentsAreReads(exec) {
   const args = exec.arguments
   if (!args || typeof args !== 'object' || Array.isArray(args)) return false
-  if (Object.keys(args).some((key) => !['endpoint', 'method'].includes(key))) return false
+  if (Object.keys(args).some((key) => !['endpoint', 'method', 'jq'].includes(key))) return false
   if (args.method !== undefined && args.method !== 'GET') return false
   if (typeof args.endpoint !== 'string') return false
-  return args.endpoint === '/api/v1/slos'
+  if (args.jq !== undefined && !grafanaJqIsRead(args.jq)) return false
+  const isSlo = args.endpoint === '/api/v1/slos'
     || /^\/api\/plugins\/grafana-slo-app\/resources\/v1\/slo\/[a-z0-9_-]{1,255}$/i.test(args.endpoint)
+  const isAlertRule = /^\/apis\/rules\.alerting\.grafana\.app\/v0alpha1\/namespaces\/[a-z0-9_-]{1,255}\/alertrules(?:\/[a-z0-9_-]{1,255})?$/i.test(args.endpoint)
+  return isSlo || isAlertRule
 }
 
 // GitHub reads whose nouns the verb rule treats as writes. Other GitHub reads
