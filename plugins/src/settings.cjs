@@ -6,7 +6,7 @@
 // CommonJS on purpose: the bundle's !!js expressions require() it while the
 // context plugin imports it, and Node refuses require() of an ES module that
 // is still loading (ERR_REQUIRE_ESM_RACE_CONDITION).
-const { closeSync, fsyncSync, linkSync, openSync, readFileSync, readdirSync, writeFileSync, mkdirSync, renameSync, statSync, unlinkSync } = require('node:fs')
+const { closeSync, existsSync, fsyncSync, openSync, readFileSync, readdirSync, writeFileSync, mkdirSync, renameSync, rmdirSync, statSync, unlinkSync } = require('node:fs')
 const { randomUUID } = require('node:crypto')
 const { homedir } = require('node:os')
 const { dirname, isAbsolute, join } = require('node:path')
@@ -72,14 +72,18 @@ const SETTINGS_LOCK_WAIT_ARRAY = new Int32Array(new SharedArrayBuffer(4))
 
 function acquireSettingsLock(path) {
   const lockPath = `${path}.lock`
+  const ownerPath = join(lockPath, 'owner')
   for (let attempt = 0; attempt < SETTINGS_LOCK_ATTEMPTS; attempt++) {
     try {
-      const fd = openSync(lockPath, 'wx', 0o600)
+      mkdirSync(lockPath, { mode: 0o700 })
       const token = `${process.pid}:${randomUUID()}`
-      writeFileSync(fd, token)
+      try { writeFileSync(ownerPath, token, { mode: 0o600 }) }
+      catch (error) { try { unlinkSync(ownerPath) } catch {} try { rmdirSync(lockPath) } catch {} throw error }
       return () => {
-        try { if (readFileSync(lockPath, 'utf8') === token) unlinkSync(lockPath) }
-        finally { closeSync(fd) }
+        if (readFileSync(ownerPath, 'utf8') === token) {
+          unlinkSync(ownerPath)
+          rmdirSync(lockPath)
+        }
       }
     } catch (error) {
       if (error?.code !== 'EEXIST') throw error
@@ -102,19 +106,19 @@ function processAlive(pid) {
 function reclaimStaleLock(lockPath) {
   if (Date.now() - statSync(lockPath).mtimeMs <= SETTINGS_LOCK_STALE_MS) return false
   let owner
-  try { owner = readFileSync(lockPath, 'utf8') } catch { return false }
+  try { owner = readFileSync(join(lockPath, 'owner'), 'utf8') } catch { return false }
   const ownerPid = Number(owner.split(':')[0])
   if (!Number.isInteger(ownerPid) || processAlive(ownerPid)) return false
   const claimed = `${lockPath}.${process.pid}.${randomUUID()}.stale`
   renameSync(lockPath, claimed)
-  const movedOwner = readFileSync(claimed, 'utf8')
+  const movedOwner = readFileSync(join(claimed, 'owner'), 'utf8')
   if (movedOwner !== owner) {
     // Restore the different lock without overwriting any newer lock.
-    try { linkSync(claimed, lockPath); unlinkSync(claimed) }
-    catch (error) { if (error?.code !== 'EEXIST') throw error }
+    if (!existsSync(lockPath)) renameSync(claimed, lockPath)
     return false
   }
-  unlinkSync(claimed)
+  unlinkSync(join(claimed, 'owner'))
+  rmdirSync(claimed)
   return true
 }
 

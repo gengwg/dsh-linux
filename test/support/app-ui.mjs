@@ -23,6 +23,7 @@ export const UI = {
 }
 
 export const COMPACTION_UI = {
+  // This workflow intentionally runs the English locale.
   automatic: 'Automatic compaction',
   save: 'Save changes',
   send: 'Send message',

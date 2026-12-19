@@ -126,7 +126,10 @@ window.__ModuleLoader__.load({
     }
 
     const DEFAULT_COMPACTION_FORM = { auto: true, thresholdPercent: '', headroomTokens: '', retainPercent: '' }
-    const compactionErrorText = (error) => error?.status >= 400 && error.status < 500 ? { key: 'compaction.validation' } : { key: 'compaction.error' }
+    const compactionErrorText = (error) => {
+      const validation = error?.status >= 400 && error.status < 500
+      return { key: validation ? 'compaction.validation' : 'compaction.error' }
+    }
     // Display at most six decimal places; the baseline preserves stored values.
     const ratioToPercent = (ratio) => String(Number((ratio * 100).toFixed(6)))
     const policyToForm = (policy) => ({
@@ -255,7 +258,7 @@ window.__ModuleLoader__.load({
         numberRow('headroomTokens', 'compaction.headroom', t('compaction.headroomDescription')),
         numberRow('retainPercent', 'compaction.retain', t('compaction.retainDescription')),
         validation ? h('div', { role: 'alert', style: compactionStyles.error }, t(validation)) : null,
-        error ? h('div', { role: 'alert', style: compactionStyles.error }, error?.key ? t(error.key) : error.text) : null,
+        error ? h('div', { role: 'alert', style: compactionStyles.error }, t(error.key)) : null,
         !initialized && error ? h(Button, { variant: 'outline', disabled: loading || saving, onClick: load }, t('compaction.retry')) : null,
         saved ? h('div', { role: 'status', style: compactionStyles.status }, t('compaction.saved')) : null,
         loading ? h('div', { style: compactionStyles.status }, t('compaction.loading')) : null,
