@@ -110,16 +110,20 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function createCompactionApi() {
+    function createCompactionApi({ timeoutMs = 15_000 } = {}) {
       const request = async (options = {}) => {
-        const response = await fetchDsh(COMPACTION_PATH, options)
-        if (!response.ok) {
-          const value = await response.json().catch(() => ({}))
-          const error = new Error(value.error ?? `HTTP ${response.status}`)
-          error.status = response.status
-          throw error
-        }
-        return response.json()
+        const controller = new AbortController()
+        const timer = setTimeout(() => controller.abort(), timeoutMs)
+        try {
+          const response = await fetchDsh(COMPACTION_PATH, { ...options, signal: controller.signal })
+          if (!response.ok) {
+            const value = await response.json().catch(() => ({}))
+            const error = new Error(value.error ?? `HTTP ${response.status}`)
+            error.status = response.status
+            throw error
+          }
+          return await response.json()
+        } finally { clearTimeout(timer) }
       }
       return {
         get: () => request(),

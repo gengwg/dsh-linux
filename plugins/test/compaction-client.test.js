@@ -38,7 +38,7 @@ async function loadClient(hook = hooks()) {
     __DSH_TRANSPORT__: transport,
     document: { baseURI: 'http://localhost/', head: { append() {} }, createElement: () => ({ dataset: {}, remove() {} }) },
     URL, console, Response,
-    setTimeout, clearTimeout, TextDecoder,
+    setTimeout, clearTimeout, TextDecoder, AbortController,
     window: { __DSH_TRANSPORT__: transport, __ModuleLoader__: { load(definition) { factory = definition.factory } } },
   }
   vm.runInNewContext(readFileSync(new URL('../src/client.js', import.meta.url), 'utf8'), context)
@@ -274,6 +274,31 @@ test('non-JSON HTTP errors retain status and use the localized fallback', async 
   const { module, context } = await loadClient()
   context.__DSH_TRANSPORT__.fetch = async () => new Response('<html>bad gateway</html>', { status: 502 })
   await assert.rejects(module._createCompactionApi().get(), (error) => error.status === 502 && error.message === 'HTTP 502')
+})
+
+test('a stalled compaction request aborts and a later request can retry', async () => {
+  const { module, context } = await loadClient()
+  let calls = 0
+  context.__DSH_TRANSPORT__.fetch = async (_url, options) => {
+    calls += 1
+    if (calls === 1) {
+      return new Promise((_, reject) => { options.signal.addEventListener('abort', () => reject(options.signal.reason)) })
+    }
+    return new Response(JSON.stringify({ auto: true, thresholdRatio: 0.75, headroomTokens: 65536, retainRatio: 0.16 }), { status: 200 })
+  }
+  const api = module._createCompactionApi({ timeoutMs: 1 })
+  await assert.rejects(api.get(), (error) => error.name === 'AbortError')
+  assert.equal((await api.get()).auto, true)
+  assert.equal(calls, 2)
+})
+
+test('a compaction response body that stalls also aborts', async () => {
+  const { module, context } = await loadClient()
+  context.__DSH_TRANSPORT__.fetch = async (_url, options) => ({
+    ok: true,
+    json: () => new Promise((_, reject) => { options.signal.addEventListener('abort', () => reject(options.signal.reason)) }),
+  })
+  await assert.rejects(module._createCompactionApi({ timeoutMs: 1 }).get(), (error) => error.name === 'AbortError')
 })
 
 test('compaction and import APIs prefer the injected transport', async () => {

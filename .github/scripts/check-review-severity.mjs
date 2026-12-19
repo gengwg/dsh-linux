@@ -18,20 +18,24 @@ const QUERY = `query($owner: String!, $repo: String!, $pullNumber: Int!, $cursor
 
 const BLOCKING_BADGE = /!\[[^\]]*\b(high|medium)\b[^\]]*\]\(/i
 const FETCH_TIMEOUT_MS = 30_000 // Bound each CI request to 30 seconds.
+const OVERALL_TIMEOUT_MS = 300_000 // Bound the complete pagination run to five minutes.
 
-export async function collectBlockingThreads({ owner, repo, pullNumber, token, fetchImpl = globalThis.fetch }) {
+export async function collectBlockingThreads({ owner, repo, pullNumber, token, fetchImpl = globalThis.fetch, now = Date.now }) {
   if (!owner || !repo || !Number.isSafeInteger(pullNumber) || !token || !fetchImpl) {
     throw new Error('severity-gate: missing repository, pull request, token, or fetch implementation')
   }
+  const deadline = now() + OVERALL_TIMEOUT_MS
   const blocking = []
   const seen = new Set()
   const seenCursors = new Set()
   let cursor = null
   for (;;) {
+    const remaining = deadline - now()
+    if (remaining <= 0) throw new Error('severity-gate: overall timeout exceeded')
     let response
     try {
       response = await fetchImpl('https://api.github.com/graphql', {
-        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+        signal: AbortSignal.timeout(Math.min(FETCH_TIMEOUT_MS, remaining)),
         method: 'POST',
         headers: {
           authorization: `Bearer ${token}`,
@@ -56,6 +60,7 @@ export async function collectBlockingThreads({ owner, repo, pullNumber, token, f
       }
       throw error
     }
+    if (now() > deadline) throw new Error('severity-gate: overall timeout exceeded')
     if (payload.errors) throw new Error(`severity-gate: ${payload.errors.map((error) => error.message).join('; ')}`)
     const pullRequest = payload.data?.repository?.pullRequest
     if (!pullRequest) throw new Error('severity-gate: pull request not found')

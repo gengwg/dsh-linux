@@ -74,3 +74,20 @@ test('severity gate ignores 100 replies to an originating Low finding', async ()
   assert.deepEqual(await collectBlockingThreads({ owner: 'o', repo: 'r', pullNumber: 128, token: 'token', fetchImpl }), [])
   assert.match(query, /comments\(first: 1\)/)
 })
+
+test('severity gate rejects a final response that completes after its overall deadline', async () => {
+  const times = [0, 299_999, 300_001]
+  const now = () => times.length > 1 ? times.shift() : 300_001
+  const body = { data: { repository: { pullRequest: { reviewThreads: {
+    nodes: [],
+    pageInfo: { hasNextPage: false, endCursor: null },
+  } } } } }
+  let calls = 0
+  const fetchImpl = async () => new Response(JSON.stringify(body), { status: 200 })
+  const countingFetch = async (...args) => { calls += 1; return fetchImpl(...args) }
+  await assert.rejects(
+    collectBlockingThreads({ owner: 'o', repo: 'r', pullNumber: 128, token: 'token', fetchImpl: countingFetch, now }),
+    /severity-gate: overall timeout exceeded/,
+  )
+  assert.equal(calls, 1)
+})
