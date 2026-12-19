@@ -409,13 +409,11 @@ test('cold cross-Workspace moves check activity then set directory and membershi
     ['resolve', 'session'],
     ['activity', 'workspace/session-activity', 'session'],
     ['get', agent.session],
-    ['move', 'session', 'target', 'anchor', dirsSource, undefined],
+    ['move', 'session', 'target', 'anchor', '/source', undefined],
     ['set', '/target'],
     ['clearOrigin', 'session'],
   ])
 })
-
-const dirsSource = '/source'
 
 test('active work rejects before directory or membership writes', async (t) => {
   const runtime = patched(t)
@@ -479,8 +477,7 @@ test('assigned directory recovers a membership-first crash but preserves worktre
 })
 
 test('runtime update writer restores originals after a failed rename', (t) => {
-  const root = mkdtempSync(join(repo, 'runtime', '.session-move-atomic-')
-  )
+  const root = mkdtempSync(join(repo, 'runtime', '.session-move-atomic-'))
   t.after(() => { rmSync(root, { recursive: true, force: true }) })
   const good = join(root, 'good.js')
   const bad = join(root, 'bad.js')
