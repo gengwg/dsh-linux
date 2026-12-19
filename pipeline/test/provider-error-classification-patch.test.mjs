@@ -1,8 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { spawnSync } from 'node:child_process'
 import { PROVIDER_ERROR_CLASSIFICATION_EDITS, patchProviderErrorClassification } from '../../scripts/patch-provider-error-classification.mjs'
 
 const repo = resolve(import.meta.dirname, '../..')
@@ -152,7 +153,17 @@ test('provider error classification patch preserves the original error when roll
   } catch (error) { thrown = error }
   assert.ok(thrown instanceof AggregateError)
   assert.match(thrown.message, /src\/stream.ts/)
+  assert.match(thrown.message, /dev-install\.sh/)
   assert.deepEqual(thrown.errors.map((error) => error.message), ['simulated later write failure', 'simulated rollback failure', 'simulated later write failure'])
+})
+
+test('provider error classification CLI patches when invoked through a symlink', (t) => {
+  const runtime = stage(t)
+  const link = join(runtime, 'patch-provider-error-classification.mjs')
+  symlinkSync(join(repo, 'scripts/patch-provider-error-classification.mjs'), link)
+  const result = spawnSync(process.execPath, [link, runtime], { encoding: 'utf8' })
+  assert.equal(result.status, 0, result.stderr)
+  assert.match(readFileSync(join(runtime, PACKAGE, 'src/stream.ts'), 'utf8'), /request blocked by content filter/)
 })
 
 test('development installs and upgrades apply provider error classification before E2E', () => {

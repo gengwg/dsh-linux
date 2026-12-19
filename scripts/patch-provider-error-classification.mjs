@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -78,13 +78,14 @@ export function patchProviderErrorClassification(runtimeRoot, writeFile = writeF
       try { writeFile(path, originals.get(path)) } catch (rollbackError) { rollbackErrors.push({ path, error: rollbackError }) }
     }
     if (rollbackErrors.length > 0) {
-      throw new AggregateError([error, ...rollbackErrors.map(({ error }) => error)], `Provider patch rollback failed for: ${rollbackErrors.map(({ path }) => path).join(', ')}`)
+      throw new AggregateError([error, ...rollbackErrors.map(({ error }) => error)], `Provider patch rollback failed for: ${rollbackErrors.map(({ path }) => path).join(', ')}; re-run dev-install.sh to restore the runtime`)
     }
     throw error
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+const invoked = process.argv[1] ? realpathSync(resolve(process.argv[1])) : ''
+if (invoked === realpathSync(fileURLToPath(import.meta.url))) {
   const runtimeRoot = resolve(process.argv[2] ?? 'runtime')
   try {
     patchProviderErrorClassification(runtimeRoot)
