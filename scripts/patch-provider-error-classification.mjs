@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 
 const PACKAGE = 'node_modules/@deepseek-ai/dsh-llm-pi-ai'
 const regexEscape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+// OpenRouter wording observed on 0.3.0-rc.4; re-verify both phrases on upstream upgrades.
 const OPENROUTER_BUDGET_WORDING = regexEscape('Org member budget limit exceeded')
 const CONTENT_FILTER_WORDING = regexEscape('request blocked by content filter')
 
