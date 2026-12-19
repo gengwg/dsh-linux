@@ -3,6 +3,8 @@ import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const PACKAGE = 'node_modules/@deepseek-ai/dsh-llm-pi-ai'
+const OPENROUTER_BUDGET_WORDING = 'Org member budget limit exceeded'
+const CONTENT_FILTER_WORDING = 'request blocked by content filter'
 
 export const PROVIDER_ERROR_CLASSIFICATION_EDITS = {
   'src/stream.ts': [
@@ -16,8 +18,8 @@ export const PROVIDER_ERROR_CLASSIFICATION_EDITS = {
   // Only explicit or leading 403s split guardrail failures from genuine AUTH failures.
   // Content-filter rejection stays non-retryable even when its body also mentions authentication.
   const has403 = status === 403 || (status === undefined && LEADING_HTTP_STATUS.exec(message)?.[0] === '403')
-  if (has403 && (isQuotaExceededError(message) || /\\bOrg member budget limit exceeded\\b/i.test(message))) return QUOTA_EXCEEDED_CODE
-  if (has403 && /request blocked by content filter/i.test(message)) return 'INVALID_REQUEST'
+  if (has403 && (isQuotaExceededError(message) || /\\b${OPENROUTER_BUDGET_WORDING}\\b/i.test(message))) return QUOTA_EXCEEDED_CODE
+  if (has403 && /${CONTENT_FILTER_WORDING}/i.test(message)) return 'INVALID_REQUEST'
   if (/\\b403\\b/.test(statusSource)) return 'AUTH'
   if (isQuotaExceededError(message)) return QUOTA_EXCEEDED_CODE`,
     },
@@ -33,8 +35,8 @@ export const PROVIDER_ERROR_CLASSIFICATION_EDITS = {
 \t// Only explicit or leading 403s split guardrail failures from genuine AUTH failures.
 \t// Content-filter rejection stays non-retryable even when its body also mentions authentication.
 \tconst has403 = status === 403 || (status === void 0 && LEADING_HTTP_STATUS.exec(message)?.[0] === "403");
-\tif (has403 && (isQuotaExceededError(message) || /\\bOrg member budget limit exceeded\\b/i.test(message))) return QUOTA_EXCEEDED_CODE;
-\tif (has403 && /request blocked by content filter/i.test(message)) return "INVALID_REQUEST";
+\tif (has403 && (isQuotaExceededError(message) || /\\b${OPENROUTER_BUDGET_WORDING}\\b/i.test(message))) return QUOTA_EXCEEDED_CODE;
+\tif (has403 && /${CONTENT_FILTER_WORDING}/i.test(message)) return "INVALID_REQUEST";
 \tif (/\\b403\\b/.test(statusSource)) return "AUTH";
 \tif (isQuotaExceededError(message)) return QUOTA_EXCEEDED_CODE;`,
     },
