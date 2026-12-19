@@ -19,3 +19,4 @@ node scripts/patch-account-launcher.mjs runtime
 node scripts/patch-session-title.mjs runtime
 node scripts/patch-workspace-activity-order.mjs runtime
 node scripts/patch-model-failover.mjs runtime
+node scripts/patch-provider-error-classification.mjs runtime
