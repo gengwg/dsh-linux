@@ -115,6 +115,14 @@ test('provider error classification patch rejects upstream drift without partial
   assert.deepEqual(snapshot(runtime), before)
 })
 
+test('provider error classification patch rejects an unexpected upstream version', (t) => {
+  const runtime = stage(t)
+  const manifest = join(runtime, PACKAGE, 'package.json')
+  const original = JSON.parse(readFileSync(manifest, 'utf8'))
+  writeFileSync(manifest, `${JSON.stringify({ ...original, version: '0.0.0' }, null, 2)}\n`)
+  assert.throws(() => patchProviderErrorClassification(runtime), /verified against 0\.3\.0-rc\.4, found 0\.0\.0/)
+})
+
 test('provider error classification patch rejects mixed pristine and replacement blocks', (t) => {
   const runtime = stage(t)
   const [edit] = PROVIDER_ERROR_CLASSIFICATION_EDITS['src/stream.ts']

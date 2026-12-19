@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const PACKAGE = 'node_modules/@deepseek-ai/dsh-llm-pi-ai'
+const EXPECTED_VERSION = '0.3.0-rc.4'
 const regexEscape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 // OpenRouter wording observed on 0.3.0-rc.4; re-verify both phrases on upstream upgrades.
 const OPENROUTER_BUDGET_WORDING = regexEscape('Org member budget limit exceeded')
@@ -66,6 +67,7 @@ function transform(text, edits, file, version) {
 export function patchProviderErrorClassification(runtimeRoot, writeFile = writeFileSync) {
   const packageRoot = join(runtimeRoot, PACKAGE)
   const version = JSON.parse(readFileSync(join(packageRoot, 'package.json'), 'utf8')).version
+  if (version !== EXPECTED_VERSION) throw new Error(`${PACKAGE}: verified against ${EXPECTED_VERSION}, found ${version}; re-verify the classifier patch`)
   const updates = new Map()
   const originals = new Map()
   for (const [relative, edits] of Object.entries(PROVIDER_ERROR_CLASSIFICATION_EDITS)) {
