@@ -13,8 +13,9 @@ export const PROVIDER_ERROR_CLASSIFICATION_EDITS = {
   if (isQuotaExceededError(message)) return QUOTA_EXCEEDED_CODE`,
       after: `  const statusSource = status === undefined ? LEADING_HTTP_STATUS.exec(message)?.[0] ?? message : String(status)
   if (/\\b401\\b/.test(statusSource)) return 'AUTH'
-  if (/\\b403\\b/.test(statusSource) && (isQuotaExceededError(message) || /\\bOrg member budget limit exceeded\\b/i.test(message))) return QUOTA_EXCEEDED_CODE
-  if (/\\b403\\b/.test(statusSource) && /request blocked by content filter/i.test(message)) return 'INVALID_REQUEST'
+  const has403 = status === 403 || (status === undefined && LEADING_HTTP_STATUS.exec(message)?.[0] === '403')
+  if (has403 && (isQuotaExceededError(message) || /\\bOrg member budget limit exceeded\\b/i.test(message))) return QUOTA_EXCEEDED_CODE
+  if (has403 && /request blocked by content filter/i.test(message)) return 'INVALID_REQUEST'
   if (/\\b403\\b/.test(statusSource)) return 'AUTH'
   if (isQuotaExceededError(message)) return QUOTA_EXCEEDED_CODE`,
     },
@@ -27,8 +28,9 @@ export const PROVIDER_ERROR_CLASSIFICATION_EDITS = {
 \tif (isQuotaExceededError(message)) return QUOTA_EXCEEDED_CODE;`,
       after: `\tconst statusSource = status === void 0 ? LEADING_HTTP_STATUS.exec(message)?.[0] ?? message : String(status);
 \tif (/\\b401\\b/.test(statusSource)) return "AUTH";
-\tif (/\\b403\\b/.test(statusSource) && (isQuotaExceededError(message) || /\\bOrg member budget limit exceeded\\b/i.test(message))) return QUOTA_EXCEEDED_CODE;
-\tif (/\\b403\\b/.test(statusSource) && /request blocked by content filter/i.test(message)) return "INVALID_REQUEST";
+\tconst has403 = status === 403 || (status === void 0 && LEADING_HTTP_STATUS.exec(message)?.[0] === "403");
+\tif (has403 && (isQuotaExceededError(message) || /\\bOrg member budget limit exceeded\\b/i.test(message))) return QUOTA_EXCEEDED_CODE;
+\tif (has403 && /request blocked by content filter/i.test(message)) return "INVALID_REQUEST";
 \tif (/\\b403\\b/.test(statusSource)) return "AUTH";
 \tif (isQuotaExceededError(message)) return QUOTA_EXCEEDED_CODE;`,
     },
@@ -38,9 +40,12 @@ export const PROVIDER_ERROR_CLASSIFICATION_EDITS = {
 function transform(text, edits, file) {
   for (const edit of edits) {
     const count = text.split(edit.before).length - 1
-    if (count === 1) text = text.replace(edit.before, edit.after)
-    else if (count === 0 && text.split(edit.after).length - 1 === 1) continue
-    else throw new Error(`${file}: provider error classification ${edit.name} anchor did not match exactly once`)
+    const afterCount = text.split(edit.after).length - 1
+    if (count === 0 && afterCount === 1) continue
+    if (count === 0 && afterCount > 1) throw new Error(`${file}: ${edit.name} replacement matched ${afterCount} times`)
+    if (count === 0) throw new Error(`${file}: ${edit.name} anchor not found`)
+    if (count > 1) throw new Error(`${file}: ${edit.name} anchor matched ${count} times`)
+    text = text.replace(edit.before, edit.after)
   }
   return text
 }

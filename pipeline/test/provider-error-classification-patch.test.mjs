@@ -47,6 +47,8 @@ test('provider error patch classifies guardrails without hiding ordinary authent
   const budget = '403: {"message":"Org member budget limit exceeded (daily limit). Contact your org admin. $1.01 of $1.00 used; resets 2030-01-01T00:00:00.000Z.","code":403}'
   assert.equal(classifyPiAiError(budget, 403), 'QUOTA')
   assert.equal(classifyPiAiError('403: {"message":"Another service budget limit exceeded","code":403}', 403), 'AUTH')
+  assert.equal(classifyPiAiError('request 403: Org member budget limit exceeded'), 'AUTH')
+  assert.equal(classifyPiAiError('request 403: Request blocked by content filter'), 'AUTH')
   assert.equal(classifyPiAiError('401: {"message":"Org member budget limit exceeded (daily limit).","code":401}', 401), 'AUTH')
   assert.equal(classifyPiAiError('403: invalid API key', 403), 'AUTH')
   assert.equal(classifyPiAiError('401: invalid API key', 401), 'AUTH')
@@ -92,7 +94,7 @@ test('provider error classification patch rejects duplicated patched text', (t) 
   const [edit] = PROVIDER_ERROR_CLASSIFICATION_EDITS['src/stream.ts']
   const changed = join(runtime, PACKAGE, 'src/stream.ts')
   writeFileSync(changed, readFileSync(changed, 'utf8').replace(edit.before, `${edit.after}\n${edit.after}`))
-  assert.throws(() => patchProviderErrorClassification(runtime), /guardrail failure ordering anchor did not match exactly once/)
+  assert.throws(() => patchProviderErrorClassification(runtime), /replacement matched 2 times/)
 })
 
 test('provider error classification patch rejects upstream drift without partial writes', (t) => {
@@ -100,7 +102,7 @@ test('provider error classification patch rejects upstream drift without partial
   const changed = join(runtime, PACKAGE, 'src/stream.ts')
   writeFileSync(changed, readFileSync(changed, 'utf8').replace('  const statusSource =', '  const changedStatusSource ='))
   const before = snapshot(runtime)
-  assert.throws(() => patchProviderErrorClassification(runtime), /guardrail failure ordering anchor did not match exactly once/)
+  assert.throws(() => patchProviderErrorClassification(runtime), /guardrail failure ordering anchor not found/)
   assert.deepEqual(snapshot(runtime), before)
 })
 
