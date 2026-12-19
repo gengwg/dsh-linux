@@ -1,4 +1,4 @@
-// Guardrail failures through real headless dsh and a local OpenAI-compatible endpoint.
+// Guardrail and budget/quota failures through real headless dsh and a local OpenAI-compatible endpoint.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -11,8 +11,9 @@ const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-headless', 'dsh-linu
 async function runGuardrail(message) {
   const h = makeHome({ bundles: BUNDLES })
   const log = join(h.home, 'requests.jsonl')
-  const llm = await startMockLlm({ rules: [{ when: () => true, reply: { error: { status: 403, message, code: 403 } } }], log })
+  let llm
   try {
+    llm = await startMockLlm({ rules: [{ when: () => true, reply: { error: { status: 403, message, code: 403 } } }], log })
     writeFileSync(join(h.dir, 'cordis.patch.yml'), mockProviderPatch(llm.url))
     const result = await runDsh(h, ['--json', 'trigger guardrail'], {
       env: {
@@ -23,13 +24,15 @@ async function runGuardrail(message) {
       },
     })
     assert.equal(result.code, 1, result.stderr)
-    const events = result.stdout.trim().split('\n').filter(Boolean).map(JSON.parse)
+    const events = result.stdout.trim().split('\n').filter(Boolean).map((line) => {
+      try { return JSON.parse(line) } catch { throw new Error(`non-JSON stdout line: ${line}\nfull stdout:\n${result.stdout}`) }
+    })
     const final = events.find((event) => event.type === 'final')
     assert.ok(final, `no final event in stdout:\n${result.stdout}`)
     const requests = mainAgentRequests(readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse))
     return { final, requestCount: requests.length }
   } finally {
-    await llm.close()
+    await llm?.close()
     h.cleanup()
   }
 }
