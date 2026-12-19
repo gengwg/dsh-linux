@@ -22,7 +22,7 @@ export const GRAFANA_READ_TOOLS = [
 
 function grafanaJqIsRead(value, depth = 0) {
   // Only bounded object projections with literal keys and dot-path values.
-  // One nested object level is enough for metadata/resourceVersion shapes;
+  // One nested object level inside the outer object is enough for metadata/resourceVersion shapes;
   // pipes, functions, environment access and recursive expressions stay out.
   if (typeof value !== 'string' || value.length > 2000) return false
   const text = value.trim()
@@ -44,9 +44,9 @@ function grafanaJqIsRead(value, depth = 0) {
   return entries.every((entry) => {
     const colon = entry.indexOf(':')
     if (colon < 1 || !/^[a-z_][a-z0-9_]*$/i.test(entry.slice(0, colon).trim())) return false
-    const value = entry.slice(colon + 1).trim()
-    if (/^\.[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)*$/i.test(value)) return true
-    return grafanaJqIsRead(value, depth + 1)
+    const entryValue = entry.slice(colon + 1).trim()
+    if (/^\.[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)*$/i.test(entryValue)) return true
+    return grafanaJqIsRead(entryValue, depth + 1)
   })
 }
 
