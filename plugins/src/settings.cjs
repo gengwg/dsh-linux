@@ -6,7 +6,7 @@
 // CommonJS on purpose: the bundle's !!js expressions require() it while the
 // context plugin imports it, and Node refuses require() of an ES module that
 // is still loading (ERR_REQUIRE_ESM_RACE_CONDITION).
-const { closeSync, fsyncSync, openSync, readFileSync, writeFileSync, mkdirSync, renameSync, statSync, unlinkSync } = require('node:fs')
+const { closeSync, fsyncSync, openSync, readFileSync, readdirSync, writeFileSync, mkdirSync, renameSync, statSync, unlinkSync } = require('node:fs')
 const { randomUUID } = require('node:crypto')
 const { homedir } = require('node:os')
 const { dirname, isAbsolute, join } = require('node:path')
@@ -75,7 +75,7 @@ function acquireSettingsLock(path) {
   for (let attempt = 0; attempt < SETTINGS_LOCK_ATTEMPTS; attempt++) {
     try {
       const fd = openSync(lockPath, 'wx', 0o600)
-      const token = randomUUID()
+      const token = `${process.pid}:${randomUUID()}`
       writeFileSync(fd, token)
       return () => {
         try { if (readFileSync(lockPath, 'utf8') === token) unlinkSync(lockPath) }
@@ -104,7 +104,7 @@ function processAlive(pid) {
 }
 
 function backupCorruptSettings(path) {
-  const backup = `${path}.corrupt`
+  const backup = `${path}.corrupt-${Date.now()}-${randomUUID()}`
   const tmp = `${backup}.tmp`
   const fd = openSync(tmp, 'w', 0o600)
   try {
@@ -114,6 +114,9 @@ function backupCorruptSettings(path) {
   renameSync(tmp, backup)
   const directory = openSync(dirname(path), 'r')
   try { fsyncSync(directory) } finally { closeSync(directory) }
+  const backups = readdirSync(dirname(path)).filter((file) => file.startsWith('settings.json.corrupt-'))
+  backups.sort((a, b) => statSync(join(dirname(path), a)).mtimeMs - statSync(join(dirname(path), b)).mtimeMs)
+  for (const old of backups.slice(0, Math.max(0, backups.length - 3))) unlinkSync(join(dirname(path), old))
   // This shared module has no Cordis logger; the shell and Host both use console.warn.
   console.warn(`dsh-linux: moved unreadable settings.json to ${backup}`)
 }
@@ -159,6 +162,7 @@ function defaultModel(env = process.env) {
 
 const DEFAULT_COMPACTION_SETTINGS = Object.freeze({ auto: true, thresholdRatio: 0.75, headroomTokens: 65536, retainRatio: 0.16 })
 const COMPACTION_FIELDS = ['auto', 'thresholdRatio', 'headroomTokens', 'retainRatio']
+const MAX_HEADROOM_TOKENS = 1_000_000
 class CompactionSettingsValidationError extends TypeError {}
 const SETTINGS_LOCK_ATTEMPTS = 10
 const SETTINGS_LOCK_WAIT_MS = 1
@@ -179,8 +183,8 @@ function validateCompactionSettings(value) {
       throw new CompactionSettingsValidationError(`compaction ${key} must be a number in (0, 1]`)
     }
   }
-  if (!Number.isInteger(value.headroomTokens) || value.headroomTokens < 1) {
-    throw new CompactionSettingsValidationError('compaction headroomTokens must be a positive integer')
+  if (!Number.isSafeInteger(value.headroomTokens) || value.headroomTokens < 1 || value.headroomTokens > MAX_HEADROOM_TOKENS) {
+    throw new CompactionSettingsValidationError('compaction headroomTokens must be a positive integer no greater than 1000000')
   }
   if (value.retainRatio >= value.thresholdRatio) throw new CompactionSettingsValidationError('compaction retainRatio must be less than thresholdRatio')
   return {

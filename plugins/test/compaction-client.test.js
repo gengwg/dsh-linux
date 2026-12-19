@@ -186,7 +186,7 @@ test('read and write failures are visible without a saved claim', async () => {
   await flush()
   assert.equal(readHook.states[1], false)
   assert.equal(readHook.states[3], false)
-  assert.equal(readHook.states[4], 'compaction.error')
+  assert.deepEqual(JSON.parse(JSON.stringify(readHook.states[4])), { key: 'compaction.error' })
   assert.doesNotMatch(text(tree), /compaction.saved/)
 
   const writeHook = hooks({ 0: FORM, 1: false, 5: true })
@@ -195,7 +195,7 @@ test('read and write failures are visible without a saved claim', async () => {
   one(rendered, (node) => node.props?.variant === 'primary').props.onClick()
   await flush()
   assert.equal(writeHook.states[3], false)
-  assert.equal(writeHook.states[4], 'compaction.error')
+  assert.deepEqual(JSON.parse(JSON.stringify(writeHook.states[4])), { key: 'compaction.error' })
   assert.doesNotMatch(text(rendered), /compaction.saved/)
 })
 

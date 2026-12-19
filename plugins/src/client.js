@@ -126,10 +126,9 @@ window.__ModuleLoader__.load({
     }
 
     const DEFAULT_COMPACTION_FORM = { auto: true, thresholdPercent: '', headroomTokens: '', retainPercent: '' }
-    const compactionErrorText = (error) => error?.status >= 400 && error.status < 500 ? error.message : 'compaction.error'
-    const ratioToPercent = (ratio) => {
-      return String(Number((ratio * 100).toFixed(6)))
-    }
+    const compactionErrorText = (error) => error?.status >= 400 && error.status < 500 ? { text: error.message } : { key: 'compaction.error' }
+    // Display at most six decimal places; the baseline preserves stored values.
+    const ratioToPercent = (ratio) => String(Number((ratio * 100).toFixed(6)))
     const policyToForm = (policy) => ({
       auto: policy.auto,
       thresholdPercent: ratioToPercent(policy.thresholdRatio),
@@ -153,7 +152,7 @@ window.__ModuleLoader__.load({
     const compactionValidation = (form) => {
       if (!validPercent(form.thresholdPercent) || !validPercent(form.retainPercent)) return 'compaction.validation'
       const headroom = form.headroomTokens.trim()
-      if (!Number.isSafeInteger(Number(headroom)) || Number(headroom) < 1 || !/^\d+$/.test(headroom)) return 'compaction.validation'
+      if (!Number.isSafeInteger(Number(headroom)) || Number(headroom) < 1 || Number(headroom) > 1_000_000 || !/^\d+$/.test(headroom)) return 'compaction.validation'
       if (Number(form.retainPercent) >= Number(form.thresholdPercent)) return 'compaction.validation'
       return ''
     }
@@ -256,7 +255,7 @@ window.__ModuleLoader__.load({
         numberRow('headroomTokens', 'compaction.headroom', t('compaction.headroomDescription')),
         numberRow('retainPercent', 'compaction.retain', t('compaction.retainDescription')),
         validation ? h('div', { role: 'alert', style: compactionStyles.error }, t(validation)) : null,
-        error ? h('div', { role: 'alert', style: compactionStyles.error }, String(error).startsWith('compaction.') ? t(error) : error) : null,
+        error ? h('div', { role: 'alert', style: compactionStyles.error }, error?.key ? t(error.key) : error.text) : null,
         !initialized && error ? h(Button, { variant: 'outline', disabled: loading || saving, onClick: load }, t('compaction.retry')) : null,
         saved ? h('div', { role: 'status', style: compactionStyles.status }, t('compaction.saved')) : null,
         loading ? h('div', { style: compactionStyles.status }, t('compaction.loading')) : null,

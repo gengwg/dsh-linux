@@ -46,6 +46,7 @@ test('GET surfaces an invalid stored policy instead of presenting it as valid', 
     const result = await responseJson(await fetch(request('GET')))
     assert.equal(result.status, 200)
     assert.equal(result.body.invalid, true)
+    assert.equal(result.body.auto, false)
     assert.match(result.body.warning, /invalid stored compaction settings/i)
   } finally { h.cleanup() }
 })

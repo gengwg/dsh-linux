@@ -28,9 +28,19 @@ async function setInput(page, label, value) {
 }
 
 async function send(page, prompt, reply) {
+  await page.waitFor('!!document.querySelector("[contenteditable=true]")', { what: 'the composer before sending', timeoutMs: 90_000 })
   await page.typeInto('[contenteditable=true]', prompt)
   assert.ok(await page.evaluate(clickExpr('Send message')))
   await page.waitFor(`document.body.innerText.includes(${JSON.stringify(reply)})`, { what: reply })
+}
+
+async function waitForIdle(client, timeoutMs = 15000) {
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    if ((await client.listRunning()).length === 0) return
+    if (Date.now() >= deadline) throw new Error(`session did not become idle within ${timeoutMs}ms`)
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
 }
 
 test('app: compaction settings save and drive a fresh Host', { skip }, async () => {
@@ -90,11 +100,7 @@ test('app: compaction settings save and drive a fresh Host', { skip }, async () 
     await send(page, 'second compaction settings message', 'E2E-SECOND-REPLY')
     const handle = JSON.parse(readFileSync(join(h.home, '.local/state/dsh-linux/host/lock/owner.json'), 'utf8'))
     const client = createHostClient(handle.url)
-    for (let i = 0; i < 50; i++) {
-      if ((await client.listRunning()).length === 0) break
-      await new Promise((resolve) => setTimeout(resolve, 100))
-    }
-    assert.deepEqual(await client.listRunning(), [], 'the session must be idle before checking for automatic compaction')
+    await waitForIdle(client)
     const before = readJsonl(log)
     // The second reply proves its request reached the provider. Any automatic
     // pre-step compaction would have completed before that request, not later.
@@ -108,6 +114,29 @@ test('app: compaction settings save and drive a fresh Host', { skip }, async () 
     assert.equal(compactionRequests.length, 1)
     // The mock adapter maps maxTokens to max_completion_tokens without clamping.
     assert.equal(compactionRequests[0].max_completion_tokens, 32768)
+
+    // Positive control: enabling auto and replacing the Host must trigger the
+    // same pressure prompt without another manual /compact command.
+    await page.press(',', { code: 'Comma', keyCode: 188, modifiers: MODIFIERS.CTRL })
+    await setInput(page, 'Trigger at context window', 1)
+    await setInput(page, 'Keep recent context', 0.5)
+    await page.waitFor(`${switchButton}.getAttribute('aria-checked') === 'false'`, { what: 'the saved manual-only policy' })
+    await page.evaluate(`${switchButton}.click()`)
+    await page.waitFor(`${saveButton}.disabled === false`, { what: 'automatic compaction to enable Save' })
+    await page.evaluate(`${saveButton}.click()`)
+    await page.waitFor('document.body.innerText.includes("Saved. Quit DSH with Stop tasks and quit")', { what: 'automatic policy saved' })
+    await app.kill()
+    app = null
+    app = await launchApp({ env, command: appCommand })
+    page = await app.attach((url) => url.startsWith('http://127.0.0.1'))
+    await openWorkspace(page)
+    await page.waitFor('!!document.querySelector("[contenteditable=true]")', { what: 'the composer after automatic compaction starts', timeoutMs: 90_000 })
+    await send(page, pressurePrompt, 'E2E-FIRST-REPLY')
+    await send(page, 'second compaction settings message', 'E2E-SECOND-REPLY')
+    const enabledHandle = JSON.parse(readFileSync(join(h.home, '.local/state/dsh-linux/host/lock/owner.json'), 'utf8'))
+    await waitForIdle(createHostClient(enabledHandle.url))
+    const enabledRequests = readJsonl(log).filter(isCompactionRequest)
+    assert.ok(enabledRequests.length >= 2, 'automatic compaction must fire under the configured pressure')
   } finally {
     if (app) await app.kill()
     await llm.close()

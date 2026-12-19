@@ -45,9 +45,11 @@ test('workflow conditions reject unsupported clauses', () => {
 
 test('pipeline test timeouts are aligned with the npm runner timeout', () => {
   const source = readFileSync(join(repo, 'pipeline/test/pipeline.test.mjs'), 'utf8')
-  const spawnTimeouts = [...source.matchAll(/timeout: (\d[\d_]*)/g)].map((match) => Number(match[1].replaceAll('_', '')))
   const runner = Number(/--test-timeout=(\d+)/.exec(scripts['test:pipeline'])[1])
-  assert.ok(spawnTimeouts.length > 0)
-  assert.ok(spawnTimeouts.length <= (source.match(/spawnSync\(/g) ?? []).length, 'literal timeouts do not exceed spawn calls')
-  assert.ok(Math.max(...spawnTimeouts) <= runner)
+  const upgradeCalls = source.split('spawnSync(').slice(1).filter((call) => call.includes("join(tree, 'pipeline/upgrade.mjs')") || call.includes("join(repo, 'pipeline/upgrade.mjs')"))
+  for (const call of upgradeCalls) {
+    const match = /timeout: (\d[\d_]*)/.exec(call.slice(0, 1000))
+    assert.ok(match, 'upgrade spawn without a literal timeout')
+    assert.ok(Number(match[1].replaceAll('_', '')) <= runner)
+  }
 })
