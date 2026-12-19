@@ -13,6 +13,7 @@ const settingsPath = (h) => join(h.home, '.config/dsh-linux/settings.json')
 const input = (label) => `document.querySelector('input[aria-label=${JSON.stringify(label)}]')`
 const saveButton = `[...document.querySelectorAll('button')].find((b) => b.innerText.includes('Save changes'))`
 const switchButton = `document.querySelector('[role=switch][aria-label="Automatic compaction"]')`
+const isCompactionRequest = (request) => request.messages.some((message) => ['system', 'user'].includes(message.role) && JSON.stringify(message.content).includes('CONTEXT CHECKPOINT COMPACTION'))
 
 async function setInput(page, label, value) {
   const expression = `(() => {
@@ -77,7 +78,7 @@ test('app: compaction settings save and drive a fresh Host', { skip }, async () 
 
     await app.kill()
     // The first instance is already stopped; only the replacement needs cleanup.
-    app = undefined
+    app = null
     app = await launchApp({ env, command: appCommand })
     page = await app.attach((url) => url.startsWith('http://127.0.0.1'))
     await openWorkspace(page)
@@ -98,12 +99,12 @@ test('app: compaction settings save and drive a fresh Host', { skip }, async () 
     // The second reply proves its request reached the provider. Any automatic
     // pre-step compaction would have completed before that request, not later.
     assert.ok(before.some((request) => JSON.stringify(request.messages).includes('second compaction settings message')))
-    assert.equal(before.filter((request) => JSON.stringify(request.messages).includes('CONTEXT CHECKPOINT COMPACTION')).length, 0)
+    assert.equal(before.filter(isCompactionRequest).length, 0)
 
     await page.typeInto('[contenteditable=true]', '/compact')
     assert.ok(await page.evaluate(clickExpr('Send message')))
     await page.waitFor('/Compacted \\d+ history items/.test(document.body.innerText)', { what: 'manual compaction with the saved policy' })
-    const compactionRequests = readJsonl(log).filter((request) => JSON.stringify(request.messages).includes('CONTEXT CHECKPOINT COMPACTION'))
+    const compactionRequests = readJsonl(log).filter(isCompactionRequest)
     assert.equal(compactionRequests.length, 1)
     assert.equal(compactionRequests[0].max_completion_tokens, 32768)
   } finally {

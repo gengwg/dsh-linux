@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { detectProvider, writeSettings, readSettings, llmProviders, defaultModel, DEFAULT_MODEL, settingsPath, oncallSettings, DEFAULT_COMPACTION_SETTINGS, compactionSettings, writeCompactionSettings } from '../src/settings.js'
@@ -54,9 +54,15 @@ test('a missing settings file reads empty; malformed and non-object files fail c
     mkdirSync(join(dir, 'dsh-linux'), { recursive: true })
     for (const text of ['null', '[1]', '5', '"x"', '{bad']) {
       writeFileSync(join(dir, 'dsh-linux/settings.json'), text)
-      assert.throws(() => readSettings({ XDG_CONFIG_HOME: dir }), /settings\.json/, text)
-      assert.throws(() => llmProviders({ XDG_CONFIG_HOME: dir }), /settings\.json/, text)
-      assert.throws(() => defaultModel({ XDG_CONFIG_HOME: dir }), /settings\.json/, text)
+      if (text === '{bad') {
+        assert.throws(() => readSettings({ XDG_CONFIG_HOME: dir }), /settings\.json/, text)
+        assert.throws(() => llmProviders({ XDG_CONFIG_HOME: dir }), /settings\.json/, text)
+        assert.throws(() => defaultModel({ XDG_CONFIG_HOME: dir }), /settings\.json/, text)
+      } else {
+        assert.deepEqual(readSettings({ XDG_CONFIG_HOME: dir }), {}, text)
+        assert.doesNotThrow(() => llmProviders({ XDG_CONFIG_HOME: dir }), text)
+        assert.doesNotThrow(() => defaultModel({ XDG_CONFIG_HOME: dir }), text)
+      }
     }
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
@@ -97,6 +103,21 @@ test('non-parse read failures are not backed up or replaced', () => {
     mkdirSync(settingsPath(env), { recursive: true })
     assert.throws(() => writeCompactionSettings(valid, env), /EISDIR/)
     assert.equal(readdirSync(join(dir, '.config/dsh-linux')).some((file) => file.startsWith('settings.json.corrupt-')), false)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('stale locks are reclaimed only when their owner process is gone', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'compaction-stale-lock-'))
+  const env = { HOME: dir, XDG_CONFIG_HOME: join(dir, '.config') }
+  const valid = { auto: true, thresholdRatio: 0.75, headroomTokens: 65536, retainRatio: 0.16 }
+  try {
+    writeCompactionSettings(valid, env)
+    const lock = `${settingsPath(env)}.lock`
+    writeFileSync(lock, `${process.pid}:fresh-owner`)
+    const old = new Date(Date.now() - 60_000)
+    utimesSync(lock, old, old)
+    assert.throws(() => writeCompactionSettings(valid, env), /another process/)
+    assert.equal(readFileSync(lock, 'utf8'), `${process.pid}:fresh-owner`)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 

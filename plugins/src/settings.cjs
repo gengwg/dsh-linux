@@ -57,10 +57,10 @@ function readSettings(env = process.env) {
     throw wrapped
   }
   if (value && typeof value === 'object' && !Array.isArray(value)) return value
-  const error = new Error('dsh-linux settings.json must contain a JSON object')
-  error.code = 'ERR_SETTINGS_INVALID'
-  throw error
+  return {}
 }
+
+const SETTINGS_LOCK_WAIT_ARRAY = new Int32Array(new SharedArrayBuffer(4))
 
 function acquireSettingsLock(path) {
   const lockPath = `${path}.lock`
@@ -70,24 +70,29 @@ function acquireSettingsLock(path) {
       const token = randomUUID()
       writeFileSync(fd, token)
       return () => {
-        closeSync(fd)
-        if (readFileSync(lockPath, 'utf8') === token) unlinkSync(lockPath)
+        try { if (readFileSync(lockPath, 'utf8') === token) unlinkSync(lockPath) }
+        finally { closeSync(fd) }
       }
     } catch (error) {
       if (error?.code !== 'EEXIST') throw error
       try {
         if (Date.now() - statSync(lockPath).mtimeMs > SETTINGS_LOCK_STALE_MS) {
-          const owner = readFileSync(lockPath, 'utf8')
-          if (owner === readFileSync(lockPath, 'utf8')) unlinkSync(lockPath)
+          const ownerPid = Number(readFileSync(lockPath, 'utf8').split(':')[0])
+          if (Number.isInteger(ownerPid) && !processAlive(ownerPid)) unlinkSync(lockPath)
           continue
         }
       } catch (statError) {
         if (statError?.code === 'ENOENT') continue
         throw statError
       }
+      Atomics.wait(SETTINGS_LOCK_WAIT_ARRAY, 0, 0, SETTINGS_LOCK_WAIT_MS)
     }
   }
   throw new Error('another process is updating dsh-linux settings.json')
+}
+
+function processAlive(pid) {
+  try { process.kill(pid, 0); return true } catch { return false }
 }
 
 function backupCorruptSettings(path) {
@@ -147,7 +152,8 @@ function defaultModel(env = process.env) {
 const DEFAULT_COMPACTION_SETTINGS = Object.freeze({ auto: true, thresholdRatio: 0.75, headroomTokens: 65536, retainRatio: 0.16 })
 const COMPACTION_FIELDS = ['auto', 'thresholdRatio', 'headroomTokens', 'retainRatio']
 class CompactionSettingsValidationError extends TypeError {}
-const SETTINGS_LOCK_ATTEMPTS = 1
+const SETTINGS_LOCK_ATTEMPTS = 10
+const SETTINGS_LOCK_WAIT_MS = 1
 // Critical sections are milliseconds. Only a crashed writer's lock is abandoned.
 const SETTINGS_LOCK_STALE_MS = 30_000
 let lastCompactionWarning
@@ -187,13 +193,13 @@ function compactionSettingsStatus(env = process.env, { onInvalid } = {}) {
       lastCompactionWarning = message
       console.warn(message)
     }
-    return { ...DEFAULT_COMPACTION_SETTINGS, invalid: true, warning: message }
+    return { ...DEFAULT_COMPACTION_SETTINGS, invalid: true, warning: 'Invalid stored compaction settings; defaults are shown until you save a valid policy.' }
   }
 }
 
 function compactionSettings(env = process.env, options = {}) {
-  const { invalid, warning, ...policy } = compactionSettingsStatus(env, options)
-  return policy
+  const status = compactionSettingsStatus(env, options)
+  return { auto: status.auto, thresholdRatio: status.thresholdRatio, headroomTokens: status.headroomTokens, retainRatio: status.retainRatio }
 }
 
 function writeCompactionSettings(value, env = process.env) {

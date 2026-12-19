@@ -48,5 +48,6 @@ test('pipeline test timeouts are aligned with the npm runner timeout', () => {
   const spawnTimeouts = [...source.matchAll(/timeout: (\d[\d_]*)/g)].map((match) => Number(match[1].replaceAll('_', '')))
   const runner = Number(/--test-timeout=(\d+)/.exec(scripts['test:pipeline'])[1])
   assert.ok(spawnTimeouts.length > 0)
+  assert.equal(spawnTimeouts.length, (source.match(/spawnSync\(/g) ?? []).length, 'every spawnSync call has a literal timeout')
   assert.ok(Math.max(...spawnTimeouts) <= runner)
 })

@@ -152,7 +152,8 @@ window.__ModuleLoader__.load({
     }
     const compactionValidation = (form) => {
       if (!validPercent(form.thresholdPercent) || !validPercent(form.retainPercent)) return 'compaction.validation'
-      if (!Number.isSafeInteger(Number(form.headroomTokens)) || Number(form.headroomTokens) < 1 || !/^\d+$/.test(form.headroomTokens.trim())) return 'compaction.validation'
+      const headroom = form.headroomTokens.trim()
+      if (!Number.isSafeInteger(Number(headroom)) || Number(headroom) < 1 || !/^\d+$/.test(headroom)) return 'compaction.validation'
       if (Number(form.retainPercent) >= Number(form.thresholdPercent)) return 'compaction.validation'
       return ''
     }
@@ -225,15 +226,17 @@ window.__ModuleLoader__.load({
         setSaved(false)
         setError('')
         api.put(formToPolicy(form, baseline.current)).then((result) => {
+          if (!mounted.current) return
           const loaded = policyToForm(result.compaction)
           baseline.current = { policy: result.compaction, form: loaded }
           setForm(loaded)
           setSaved(true)
         }).catch((cause) => {
+          if (!mounted.current) return
           setError(compactionErrorText(cause))
         }).finally(() => {
           pending.current = false
-          setSaving(false)
+          if (mounted.current) setSaving(false)
         })
       }
       const numberRow = (field, label, suffix) => h('div', { style: compactionStyles.row },
