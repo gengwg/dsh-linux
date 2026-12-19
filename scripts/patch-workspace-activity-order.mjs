@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 
 const PACKAGE = 'node_modules/@deepseek-ai/dsh-client-ui-workspace'
 const EXPECTED = {
-  // Older accepted states are handed to the Session move patch next; the current final state is verified by its own hash.
+  // Older accepted states are handed to the Session move patch next; update these hash lists whenever that patch changes the client bundle.
   'src/client/rows/WorkspaceBrowser.tsx': {
     pristine: 'f5f2a8dec1b759d785503054d2a51fbbb8fdf2f5899c27b99838feeb0d516f2e',
     intermediate: ['54d476272453427043ada14b8ff444e80ccc2c9a466abc74113ffb298aaaacfc', '9769b4d4ac80f35f31aa2d9c51aaa2e7d9cd35ff0c47e323d22ae3007858869b'],
