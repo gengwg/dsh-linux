@@ -40,11 +40,15 @@ test('provider error patch classifies guardrails without hiding ordinary authent
   const path = join(runtime, PACKAGE, 'lib/classifier-test.mjs')
   writeFileSync(path, `${readFileSync(join(runtime, PACKAGE, 'lib/index.js'), 'utf8')}\nexport { classifyPiAiError };\n`)
   const { classifyPiAiError } = await import(pathToFileURL(path).href)
+  const source = readFileSync(join(runtime, PACKAGE, 'src/stream.ts'), 'utf8')
+  assert.ok(source.includes('/\\bOrg member budget limit exceeded\\b/i'))
+  assert.ok(source.includes('/request blocked by content filter/i'))
 
   const contentFilter = '403: {"message":"Request blocked by content filter: Content filter redaction would produce invalid tool call arguments","code":403}'
   assert.equal(classifyPiAiError(contentFilter, 403), 'INVALID_REQUEST')
   assert.equal(classifyPiAiError(contentFilter), 'INVALID_REQUEST')
   assert.equal(classifyPiAiError('403: {"message":"Request blocked by content filter: invalid_api_key","code":403}', 403), 'INVALID_REQUEST')
+  assert.equal(classifyPiAiError('403: {"message":"Org member budget limit exceeded: Request blocked by content filter","code":403}', 403), 'INVALID_REQUEST')
 
   const budget = '403: {"message":"Org member budget limit exceeded (daily limit). Contact your org admin. $1.01 of $1.00 used; resets 2030-01-01T00:00:00.000Z.","code":403}'
   assert.equal(classifyPiAiError(budget, 403), 'QUOTA')
@@ -105,7 +109,16 @@ test('provider error classification patch rejects upstream drift without partial
   writeFileSync(changed, readFileSync(changed, 'utf8').replace('  const statusSource =', '  const changedStatusSource ='))
   const before = snapshot(runtime)
   assert.throws(() => patchProviderErrorClassification(runtime), /guardrail failure ordering anchor not found/)
+  assert.throws(() => patchProviderErrorClassification(runtime), /0\.3\.0-rc\.4/)
   assert.deepEqual(snapshot(runtime), before)
+})
+
+test('provider error classification patch rejects mixed pristine and replacement blocks', (t) => {
+  const runtime = stage(t)
+  const [edit] = PROVIDER_ERROR_CLASSIFICATION_EDITS['src/stream.ts']
+  const changed = join(runtime, PACKAGE, 'src/stream.ts')
+  writeFileSync(changed, readFileSync(changed, 'utf8').replace(edit.before, `${edit.before}\n${edit.after}`))
+  assert.throws(() => patchProviderErrorClassification(runtime), /mixed pristine and replacement blocks/)
 })
 
 test('provider error classification patch rolls back earlier writes when a later write fails', (t) => {

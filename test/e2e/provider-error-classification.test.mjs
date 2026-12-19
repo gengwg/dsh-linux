@@ -15,7 +15,12 @@ async function runGuardrail(message) {
   try {
     writeFileSync(join(h.dir, 'cordis.patch.yml'), mockProviderPatch(llm.url))
     const result = await runDsh(h, ['--json', 'trigger guardrail'], {
-      env: { DSH_LINUX_ENGRAM: vendorEngram, DSH_LINUX_MCP_GRAFANA: vendorGrafana },
+      env: {
+        DSH_LINUX_ENGRAM: vendorEngram,
+        DSH_LINUX_ENGRAM_BIN: vendorEngram,
+        DSH_LINUX_MCP_GRAFANA: vendorGrafana,
+        DSH_LINUX_MCP_GRAFANA_BIN: vendorGrafana,
+      },
     })
     assert.equal(result.code, 1, result.stderr)
     const events = result.stdout.trim().split('\n').filter(Boolean).map(JSON.parse)
@@ -41,5 +46,6 @@ test('OpenRouter budget 403 is a non-retryable quota failure', async () => {
   const message = 'Org member budget limit exceeded (daily limit). Contact your org admin. $1.01 of $1.00 used; resets 2030-01-01T00:00:00.000Z.'
   const { final, requestCount } = await runGuardrail(message)
   assert.equal(final.reason.error.code, 'QUOTA')
+  assert.match(final.reason.error.message, /Org member budget limit exceeded/)
   assert.equal(requestCount, 1, 'the exhausted budget must not be retried')
 })
