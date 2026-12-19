@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { detectProvider, writeSettings, readSettings, llmProviders, defaultModel, DEFAULT_MODEL, settingsPath, oncallSettings, DEFAULT_COMPACTION_SETTINGS, compactionSettings, writeCompactionSettings } from '../src/settings.js'
@@ -80,6 +80,24 @@ test('a held settings lock rejects conflicting writes without losing the saved p
     assert.deepEqual(compactionSettings(env), original)
     rmSync(`${settingsPath(env)}.lock`, { recursive: true })
     assert.deepEqual(writeCompactionSettings(other, env), other)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('owner-write failure leaves no published lock or temporary residue', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'settings-owner-write-failure-'))
+  const env = { HOME: dir, XDG_CONFIG_HOME: join(dir, '.config') }
+  const path = settingsPath(env)
+  const directory = join(dir, '.config/dsh-linux')
+  const failure = new Error('injected owner-write failure')
+  let lockExistedDuringWrite
+  try {
+    mkdirSync(directory, { recursive: true })
+    assert.throws(() => acquireSettingsLock(path, () => {
+      lockExistedDuringWrite = existsSync(`${path}.lock`)
+      throw failure
+    }), (error) => error === failure)
+    assert.equal(lockExistedDuringWrite, false, 'lock is not visible before its owner is complete')
+    assert.deepEqual(readdirSync(directory), [])
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 

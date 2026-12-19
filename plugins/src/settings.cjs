@@ -73,29 +73,41 @@ function readSettingsStrict(env = process.env) {
 
 const SETTINGS_LOCK_WAIT_ARRAY = new Int32Array(new SharedArrayBuffer(4))
 
-function acquireSettingsLock(path) {
+function acquireSettingsLock(path, writeOwner = (owner, token) => writeFileSync(owner, token, { mode: 0o600 })) {
   const lockPath = `${path}.lock`
   const ownerPath = join(lockPath, 'owner')
   for (let attempt = 0; attempt < SETTINGS_LOCK_ATTEMPTS; attempt++) {
+    const tempPath = `${lockPath}.${process.pid}.${randomUUID()}.tmp`
+    const tempOwnerPath = join(tempPath, 'owner')
+    const token = `${process.pid}:${randomUUID()}`
+    const cleanupTemp = () => {
+      try { unlinkSync(tempOwnerPath) } catch {}
+      try { rmdirSync(tempPath) } catch {}
+    }
+    let tempCreated = false
     try {
-      mkdirSync(lockPath, { mode: 0o700 })
-      const token = `${process.pid}:${randomUUID()}`
-      try { writeFileSync(ownerPath, token, { mode: 0o600 }) }
-      catch (error) { try { unlinkSync(ownerPath) } catch {} try { rmdirSync(lockPath) } catch {} throw error }
-      return () => {
-        try {
-          if (readFileSync(ownerPath, 'utf8') === token) {
-            unlinkSync(ownerPath)
-            rmdirSync(lockPath)
+      mkdirSync(tempPath, { mode: 0o700 })
+      tempCreated = true
+      writeOwner(tempOwnerPath, token)
+      if (!existsSync(lockPath)) {
+        renameSync(tempPath, lockPath)
+        return () => {
+          try {
+            if (readFileSync(ownerPath, 'utf8') === token) {
+              unlinkSync(ownerPath)
+              rmdirSync(lockPath)
+            }
+          } catch (error) {
+            if (error?.code !== 'ENOENT') console.warn('dsh-linux: settings lock cleanup failed')
           }
-        } catch (error) {
-          if (error?.code !== 'ENOENT') console.warn('dsh-linux: settings lock cleanup failed')
         }
       }
+      cleanupTemp()
     } catch (error) {
-      if (error?.code !== 'EEXIST') throw error
-      Atomics.wait(SETTINGS_LOCK_WAIT_ARRAY, 0, 0, Math.min(2 ** attempt, SETTINGS_LOCK_WAIT_CAP_MS))
+      if (tempCreated) cleanupTemp()
+      if (error?.code !== 'EEXIST' && error?.code !== 'ENOTEMPTY') throw error
     }
+    Atomics.wait(SETTINGS_LOCK_WAIT_ARRAY, 0, 0, Math.min(2 ** attempt, SETTINGS_LOCK_WAIT_CAP_MS))
   }
   throw new Error('settings.json.lock is held by another writer or a crashed writer; after confirming no writer is running, remove it and retry')
 }

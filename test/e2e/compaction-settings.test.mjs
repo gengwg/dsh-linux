@@ -14,6 +14,7 @@ const input = (label) => querySelector(`input[aria-label=${JSON.stringify(label)
 const saveButton = `[...document.querySelectorAll('button')].find((b) => (b.getAttribute('aria-label') || b.innerText).includes(${JSON.stringify(COMPACTION_UI.save)}))`
 const switchButton = querySelector(`[role=switch][aria-label=${JSON.stringify(COMPACTION_UI.automatic)}]`)
 const isCompactionRequest = (request) => request.messages.some((message) => message.role === 'user' && JSON.stringify(message.content).includes('You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff summary for another LLM that will resume the task.'))
+const hasUserPrompt = (request, prompt) => Array.isArray(request.tools) && request.messages.some((message) => message.role === 'user' && JSON.stringify(message.content).includes(prompt))
 const pressurePrompt = `first compaction settings message\n${'x'.repeat(30000)}`
 
 async function setInput(page, label, value) {
@@ -35,7 +36,7 @@ async function send(page, prompt, reply) {
   await page.waitFor(`document.body.innerText.includes(${JSON.stringify(reply)})`, { what: reply })
 }
 
-async function readHostHandle(home) {
+function readHostHandle(home) {
   const path = join(home, '.local/state/dsh-linux/host/lock/owner.json')
   if (!existsSync(path)) throw new Error(`Host lock file missing: ${path}`)
   return JSON.parse(readFileSync(path, 'utf8'))
@@ -118,13 +119,15 @@ test('app: compaction settings save and drive a fresh Host', { skip }, async () 
       assert.ok(pressurePrompt.length > 4000 * 4, 'the pressure prompt must exceed the 4k-token estimate')
       await send(page, pressurePrompt, 'E2E-FIRST-REPLY')
       await send(page, 'second compaction settings message', 'E2E-SECOND-REPLY')
-      await readHostHandle(h.home)
-      const before = await waitForRequests(log, (requests) => requests.length >= 2)
+    readHostHandle(h.home)
+      const secondPrompt = 'second compaction settings message'
+      const before = await waitForRequests(log, (requests) => requests.some((request) => hasUserPrompt(request, secondPrompt)))
+      const secondIndex = before.findIndex((request) => hasUserPrompt(request, secondPrompt))
       // The second reply proves its request reached the provider. Any automatic
       // pre-step compaction would have completed before that request, not later.
-      assert.ok(before.some((request) => JSON.stringify(request.messages).includes('second compaction settings message')))
+      assert.ok(secondIndex >= 0, 'the second settings request must be logged')
       // The separate auto:true test below proves this pressure path is sensitive.
-      assert.equal(before.filter(isCompactionRequest).length, 0)
+      assert.equal(before.slice(0, secondIndex).filter(isCompactionRequest).length, 0, 'auto:false must not compact before the second user request')
 
       await page.typeInto('[contenteditable=true]', '/compact')
       assert.ok(await page.evaluate(clickExpr(COMPACTION_UI.send)))
@@ -160,7 +163,7 @@ test('app: automatic compaction fires under configured pressure', { skip }, asyn
       await openWorkspace(page)
       await send(page, pressurePrompt, 'E2E-FIRST-REPLY')
       await send(page, 'second automatic-compaction message', 'E2E-SECOND-REPLY')
-      await readHostHandle(h.home)
+    readHostHandle(h.home)
       const all = await waitForRequests(log, (requests) => requests.some(isCompactionRequest))
       const requests = all.filter(isCompactionRequest)
       assert.ok(requests.length >= 1, 'at least one automatic compaction request must be logged')

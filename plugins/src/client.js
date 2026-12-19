@@ -158,7 +158,8 @@ window.__ModuleLoader__.load({
     const compactionValidation = (form) => {
       if (!validPercent(form.thresholdPercent) || !validPercent(form.retainPercent)) return 'compaction.validation'
       const headroom = form.headroomTokens.trim()
-      if (!Number.isSafeInteger(Number(headroom)) || Number(headroom) < 1 || Number(headroom) > COMPACTION_LIMITS.maxHeadroomTokens || !/^\d+$/.test(headroom)) return 'compaction.validation'
+      if (!/^\d+$/.test(headroom)) return 'compaction.validation'
+      if (!Number.isSafeInteger(Number(headroom)) || Number(headroom) < 1 || Number(headroom) > COMPACTION_LIMITS.maxHeadroomTokens) return 'compaction.validation'
       if (Number(form.retainPercent) >= Number(form.thresholdPercent)) return 'compaction.validation'
       return ''
     }
@@ -250,7 +251,7 @@ window.__ModuleLoader__.load({
       const numberRow = (field, label, suffix) => h('div', { style: compactionStyles.row },
         h(CompactionText, { title: t(label), description: suffix }),
         h('input', {
-          type: 'number', inputMode: 'numeric', min: 1, max: field === 'headroomTokens' ? undefined : 100, step: 1,
+          type: 'number', inputMode: 'numeric', min: 1, max: field === 'headroomTokens' ? undefined : COMPACTION_LIMITS.maxPercent, step: 1,
           value: form[field], disabled: !form.auto || loading || saving || !initialized,
           'aria-label': t(label), style: compactionStyles.input,
           onChange: (event) => update(field, event.target.value),

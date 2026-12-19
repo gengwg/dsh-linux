@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { createRequire } from 'node:module'
 
@@ -145,14 +145,22 @@ test('upgrade spawn scanner rejects regex literals', () => {
 })
 
 test('each upgrade.mjs spawn has a literal timeout within the npm runner timeout', () => {
-  const source = readFileSync(join(repo, 'pipeline/test/pipeline.test.mjs'), 'utf8')
-  const runnerMatch = /--test-timeout=(\d+)/.exec(scripts['test:pipeline'])
+  const runnerMatch = /--test-timeout[=\s](\d+)/.exec(scripts['test:pipeline'])
   assert.ok(runnerMatch, 'test:pipeline must set --test-timeout')
   const runner = Number(runnerMatch[1])
-  const timeouts = upgradeSpawnTimeouts(source)
-  assert.ok(timeouts.length > 0, 'no upgrade.mjs spawns found')
-  for (const timeout of timeouts) {
-    assert.ok(timeout, 'upgrade spawn without a literal timeout')
-    assert.ok(Number(timeout.replaceAll('_', '')) <= runner)
+  const testDir = join(repo, 'pipeline/test')
+  // This guard's own spawn strings are focused fixtures, not executable call sites.
+  const files = readdirSync(testDir).filter((file) => file.endsWith('.test.mjs') && file !== 'test-workflow.test.mjs')
+  const calls = files.flatMap((file) => {
+    const source = readFileSync(join(testDir, file), 'utf8')
+    return upgradeSpawnTimeouts(source).map((timeout) => ({ file, timeout }))
+  })
+  assert.ok(calls.length > 0, 'no upgrade.mjs spawns found')
+  for (const file of ['pipeline.test.mjs', 'upgrade-retry.test.mjs']) {
+    assert.ok(calls.some((call) => call.file === file), `${file}: upgrade.mjs spawns were not scanned`)
+  }
+  for (const { file, timeout } of calls) {
+    assert.ok(timeout, `${file}: upgrade spawn without a literal timeout`)
+    assert.ok(Number(timeout.replaceAll('_', '')) <= runner, `${file}: upgrade spawn timeout exceeds the npm runner timeout`)
   }
 })
