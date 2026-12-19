@@ -143,7 +143,7 @@ export function patchWorkspaceActivityOrder(runtimeRoot) {
         'const activeSessionOrders=(0,react.useMemo)(()=>Object.fromEntries([...orderedWorkspaces.map(workspace=>[workspace.workspaceId,workspace.sessionIds]),[``,orderedUngroupedSessionIds],[FLAT_SESSION_ORDER_KEY,orderedFlatSessionIds]]),[orderedFlatSessionIds,orderedUngroupedSessionIds,orderedWorkspaces]);const reorderWorkspace=(0,react.useCallback)(async(workspaceId,beforeWorkspaceId)=>{if(orderBy===`updated`){const desired=workspaceOrderAfterDrop(recencyWorkspaces,workspaceId,beforeWorkspaceId);try{await applyWorkspaceOrder(desired,insertWorkspaceBefore)}catch(error){try{await applyWorkspaceOrder(storedWorkspaces,insertWorkspaceBefore)}catch(rollbackError){console.warn(`Workspace order rollback failed:`,rollbackError)}throw error}actions.setOrderBy(`manual`,activeSessionOrders);return}return insertWorkspaceBefore(workspaceId,beforeWorkspaceId)},[actions,activeSessionOrders,insertWorkspaceBefore,orderBy,recencyWorkspaces,storedWorkspaces]);(0,react.useEffect)(()=>{',
         file, 'bundle Manual drag wrapper')
     }
-    if (!text.includes('insertWorkspaceBefore:reorderWorkspace,moveSessionToWorkspace,revealSessionId')) {
+    if (!text.includes('insertWorkspaceBefore:reorderWorkspace,moveSessionToWorkspace,revealSessionId,onSessionRevealed:acknowledgeSessionReveal')) {
       text = replaceOnce(text,
         'insertWorkspaceBefore,revealSessionId,onSessionRevealed:acknowledgeSessionReveal',
         'insertWorkspaceBefore:reorderWorkspace,revealSessionId,onSessionRevealed:acknowledgeSessionReveal',

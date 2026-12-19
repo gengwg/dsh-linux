@@ -419,7 +419,7 @@ test('directory failure restores prior membership and directory', async (t) => {
   const { insertSessionIntoWorkspace } = await import(pathToFileURL(join(runtime, CONTROLLER_PACKAGE, 'src/session-move.js')).href)
   const { calls, ctx, workspace } = commandFixture({ setError: new Error('directory failed') })
   await assert.rejects(insertSessionIntoWorkspace(ctx, workspace, { sessionId: 'session', workspaceId: 'target' }), /directory failed/)
-  assert.deepEqual(calls.slice(-2), [['move', 'session', 'source', 'anchor', '/target', false], ['set', '/source']])
+  assert.deepEqual(calls.slice(-2), [['move', 'session', 'source', 'anchor', '/source', false], ['set', '/source']])
 })
 
 test('admission rollback disposes its guard and restores a last-position Session', async (t) => {
@@ -434,7 +434,7 @@ test('admission rollback disposes its guard and restores a last-position Session
   const dispose = calls.findIndex(call => call[0] === 'dispose')
   const rollback = calls.findIndex(call => call[0] === 'set' && call[1] === '/source')
   assert.ok(dispose >= 0 && dispose < rollback, 'admission must be disposed before rollback')
-  assert.deepEqual(calls.filter(call => call[0] === 'move').at(-1), ['move', 'session', 'source', undefined, '/target', true])
+  assert.deepEqual(calls.filter(call => call[0] === 'move').at(-1), ['move', 'session', 'source', undefined, '/source', true])
 })
 
 test('rollback failure is explicit instead of reporting a clean reversal', async (t) => {

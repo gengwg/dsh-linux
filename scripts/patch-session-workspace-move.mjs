@@ -18,20 +18,20 @@ const CONTROLLER_EXPECTED = {
   'package.json': { pristine: '400dcf4e3c6692f83455eff10ada3457ca1ed4fd7e10550e5b82ef9d728baafd', patched: 'cea97bee785a772156977fe35779a5ff3855ad51d4f50302ce2cdb0626673528' },
   'src/index.ts': { pristine: 'faf0685e86e52f674d33fca5e40a3367db460e692e1dffbbfe6f4f8318508b75', patched: '5d200192ad6059006e477951bf9f528ebe4a223d296feb13d15e71e6e596004b' },
   'src/commands.ts': { pristine: 'b56f3d3399008929942f77860c9fa8a0b9dee12665fe7be117f44bc6c97087dd', patched: '1678baed556bbe986b2b27c6beba5a7469b62f8c0c1ce18623e1b8f03fea9585' },
-  'lib/index.js': { pristine: '0170cd253078bc7f7e2be75b4bd07e188b939b8699113e78b778ad6c2cfa8387', previous: ['4f8c2c2e6d3e4f56f83dab0ac7b22db3082873d1d7ec230745801014ef13b391', '361e4d8f92252abc0c8d8c37b80f0666c523264f2c54f5b948f2b554adae61ff'], patched: '521f0dc1c55c1587939b3c8cb2a807fe9890f1ebaff9d9de21ef53d35d8c0609' },
+  'lib/index.js': { pristine: '0170cd253078bc7f7e2be75b4bd07e188b939b8699113e78b778ad6c2cfa8387', previous: ['4f8c2c2e6d3e4f56f83dab0ac7b22db3082873d1d7ec230745801014ef13b391', '361e4d8f92252abc0c8d8c37b80f0666c523264f2c54f5b948f2b554adae61ff', '521f0dc1c55c1587939b3c8cb2a807fe9890f1ebaff9d9de21ef53d35d8c0609'], patched: '386046f3c4434c41271a398661e3d9106da817d3f2468ef827049569e3d68f68' },
   'src/feed.ts': { pristine: 'da0ed777d64fa8996083879f09d771e0fa1d5bebc6136060efbdc73cae76f4f0', patched: '0335e8265b6a24db1d2d482be41af089bc6948f5b4643b381a00d645e068b959' },
 }
 const UI_PACKAGE = 'node_modules/@deepseek-ai/dsh-client-ui-workspace'
 const UI_EXPECTED = {
-  'src/client/index.ts': { pristine: '88c8b24154d84dd07583b4d4bb33e3bac2cd59417b6afc98c648aab3c52dfcaf', previous: ['2f2285a9c0ef8b12da098a4e767ea76ecef9fca147385a15368aa37674476a7d'], patched: null },
-  'src/client/contract/slots.ts': { pristine: '2f53ea20faf267e9bbfb3a66d3eea29e01abee33285c5855c5f73cc744793749', previous: ['bc00748121af4236b82e4cc1284c36c2b38857591bda8c1800e3b8f6bad56c65'], patched: null },
-  'src/client/toast/register.ts': { pristine: 'befe1a0624b179ecd64da59c2026de50a55cd0b883fd8333469f694942498ab9', previous: ['054de41d124853198e717afda2f997538ff656a5865b44006a112affeb1d2860'], patched: null },
-  'src/client/locales.ts': { pristine: '74b28791f7a3eada0bf2a37a8426a28e35bbc1f4435a644933ace70c5ab2235f', previous: ['c7dc28b8c9eecc14b14d77e958cdba6472bab51cf546fe50ea86f5e17e915dae'], patched: null },
+  'src/client/index.ts': { pristine: '88c8b24154d84dd07583b4d4bb33e3bac2cd59417b6afc98c648aab3c52dfcaf', previous: ['2f2285a9c0ef8b12da098a4e767ea76ecef9fca147385a15368aa37674476a7d'], patched: '2f2285a9c0ef8b12da098a4e767ea76ecef9fca147385a15368aa37674476a7d' },
+  'src/client/contract/slots.ts': { pristine: '2f53ea20faf267e9bbfb3a66d3eea29e01abee33285c5855c5f73cc744793749', previous: ['bc00748121af4236b82e4cc1284c36c2b38857591bda8c1800e3b8f6bad56c65'], patched: 'bc00748121af4236b82e4cc1284c36c2b38857591bda8c1800e3b8f6bad56c65' },
+  'src/client/toast/register.ts': { pristine: 'befe1a0624b179ecd64da59c2026de50a55cd0b883fd8333469f694942498ab9', previous: ['054de41d124853198e717afda2f997538ff656a5865b44006a112affeb1d2860'], patched: '054de41d124853198e717afda2f997538ff656a5865b44006a112affeb1d2860' },
+  'src/client/locales.ts': { pristine: '74b28791f7a3eada0bf2a37a8426a28e35bbc1f4435a644933ace70c5ab2235f', previous: ['c7dc28b8c9eecc14b14d77e958cdba6472bab51cf546fe50ea86f5e17e915dae'], patched: 'c7dc28b8c9eecc14b14d77e958cdba6472bab51cf546fe50ea86f5e17e915dae' },
   'src/client/rows/WorkspaceBrowser.tsx': { pristine: '86feef8bd99d98b8c9adb6ac7bfe6e32b872b95165b39b16d2eaf931d39b45b0', previous: ['fb15a56fde4fe9c04c6489d6a94d6b6491805b9654c4d7f348b3a61baa5d1652'], patched: '7c4962b88c1320f5919cf73ee3cc4384b4698b99b5505dae99ce9d7dadbc626e' },
   'src/client/rows/Rows.tsx': { pristine: 'd8312d6229080ad6f616c520e7e2342a7e9929d4ce88d3dce1081dffbe581ae7', previous: ['c8bf4861358cd74385106266c099934c64f04acab73302161d200b7650d7e4f3'], patched: 'd5661005b757115a781f5c4ddf8e26d64b53ef10a1abecf727d6229c43a9d0ed' },
-  'src/client/rows/Rows.module.css': { pristine: '60baf8d434011aa1916bed90c8e6fd2d6972a12410eeada55181008c2cf8045b', previous: ['40e474c09cd2a4009f4e480361305c44511690e5ba40c871049a80e6b2954bb2'], patched: null },
+  'src/client/rows/Rows.module.css': { pristine: '60baf8d434011aa1916bed90c8e6fd2d6972a12410eeada55181008c2cf8045b', previous: ['40e474c09cd2a4009f4e480361305c44511690e5ba40c871049a80e6b2954bb2'], patched: '40e474c09cd2a4009f4e480361305c44511690e5ba40c871049a80e6b2954bb2' },
   'lib/client.js': { pristine: 'bfe147a8ddff478332dae87a20d95b5780e0c5d51bc8e3de10235d99f7c6dc73', previous: ['f785edf4a90648b34c07bc5c83eb225f8127568e0a03a3adfd3c90865e729aa6'], patched: '5a777ae1ff72b258e050cbe4e332a147873331ed4e6a3ba076a3470cc76abda1' },
-  'lib/types/client/contract/slots.d.ts': { pristine: 'c2581216927062a436357e82344d9b3f6094cbe33d58b6bbc237b25ba9a5ac24', previous: ['34e826f5d2ccfd8bc6820f3fdddde49cf10acf99db3d226d28be8476b0561d30'], patched: null },
+  'lib/types/client/contract/slots.d.ts': { pristine: 'c2581216927062a436357e82344d9b3f6094cbe33d58b6bbc237b25ba9a5ac24', previous: ['34e826f5d2ccfd8bc6820f3fdddde49cf10acf99db3d226d28be8476b0561d30'], patched: '34e826f5d2ccfd8bc6820f3fdddde49cf10acf99db3d226d28be8476b0561d30' },
   'lib/types/client/rows/Rows.d.ts': { pristine: '030f62fb644370f609312b97638068575460ffaa311693512a5af87331a38c22', previous: ['11e72379c8a8910dceb6db715d31f15177efab9786fdc8d4c8b846a34e96931b'], patched: '125540371729827a2e59a81a68bc51bbdeea73fec18adfb00557c8e8cc4c277e' },
 }
 const sha256 = text => createHash('sha256').update(text).digest('hex')
@@ -218,7 +218,7 @@ export async function insertSessionIntoWorkspace(ctx, workspace, request) {
     try {
       if (previousOwner === undefined) await workspace.detachSession(request.sessionId)
       else {
-        await ctx.workspaceRegistry.moveSession(request.sessionId, previousOwner.id, previousAnchor, workspace.path, previousAnchor === undefined)
+        await ctx.workspaceRegistry.moveSession(request.sessionId, previousOwner.id, previousAnchor, previousDirectory, previousAnchor === undefined)
       }
       await ctx.workingDirectory.set(found.agent, previousDirectory)
     } catch (rollbackError) {
@@ -836,7 +836,7 @@ async function insertSessionIntoWorkspace(ctx, workspace, request) {
 \t\t\tdisposeAdmission();
 \t\t\ttry {
 \t\t\t\tif (previousOwner === void 0) await workspace.detachSession(request.sessionId);
-\t\t\t\telse await ctx.workspaceRegistry.moveSession(request.sessionId, previousOwner.id, previousAnchor, workspace.path, previousAnchor === void 0);
+\t\t\t\telse await ctx.workspaceRegistry.moveSession(request.sessionId, previousOwner.id, previousAnchor, previousDirectory, previousAnchor === void 0);
 \t\t\t\tawait ctx.workingDirectory.set(found.agent, previousDirectory);
 \t\t\t} catch (rollbackError) {
 \t\t\t\tthrow new AggregateError([error, rollbackError], \`Session Workspace move failed and rollback failed: \${rollbackError instanceof Error ? rollbackError.message : String(rollbackError)}\`);
@@ -1580,8 +1580,8 @@ export function patchSessionWorkspaceMove(runtimeRoot) {
     updates.set(path, content)
   }
 
-  helper('src/account.js', ACCOUNT, ['486fbb01b2fa2afb760ff86e4b0babe17bb707160b57da459c3732cfa6c7fc08', '03c836da372ddb1b290454eb97b813f482441ce1195dde25a08f8b71923d37e9'])
-  helper('lib/types/account.d.ts', ACCOUNT_TYPES, ['175763675a743e5dd25bc458f68bd63a8657a0a9729ee8b9105f8009c275d59a', '304dbdf8c875af15ff8e5263807d98ad8b21b85dffecd90d962328de0317f040'])
+  helper('src/account.js', ACCOUNT, ['486fbb01b2fa2afb760ff86e4b0babe17bb707160b57da459c3732cfa6c7fc08', '03c836da372ddb1b290454eb97b813f482441ce1195dde25a08f8b71923d37e9', '824fac98817d8fac635f5e685bd3e4ea0fc22ef1c3c03bef42ed0f8faa42df58'])
+  helper('lib/types/account.d.ts', ACCOUNT_TYPES, ['175763675a743e5dd25bc458f68bd63a8657a0a9729ee8b9105f8009c275d59a', '304dbdf8c875af15ff8e5263807d98ad8b21b85dffecd90d962328de0317f040', '902e047067788c3ff9cecf1fa7060a98fe6781073840f4f148dee4dd70cfe9e4'])
   edit('src/spec.ts', patchSpec)
   edit('src/entity.ts', patchEntity)
   edit('src/index.ts', patchRegistry)
@@ -1589,8 +1589,8 @@ export function patchSessionWorkspaceMove(runtimeRoot) {
   edit('lib/types/spec.d.ts', patchSpecTypes)
   edit('lib/types/entity.d.ts', patchEntityTypes)
   edit('lib/types/index.d.ts', patchRegistryTypes)
-  controllerHelper('src/session-move.js', SESSION_MOVE, ['d4c50f359e8109972b0d943da73f1e6b7c509d50b02aa57da55fc7b5bbcacf22', 'f7fad1ce14c8cdb0746fdc3dd93a7413528d4401aa9caf53f824eb7f3ded9682'])
-  controllerHelper('lib/types/session-move.d.ts', SESSION_MOVE_TYPES, ['1d07f5f307972d3e94a03f3283847bf3683a53fbbd550f513cc2b71fc22bd18f'])
+  controllerHelper('src/session-move.js', SESSION_MOVE, ['d4c50f359e8109972b0d943da73f1e6b7c509d50b02aa57da55fc7b5bbcacf22', 'f7fad1ce14c8cdb0746fdc3dd93a7413528d4401aa9caf53f824eb7f3ded9682', 'dc14c6b8f2f04b5138ad8971a7e0934952ec7cfe36cdd1275fe6c63fb0af1a6a'])
+  controllerHelper('lib/types/session-move.d.ts', SESSION_MOVE_TYPES, ['1d07f5f307972d3e94a03f3283847bf3683a53fbbd550f513cc2b71fc22bd18f', 'b0ff6c8d6c8ddc287705468f98aea4e2fc49941f7eed525729c477eddbab1bec'])
   controllerEdit('package.json', patchControllerPackage)
   controllerEdit('src/index.ts', patchControllerIndex)
   controllerEdit('src/commands.ts', patchControllerCommands)
