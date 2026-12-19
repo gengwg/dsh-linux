@@ -17,10 +17,11 @@ async function runGuardrail(message) {
     const result = await runDsh(h, ['--json', 'trigger guardrail'], {
       env: { DSH_LINUX_ENGRAM: vendorEngram, DSH_LINUX_MCP_GRAFANA: vendorGrafana },
     })
+    assert.equal(result.code, 1, result.stderr)
     const events = result.stdout.trim().split('\n').filter(Boolean).map(JSON.parse)
     const final = events.find((event) => event.type === 'final')
+    assert.ok(final, `no final event in stdout:\n${result.stdout}`)
     const requests = mainAgentRequests(readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse))
-    assert.equal(result.code, 1, result.stderr)
     return { final, requestCount: requests.length }
   } finally {
     await llm.close()

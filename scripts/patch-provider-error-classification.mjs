@@ -39,7 +39,7 @@ function transform(text, edits, file) {
   for (const edit of edits) {
     const count = text.split(edit.before).length - 1
     if (count === 1) text = text.replace(edit.before, edit.after)
-    else if (count === 0 && text.includes(edit.after)) continue
+    else if (count === 0 && text.split(edit.after).length - 1 === 1) continue
     else throw new Error(`${file}: provider error classification ${edit.name} anchor did not match exactly once`)
   }
   return text

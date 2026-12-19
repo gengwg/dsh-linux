@@ -86,6 +86,14 @@ test('provider error classification patch allows unrelated upstream drift when a
   assert.match(patched, /Upstream change outside the classifier/)
 })
 
+test('provider error classification patch rejects duplicated patched text', (t) => {
+  const runtime = stage(t)
+  const [edit] = PROVIDER_ERROR_CLASSIFICATION_EDITS['src/stream.ts']
+  const changed = join(runtime, PACKAGE, 'src/stream.ts')
+  writeFileSync(changed, readFileSync(changed, 'utf8').replace(edit.before, `${edit.after}\n${edit.after}`))
+  assert.throws(() => patchProviderErrorClassification(runtime), /guardrail failure ordering anchor did not match exactly once/)
+})
+
 test('provider error classification patch rejects upstream drift without partial writes', (t) => {
   const runtime = stage(t)
   const changed = join(runtime, PACKAGE, 'src/stream.ts')
