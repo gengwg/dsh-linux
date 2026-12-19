@@ -51,8 +51,9 @@ function readSettings(env = process.env) {
   try { value = JSON.parse(readFileSync(settingsPath(env), 'utf8')) }
   catch (error) {
     if (error?.code === 'ENOENT') return {}
-    const wrapped = new Error(`Unable to read dsh-linux settings.json: ${error instanceof Error ? error.message : String(error)}`)
-    wrapped.code = error?.code ?? 'ERR_SETTINGS_INVALID'
+    if (!(error instanceof SyntaxError)) throw error
+    const wrapped = new Error(`Unable to parse dsh-linux settings.json: ${error.message}`)
+    wrapped.code = 'ERR_SETTINGS_INVALID'
     throw wrapped
   }
   if (value && typeof value === 'object' && !Array.isArray(value)) return value
@@ -89,11 +90,10 @@ function acquireSettingsLock(path) {
   throw new Error('another process is updating dsh-linux settings.json')
 }
 
-let corruptBackupSequence = 0
 function backupCorruptSettings(path) {
-  const backup = `${path}.corrupt-${process.pid}-${++corruptBackupSequence}`
+  const backup = `${path}.corrupt`
   const tmp = `${backup}.tmp`
-  const fd = openSync(tmp, 'wx', 0o600)
+  const fd = openSync(tmp, 'w', 0o600)
   try {
     writeFileSync(fd, readFileSync(path))
     fsyncSync(fd)

@@ -70,6 +70,7 @@ function withRow(plugins, id, change) {
 const SANDBOX_NOTE = 'The shell runs in a sandbox that hides the user\'s logins and keys, so CLIs that use them (gcx, glab, gh, git over ssh, cloud CLIs) fail there with auth errors, and keys saved in Keys and connectors do not reach them. For those services use the connector tools (named mcp__<server>__<tool>); when a skill names a CLI or another app\'s tool, use the matching connector tool. If no connector covers it, say what is missing; do not retry the CLI or ask the user for more tokens.'
 
 const SETTINGS = `${BASE_REQUIRE}('dsh-linux-plugins/settings.cjs')`
+// This local package resolves from the dsh-linux bundle, not through upstream dsh.
 const COMPACTION = `${SETTINGS}.compactionSettings()`
 
 function adapt(config, { id, name, description, order, persona, extra = [], cursor = false }) {

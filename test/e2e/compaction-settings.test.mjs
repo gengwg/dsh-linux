@@ -7,6 +7,7 @@ import { launchApp, MODIFIERS } from '../support/cdp.mjs'
 import { startMockLlm } from '../support/mock-llm.mjs'
 import { BUNDLES, skip, appCommand, makeHome, mockProviderPatch } from '../support/dsh-env.mjs'
 import { fakeZenity, clickExpr, openWorkspace, readJsonl } from '../support/app-ui.mjs'
+import { createHostClient } from '../../shell/src/host-client.js'
 
 const settingsPath = (h) => join(h.home, '.config/dsh-linux/settings.json')
 const input = (label) => `document.querySelector('input[aria-label=${JSON.stringify(label)}]')`
@@ -86,6 +87,13 @@ test('app: compaction settings save and drive a fresh Host', { skip }, async () 
     const pressurePrompt = `first compaction settings message\n${'x'.repeat(30000)}`
     await send(page, pressurePrompt, 'E2E-FIRST-REPLY')
     await send(page, 'second compaction settings message', 'E2E-SECOND-REPLY')
+    const handle = JSON.parse(readFileSync(join(h.home, '.local/state/dsh-linux/host/lock/owner.json'), 'utf8'))
+    const client = createHostClient(handle.url)
+    for (let i = 0; i < 50; i++) {
+      if ((await client.listRunning()).length === 0) break
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+    assert.deepEqual(await client.listRunning(), [], 'the session must be idle before checking for automatic compaction')
     const before = readJsonl(log)
     // The second reply proves its request reached the provider. Any automatic
     // pre-step compaction would have completed before that request, not later.

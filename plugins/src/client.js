@@ -128,14 +128,7 @@ window.__ModuleLoader__.load({
     const DEFAULT_COMPACTION_FORM = { auto: true, thresholdPercent: '', headroomTokens: '', retainPercent: '' }
     const compactionErrorText = (error) => error?.status >= 400 && error.status < 500 ? error.message : 'compaction.error'
     const ratioToPercent = (ratio) => {
-      if (ratio === 1) return '100'
-      const text = String(ratio).includes('e') ? ratio.toFixed(20) : String(ratio)
-      const [whole, fractional = ''] = text.split('.')
-      const fraction = fractional.replace(/0+$/, '')
-      const digits = `${whole}${fraction}`.padEnd(whole.length + 2, '0')
-      const point = whole.length + 2
-      const result = `${digits.slice(0, point)}.${digits.slice(point)}`.replace(/^0+(?=\d)/, '')
-      return result.endsWith('.') ? result.slice(0, -1) : result
+      return String(Number((ratio * 100).toFixed(6)))
     }
     const policyToForm = (policy) => ({
       auto: policy.auto,
