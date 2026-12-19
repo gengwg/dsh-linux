@@ -15,7 +15,7 @@
 - Block only unresolved High/Medium badges; resolved threads and Low never block.
 - Fail closed on API errors, GraphQL errors, and missing PR data.
 - Use no dependencies and do not modify the shared reusable review workflow.
-- Make `ocr-review / severity-gate` required only after it passes on its own PR; confirm existing required contexts before editing them.
+- Make `severity-gate` required only after it passes on its own PR; confirm existing required contexts before editing them.
 
 ## Review Focus
 
@@ -44,4 +44,4 @@
 - [x] **Step 2: Implement the script.** Page through `reviewThreads(first: 100)`, inspect only the first comment's `![kind · high|medium]` badge, deduplicate by thread ID, and fail closed on incomplete data. Return 1 with blocking IDs or 0 when none exist.
 - [x] **Step 3: Add the workflow job.** Run `node .github/scripts/check-review-severity.mjs` in `severity-gate`, with `needs: review`, using only the PR event's token and number.
 - [x] **Step 4: Verify.** Run `node --test pipeline/test/review-severity-gate.test.mjs`, then the full repository suite and YAML parsing. Inspect the real job on the PR and rerun it after any blocking finding is resolved.
-- [ ] **Step 5: Review, merge, and protect.** Request fresh-context review, commit and open a PR. Once its checks and review are green, squash merge, then make `ocr-review / severity-gate` required while preserving confirmed existing contexts.
+- [ ] **Step 5: Review, merge, and protect.** Request fresh-context review, commit and open a PR. Once its checks and review are green, squash merge, then make `severity-gate` required while preserving confirmed existing contexts.

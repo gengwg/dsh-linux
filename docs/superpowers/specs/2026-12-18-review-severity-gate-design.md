@@ -23,7 +23,7 @@ Block merges while unresolved review threads carry a High or Medium badge. Low f
 
 The script uses `GITHUB_TOKEN` and `GITHUB_REPOSITORY` with the event's pull-request number. It pages through `reviewThreads(first: 100)` using `endCursor`, reads only each thread's first comment for the badge, and reports blocking thread IDs. No badge means no severity classification. Any API error, GraphQL error, or missing PR fails the check.
 
-The workflow job is named `severity-gate` and needs the existing `review` job. Once merged, `ocr-review / severity-gate` becomes required alongside the existing test contexts, which are confirmed before editing branch protection.
+The workflow job is named `severity-gate` and needs the existing `review` job. Once merged, the observed `severity-gate` check becomes required alongside the existing test contexts, which are confirmed before editing branch protection.
 
 ## Verification
 

@@ -54,6 +54,7 @@ export async function collectBlockingThreads({ owner, repo, pullNumber, token, f
     }
     if (!threads.pageInfo.hasNextPage) break
     if (!threads.pageInfo.endCursor) throw new Error('severity-gate: next page has no cursor')
+    if (threads.pageInfo.endCursor === cursor) throw new Error('severity-gate: pagination cursor repeated')
     cursor = threads.pageInfo.endCursor
   }
   return blocking
