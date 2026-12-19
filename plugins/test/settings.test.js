@@ -6,7 +6,14 @@ import { join } from 'node:path'
 import { detectProvider, writeSettings, readSettings, llmProviders, defaultModel, DEFAULT_MODEL, settingsPath, oncallSettings, DEFAULT_COMPACTION_SETTINGS, compactionSettings, writeCompactionSettings } from '../src/settings.js'
 import settings from '../src/settings.cjs'
 
-const { validateCompactionSettings } = settings
+const { validateCompactionSettings, compactionSettingsStatus } = settings
+
+function captureWarnings(run) {
+  const warnings = []
+  const original = console.warn
+  console.warn = (message) => { warnings.push(message) }
+  try { run(); return warnings } finally { console.warn = original }
+}
 
 test('a pasted key picks its provider by prefix', () => {
   assert.equal(detectProvider('sk-or-v1-abcdef0123456789').id, 'openrouter')
@@ -89,6 +96,31 @@ test('a malformed settings file is backed up before a valid write recovers it', 
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
+test('corrupt settings recovery retains only the three newest backups', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'compaction-backup-retention-'))
+  const env = { HOME: dir, XDG_CONFIG_HOME: join(dir, '.config') }
+  const valid = { auto: false, thresholdRatio: 0.6, headroomTokens: 32768, retainRatio: 0.1 }
+  try {
+    mkdirSync(join(dir, '.config/dsh-linux'), { recursive: true })
+    captureWarnings(() => {
+      for (let index = 0; index < 5; index++) {
+        writeFileSync(settingsPath(env), `{bad-${index}`)
+        writeCompactionSettings(valid, env)
+        const backups = readdirSync(join(dir, '.config/dsh-linux')).filter((file) => file.startsWith('settings.json.corrupt-'))
+        for (const file of backups) {
+          const content = readFileSync(join(dir, '.config/dsh-linux', file), 'utf8')
+          const backupIndex = Number(content.match(/^\{bad-(\d)$/)[1])
+          const mtime = new Date(Date.UTC(2020, 0, 1, 0, 0, backupIndex))
+          utimesSync(join(dir, '.config/dsh-linux', file), mtime, mtime)
+        }
+      }
+    })
+    const backups = readdirSync(join(dir, '.config/dsh-linux')).filter((file) => file.startsWith('settings.json.corrupt-'))
+    assert.equal(backups.length, 3)
+    assert.deepEqual(backups.map((file) => readFileSync(join(dir, '.config/dsh-linux', file), 'utf8')).sort(), ['{bad-2', '{bad-3', '{bad-4'])
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
 test('non-parse read failures are not backed up or replaced', () => {
   const dir = mkdtempSync(join(tmpdir(), 'compaction-read-failure-'))
   const env = { HOME: dir, XDG_CONFIG_HOME: join(dir, '.config') }
@@ -97,6 +129,28 @@ test('non-parse read failures are not backed up or replaced', () => {
     mkdirSync(settingsPath(env), { recursive: true })
     assert.throws(() => writeCompactionSettings(valid, env), /EISDIR/)
     assert.equal(readdirSync(join(dir, '.config/dsh-linux')).some((file) => file.startsWith('settings.json.corrupt-')), false)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('readSettings propagates non-parse filesystem errors', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'settings-read-failure-'))
+  const env = { HOME: dir, XDG_CONFIG_HOME: join(dir, '.config') }
+  try {
+    mkdirSync(settingsPath(env), { recursive: true })
+    assert.throws(() => readSettings(env), (error) => error?.code === 'EISDIR')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('writes leave a stale process-scoped temporary file untouched', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'settings-temp-name-'))
+  const env = { HOME: dir, XDG_CONFIG_HOME: join(dir, '.config') }
+  const stale = `${settingsPath(env)}.${process.pid}.tmp`
+  try {
+    mkdirSync(join(dir, '.config/dsh-linux'), { recursive: true })
+    writeFileSync(stale, 'keep this orphaned file')
+    writeSettings({ providers: ['deepseek'] }, env)
+    assert.equal(readFileSync(stale, 'utf8'), 'keep this orphaned file')
+    assert.deepEqual(readSettings(env).providers, ['deepseek'])
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
@@ -223,5 +277,63 @@ test('invalid stored compaction settings warn while falling back to defaults', (
     assert.equal(warnings.length, 1)
     assert.match(warnings[0], /invalid compaction settings/i)
     assert.doesNotMatch(warnings[0], /not-logged/)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('null and array compaction policies use the invalid-warning path', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'compaction-invalid-shape-'))
+  const env = { HOME: dir, XDG_CONFIG_HOME: join(dir, '.config') }
+  try {
+    for (const stored of [null, []]) {
+      writeSettings({ compaction: stored }, env)
+      const warnings = []
+      const status = compactionSettingsStatus(env, { onInvalid: (message) => warnings.push(message) })
+      assert.equal(status.invalid, true)
+      assert.equal(status.auto, false)
+      assert.equal(warnings.length, 1, JSON.stringify(stored))
+      assert.match(warnings[0], /invalid compaction settings/i)
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('a valid policy resets console-warning dedupe for the same path', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'compaction-warning-reset-'))
+  const env = { HOME: dir, XDG_CONFIG_HOME: join(dir, '.config') }
+  const invalid = { auto: true, thresholdRatio: 0.75, headroomTokens: 65536, retainRatio: 0.75 }
+  try {
+    writeSettings({ compaction: invalid }, env)
+    const warnings = captureWarnings(() => {
+      assert.equal(compactionSettingsStatus(env).invalid, true)
+      writeCompactionSettings(DEFAULT_COMPACTION_SETTINGS, env)
+      assert.equal(compactionSettingsStatus(env).invalid, false)
+      writeSettings({ compaction: invalid }, env)
+      assert.equal(compactionSettingsStatus(env).invalid, true)
+      assert.equal(compactionSettingsStatus(env).invalid, true)
+    })
+    assert.deepEqual(warnings, [
+      'dsh-linux: invalid compaction settings, using defaults',
+      'dsh-linux: invalid compaction settings, using defaults',
+    ])
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('console-warning dedupe is independent for each settings path', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'compaction-warning-paths-'))
+  const first = { HOME: dir, XDG_CONFIG_HOME: join(dir, 'first') }
+  const second = { HOME: dir, XDG_CONFIG_HOME: join(dir, 'second') }
+  const invalid = { auto: true, thresholdRatio: 0.75, headroomTokens: 65536, retainRatio: 0.75 }
+  try {
+    writeSettings({ compaction: invalid }, first)
+    writeSettings({ compaction: invalid }, second)
+    const warnings = captureWarnings(() => {
+      assert.equal(compactionSettingsStatus(first).invalid, true)
+      assert.equal(compactionSettingsStatus(first).invalid, true)
+      assert.equal(compactionSettingsStatus(second).invalid, true)
+      assert.equal(compactionSettingsStatus(second).invalid, true)
+    })
+    assert.deepEqual(warnings, [
+      'dsh-linux: invalid compaction settings, using defaults',
+      'dsh-linux: invalid compaction settings, using defaults',
+    ])
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })

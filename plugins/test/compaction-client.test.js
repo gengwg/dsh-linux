@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
+import settings from '../src/settings.cjs'
 
 const FORM = { auto: true, thresholdPercent: '75', headroomTokens: '65536', retainPercent: '16' }
 const t = (key) => key
@@ -273,4 +274,60 @@ test('non-JSON HTTP errors retain status and use the localized fallback', async 
   const { module, context } = await loadClient()
   context.__DSH_TRANSPORT__.fetch = async () => new Response('<html>bad gateway</html>', { status: 502 })
   await assert.rejects(module._createCompactionApi().get(), (error) => error.status === 502 && error.message === 'HTTP 502')
+})
+
+test('compaction and import APIs prefer the injected transport', async () => {
+  const { module, context } = await loadClient()
+  const calls = []
+  context.__DSH_TRANSPORT__.fetch = async (url) => {
+    calls.push(url)
+    return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } })
+  }
+  context.fetch = async () => { throw new Error('global fetch must not be used') }
+  const importApi = module._createImportApi({ sessions: { async refresh() {} } })
+  await module._createCompactionApi().get()
+  await importApi.limits()
+  assert.deepEqual(calls, [
+    'http://localhost/api/dsh-linux-settings/compaction',
+    'http://localhost/api/dsh-linux-session-import/limits',
+  ])
+})
+
+test('compaction and import APIs fall back to global fetch without an injected fetch', async () => {
+  const { module, context } = await loadClient()
+  const calls = []
+  context.__DSH_TRANSPORT__ = undefined
+  context.window.__DSH_TRANSPORT__ = undefined
+  context.fetch = async (url) => {
+    calls.push(url)
+    return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } })
+  }
+  const importApi = module._createImportApi({ sessions: { async refresh() {} } })
+  await module._createCompactionApi().get()
+  await importApi.limits()
+  assert.deepEqual(calls, [
+    'http://localhost/api/dsh-linux-settings/compaction',
+    'http://localhost/api/dsh-linux-session-import/limits',
+  ])
+})
+
+test('client and Host enforce the same headroom ceiling', async () => {
+  for (const [headroomTokens, allowed] of [[1_000_000, true], [1_000_001, false]]) {
+    const policy = { auto: true, thresholdRatio: 0.75, headroomTokens, retainRatio: 0.16 }
+    if (allowed) assert.doesNotThrow(() => settings.validateCompactionSettings(policy))
+    else assert.throws(() => settings.validateCompactionSettings(policy), /1000000/)
+
+    const hook = hooks({ 0: { ...FORM, headroomTokens: String(headroomTokens) }, 1: false, 5: true })
+    const { module } = await loadClient(hook)
+    const writes = []
+    const tree = module._CompactionSettingsRow({ api: {
+      async get() {},
+      async put(value) { writes.push(value); return { compaction: value } },
+    }, t })
+    const save = one(tree, (node) => node.props?.variant === 'primary')
+    assert.equal(save.props.disabled, !allowed, `client headroomTokens=${headroomTokens}`)
+    save.props.onClick()
+    await flush()
+    assert.equal(writes.length, allowed ? 1 : 0, `client write headroomTokens=${headroomTokens}`)
+  }
 })

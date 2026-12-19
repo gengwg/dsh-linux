@@ -16,6 +16,58 @@ const runsIn = (step, combination) => String(step.if ?? '').split('&&').every((p
   return combination[m[1]] === m[2]
 })
 
+function spawnSyncCalls(source) {
+  const calls = []
+  for (const match of source.matchAll(/\bspawnSync\s*\(/g)) {
+    const start = match.index + match[0].length
+    let depth = 1
+    let brackets = 0
+    let braces = 0
+    let argument = 1
+    let timeout
+    let quote = null
+    let i = start
+    for (; i < source.length && depth; i++) {
+      const char = source[i]
+      const next = source[i + 1]
+      if (quote) {
+        if (char === '\\') i++
+        else if (char === quote) quote = null
+      } else if (char === '/' && next === '/') {
+        const end = source.indexOf('\n', i + 2)
+        i = end === -1 ? source.length : end
+      } else if (char === '/' && next === '*') {
+        const end = source.indexOf('*/', i + 2)
+        if (end === -1) throw new Error('unterminated comment in spawnSync arguments')
+        i = end + 1
+      } else if (char === "'" || char === '"' || char === '`') {
+        quote = char
+      } else {
+        if (argument === 3 && depth === 1 && brackets === 0 &&
+          ((char === '{' && braces === 0) || (char === ',' && braces === 1))) {
+          timeout ??= /^(?:\{|,)\s*timeout\s*:\s*(\d[\d_]*)/.exec(source.slice(i))?.[1]
+        }
+        if (char === '(') depth++
+        else if (char === ')') depth--
+        else if (char === '[') brackets++
+        else if (char === ']') brackets--
+        else if (char === '{') braces++
+        else if (char === '}') braces--
+        else if (char === ',' && depth === 1 && brackets === 0 && braces === 0) argument++
+      }
+    }
+    if (depth) throw new Error('unterminated spawnSync argument list')
+    calls.push({ args: source.slice(start, i - 1), timeout })
+  }
+  return calls
+}
+
+function upgradeSpawnTimeouts(source) {
+  return spawnSyncCalls(source)
+    .filter((call) => call.args.includes('pipeline/upgrade.mjs'))
+    .map((call) => call.timeout)
+}
+
 test('CI runs unit and pipeline once and e2e once in each desktop shard', () => {
   const ci = job.strategy.matrix.include.flatMap((combination) =>
     testSteps.filter((s) => runsIn(s, combination)).flatMap((s) => runs(s.run)))
@@ -43,17 +95,43 @@ test('workflow conditions reject unsupported clauses', () => {
   assert.throws(() => runsIn({ if: "matrix.shards == 'desktop'" }, { suite: 'desktop' }), /unsupported if clause/)
 })
 
+test('upgrade spawn timeout extraction does not borrow a later call timeout', () => {
+  const source = `
+    spawnSync(process.execPath, [join(repo, 'pipeline/upgrade.mjs'), nested(')')], {
+      env: { TEXT: '})' },
+    })
+    execFileSync('later', [], { timeout: 123_000 })
+  `
+  assert.deepEqual(upgradeSpawnTimeouts(source), [undefined])
+})
+
+test('upgrade spawn timeout extraction handles nested delimiters and strings', () => {
+  const source = `
+    spawnSync(process.execPath, [join(repo, 'pipeline/upgrade.mjs'), () => nested(')')], {
+      env: { TEXT: '}' }, timeout: 60_000,
+    })
+  `
+  assert.deepEqual(upgradeSpawnTimeouts(source), ['60_000'])
+})
+
+test('upgrade spawn timeout extraction ignores timeout text in nested env strings', () => {
+  const source = `
+    spawnSync(process.execPath, ['pipeline/upgrade.mjs'], {
+      env: { TEXT: 'timeout: 60_000' },
+    })
+  `
+  assert.deepEqual(upgradeSpawnTimeouts(source), [undefined])
+})
+
 test('each upgrade.mjs spawn has a literal timeout within the npm runner timeout', () => {
   const source = readFileSync(join(repo, 'pipeline/test/pipeline.test.mjs'), 'utf8')
   const runnerMatch = /--test-timeout=(\d+)/.exec(scripts['test:pipeline'])
   assert.ok(runnerMatch, 'test:pipeline must set --test-timeout')
   const runner = Number(runnerMatch[1])
-  const upgradeCalls = source.split('spawnSync(').slice(1).filter((call) => call.includes('pipeline/upgrade.mjs'))
-  assert.ok(upgradeCalls.length > 0, 'no upgrade.mjs spawns found')
-  for (const call of upgradeCalls) {
-    const end = call.indexOf('})')
-    const match = /timeout: (\d[\d_]*)/.exec(end === -1 ? call : call.slice(0, end + 2))
-    assert.ok(match, 'upgrade spawn without a literal timeout')
-    assert.ok(Number(match[1].replaceAll('_', '')) <= runner)
+  const timeouts = upgradeSpawnTimeouts(source)
+  assert.ok(timeouts.length > 0, 'no upgrade.mjs spawns found')
+  for (const timeout of timeouts) {
+    assert.ok(timeout, 'upgrade spawn without a literal timeout')
+    assert.ok(Number(timeout.replaceAll('_', '')) <= runner)
   }
 })

@@ -19,6 +19,10 @@ window.__ModuleLoader__.load({
     // hashed per release. !important outranks upstream's (0,3,0) user-row rule.
     const MESSAGE_ACTIONS_CSS = '[data-clock] { opacity: 1 !important; }'
     const key = (entry) => `${entry.source}\0${entry.id}`
+    const fetchDsh = (path, options = {}) => {
+      const carrier = globalThis.__DSH_TRANSPORT__?.fetch ?? globalThis.fetch
+      return carrier(new URL(path, document.baseURI).href, options)
+    }
 
     const en = {
       'action.label': 'Import sessions', 'dialog.title': 'Import sessions from another agent',
@@ -108,8 +112,7 @@ window.__ModuleLoader__.load({
 
     function createCompactionApi() {
       const request = async (options = {}) => {
-        const carrier = globalThis.__DSH_TRANSPORT__?.fetch ?? globalThis.fetch
-        const response = await carrier(new URL(COMPACTION_PATH, document.baseURI).href, options)
+        const response = await fetchDsh(COMPACTION_PATH, options)
         if (!response.ok) {
           const value = await response.json().catch(() => ({}))
           const error = new Error(value.error ?? `HTTP ${response.status}`)
@@ -127,7 +130,6 @@ window.__ModuleLoader__.load({
     }
 
     const DEFAULT_COMPACTION_FORM = { auto: true, thresholdPercent: '', headroomTokens: '', retainPercent: '' }
-    const HEADROOM_MAX_TOKENS = COMPACTION_LIMITS.maxHeadroomTokens
     const compactionErrorText = (error) => {
       const validation = error?.status >= 400 && error.status < 500
       return { key: validation ? 'compaction.validation' : 'compaction.error' }
@@ -156,7 +158,7 @@ window.__ModuleLoader__.load({
     const compactionValidation = (form) => {
       if (!validPercent(form.thresholdPercent) || !validPercent(form.retainPercent)) return 'compaction.validation'
       const headroom = form.headroomTokens.trim()
-      if (!Number.isSafeInteger(Number(headroom)) || Number(headroom) < 1 || Number(headroom) > HEADROOM_MAX_TOKENS || !/^\d+$/.test(headroom)) return 'compaction.validation'
+      if (!Number.isSafeInteger(Number(headroom)) || Number(headroom) < 1 || Number(headroom) > COMPACTION_LIMITS.maxHeadroomTokens || !/^\d+$/.test(headroom)) return 'compaction.validation'
       if (Number(form.retainPercent) >= Number(form.thresholdPercent)) return 'compaction.validation'
       return ''
     }
@@ -337,8 +339,7 @@ window.__ModuleLoader__.load({
 
     function createImportApi(ctx) {
       const request = async (path, options = {}) => {
-        const carrier = globalThis.__DSH_TRANSPORT__?.fetch ?? globalThis.fetch
-        const response = await carrier(new URL(path, document.baseURI).href, options)
+        const response = await fetchDsh(path, options)
         const value = await response.json()
         if (!response.ok) throw new Error(value.error ?? `HTTP ${response.status}`)
         return value

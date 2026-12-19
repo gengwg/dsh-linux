@@ -23,3 +23,40 @@ test('severity gate follows pages and ignores resolved or low-severity threads',
     { id: 'high', severity: 'high' },
   ])
 })
+
+test('severity gate ignores a blocking badge quoted in a later reply', async () => {
+  const threads = [{
+    id: 'quoted',
+    isResolved: false,
+    comments: { nodes: [
+      { body: '![bug · low](https://img.shields.io)' },
+      { body: '> ![bug · high](https://img.shields.io)' },
+    ] },
+  }]
+  const fetchImpl = async () => new Response(JSON.stringify({ data: { repository: { pullRequest: { reviewThreads: {
+    nodes: threads,
+    pageInfo: { hasNextPage: false, endCursor: null },
+  } } } } }), { status: 200 })
+  assert.deepEqual(await collectBlockingThreads({ owner: 'o', repo: 'r', pullNumber: 128, token: 'token', fetchImpl }), [])
+})
+
+test('severity gate ignores 100 replies to an originating Low finding', async () => {
+  const threads = [{
+    id: 'full',
+    isResolved: false,
+    comments: { nodes: [
+      { body: '![bug · low](https://img.shields.io)' },
+      ...Array.from({ length: 100 }, () => ({ body: 'reply' })),
+    ] },
+  }]
+  let query
+  const fetchImpl = async (_url, options) => {
+    query = JSON.parse(options.body).query
+    return new Response(JSON.stringify({ data: { repository: { pullRequest: { reviewThreads: {
+      nodes: threads,
+      pageInfo: { hasNextPage: false, endCursor: null },
+    } } } } }), { status: 200 })
+  }
+  assert.deepEqual(await collectBlockingThreads({ owner: 'o', repo: 'r', pullNumber: 128, token: 'token', fetchImpl }), [])
+  assert.match(query, /comments\(first: 1\)/)
+})

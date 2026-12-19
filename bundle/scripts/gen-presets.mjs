@@ -71,8 +71,10 @@ const SANDBOX_NOTE = 'The shell runs in a sandbox that hides the user\'s logins 
 
 const SETTINGS = `${BASE_REQUIRE}('dsh-linux-plugins/settings.cjs')`
 // This local package resolves from the dsh-linux bundle, not through upstream dsh.
-// Policy fields map directly to compaction-basic: auto, thresholdRatio,
-// headroomTokens, and retainRatio. Upstream retainTokens needs migration.
+// Map policy to same-named compaction-basic options: auto enables automatic
+// pressure/overflow compaction, thresholdRatio sets the nominal window trigger,
+// headroomTokens adds pressure headroom, and retainRatio keeps a fraction of
+// W - O. retainTokens is a different retention model and needs migration.
 const COMPACTION = `${SETTINGS}.compactionSettings()`
 
 function adapt(config, { id, name, description, order, persona, extra = [], cursor = false }) {

@@ -23,8 +23,11 @@ export const UI = {
 }
 
 export const COMPACTION_UI = {
-  // This workflow intentionally runs the English locale.
+  // English-only: compaction-settings.test.mjs pins LANG/LANGUAGE to en_US.
   automatic: 'Automatic compaction',
+  trigger: 'Trigger at context window',
+  headroom: 'Headroom (tokens)',
+  retain: 'Keep recent context',
   save: 'Save changes',
   send: 'Send message',
   saved: 'Saved. Quit DSH with Stop tasks and quit',

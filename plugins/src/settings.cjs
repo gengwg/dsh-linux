@@ -48,8 +48,7 @@ function settingsPath(env = process.env) {
 function readSettings(env = process.env) {
   try { return readSettingsStrict(env) } catch (error) {
     if (error?.code === 'ERR_SETTINGS_INVALID' || error?.code === 'ENOENT') return {}
-    console.warn('dsh-linux: unable to read settings.json')
-    return {}
+    throw error
   }
 }
 
@@ -144,7 +143,7 @@ function writeSettings(change, env = process.env) {
       current = {}
     }
     const next = { ...current, ...change }
-    const tmp = `${path}.${process.pid}.tmp`
+    const tmp = `${path}.${process.pid}.${randomUUID()}.tmp`
     try {
       const fd = openSync(tmp, 'w', 0o600)
       try {
@@ -187,8 +186,7 @@ const MAX_HEADROOM_TOKENS = 1_000_000
 class CompactionSettingsValidationError extends TypeError {}
 const SETTINGS_LOCK_ATTEMPTS = 10
 const SETTINGS_LOCK_WAIT_CAP_MS = 50
-// Critical sections are milliseconds. Only a crashed writer's lock is abandoned.
-const SETTINGS_LOCK_STALE_MS = 30_000
+// Lock conflicts fail closed; another writer's lock is never reclaimed.
 const lastCompactionWarnings = new Map()
 
 function validateCompactionSettings(value) {
@@ -219,10 +217,9 @@ function validateCompactionSettings(value) {
 function compactionSettingsStatus(env = process.env, { onInvalid } = {}) {
   try {
     const stored = readSettingsStrict(env).compaction
-    if (stored !== undefined && (stored === null || typeof stored !== 'object' || Array.isArray(stored))) {
-      return { ...DEFAULT_COMPACTION_SETTINGS, auto: false, invalid: true, warning: 'Invalid stored compaction settings; automatic compaction is disabled until you save a valid policy.' }
-    }
-    return { ...validateCompactionSettings(stored ?? DEFAULT_COMPACTION_SETTINGS), invalid: false }
+    const valid = validateCompactionSettings(stored === undefined ? DEFAULT_COMPACTION_SETTINGS : stored)
+    lastCompactionWarnings.delete(settingsPath(env))
+    return { ...valid, invalid: false }
   }
   catch (error) {
     const message = 'dsh-linux: invalid compaction settings, using defaults'

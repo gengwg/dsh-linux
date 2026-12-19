@@ -7,12 +7,12 @@ import { launchApp, MODIFIERS } from '../support/cdp.mjs'
 import { startMockLlm } from '../support/mock-llm.mjs'
 import { BUNDLES, skip, appCommand, makeHome, mockProviderPatch } from '../support/dsh-env.mjs'
 import { COMPACTION_UI, fakeZenity, clickExpr, openWorkspace, readJsonl } from '../support/app-ui.mjs'
-import { createHostClient } from '../../shell/src/host-client.js'
 
 const settingsPath = (h) => join(h.home, '.config/dsh-linux/settings.json')
-const input = (label) => `document.querySelector('input[aria-label=${JSON.stringify(label)}]')`
-const saveButton = `[...document.querySelectorAll('button')].find((b) => b.innerText.includes(${JSON.stringify(COMPACTION_UI.save)}))`
-const switchButton = `document.querySelector('[role=switch][aria-label=${JSON.stringify(COMPACTION_UI.automatic)}]')`
+const querySelector = (selector) => `document.querySelector(${JSON.stringify(selector)})`
+const input = (label) => querySelector(`input[aria-label=${JSON.stringify(label)}]`)
+const saveButton = `[...document.querySelectorAll('button')].find((b) => (b.getAttribute('aria-label') || b.innerText).includes(${JSON.stringify(COMPACTION_UI.save)}))`
+const switchButton = querySelector(`[role=switch][aria-label=${JSON.stringify(COMPACTION_UI.automatic)}]`)
 const isCompactionRequest = (request) => request.messages.some((message) => message.role === 'user' && JSON.stringify(message.content).includes('You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff summary for another LLM that will resume the task.'))
 const pressurePrompt = `first compaction settings message\n${'x'.repeat(30000)}`
 
@@ -35,33 +35,26 @@ async function send(page, prompt, reply) {
   await page.waitFor(`document.body.innerText.includes(${JSON.stringify(reply)})`, { what: reply })
 }
 
-async function waitForIdle(client, timeoutMs = 15000) {
-  const deadline = Date.now() + timeoutMs
-  for (;;) {
-    if ((await client.listRunning()).length === 0) return
-    if (Date.now() >= deadline) throw new Error(`session did not become idle within ${timeoutMs}ms`)
-    await new Promise((resolve) => setTimeout(resolve, 100))
-  }
-}
-
-async function waitForLogSettle(path, timeoutMs = 5000) {
-  const deadline = Date.now() + timeoutMs
-  let previous = readFileSync(path, 'utf8')
-  let stableSince = Date.now()
-  for (;;) {
-    const current = readFileSync(path, 'utf8')
-    if (current !== previous) { previous = current; stableSince = Date.now() }
-    else if (Date.now() - stableSince >= 1000) return
-    if (Date.now() >= deadline) throw new Error(`mock request log did not settle within ${timeoutMs}ms`)
-    await new Promise((resolve) => setTimeout(resolve, 50))
-  }
-}
-
 async function readHostHandle(home) {
   const path = join(home, '.local/state/dsh-linux/host/lock/owner.json')
-  for (let i = 0; i < 100 && !existsSync(path); i++) await new Promise((resolve) => setTimeout(resolve, 100))
   if (!existsSync(path)) throw new Error(`Host lock file missing: ${path}`)
   return JSON.parse(readFileSync(path, 'utf8'))
+}
+
+function prepareAppEnv(h, baseURL) {
+  const basePatch = mockProviderPatch(baseURL)
+  const marker = '          - id: mock-model\n'
+  assert.ok(basePatch.includes(marker), 'mock provider patch must contain the mock-model entry')
+  h.patch = basePatch.replace(marker, `${marker}            contextWindow: 200000\n            maxTokens: 4096\n`)
+  assert.ok(h.patch.includes('contextWindow: 200000') && h.patch.includes('maxTokens: 4096'), 'final mock patch must contain the pressure model settings')
+  writeFileSync(join(h.dir, 'cordis.patch.yml'), h.patch)
+  const env = {
+    ...h.env(), LANG: 'en_US.UTF-8', LANGUAGE: 'en_US',
+    PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file',
+  }
+  // Run headless with file-backed credentials so no desktop keyring is needed.
+  delete env.DISPLAY
+  return env
 }
 
 test('app: compaction settings save and drive a fresh Host', { skip }, async () => {
@@ -74,72 +67,65 @@ test('app: compaction settings save and drive a fresh Host', { skip }, async () 
     { when: 'first compaction settings message', reply: { text: 'E2E-FIRST-REPLY' } },
     { when: 'second compaction settings message', reply: { text: 'E2E-SECOND-REPLY' } },
   ] })
-  const basePatch = mockProviderPatch(llm.url)
-  const marker = '          - id: mock-model\n'
-  assert.ok(basePatch.includes(marker), 'mock provider patch must contain the mock-model entry')
-  h.patch = basePatch.replace(marker, `${marker}            contextWindow: 200000\n            maxTokens: 4096\n`)
-  assert.ok(h.patch.includes('contextWindow: 200000') && h.patch.includes('maxTokens: 4096'), 'final mock patch must contain the pressure model settings')
-  writeFileSync(join(h.dir, 'cordis.patch.yml'), h.patch)
-  const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
-  // Run headless with file-backed credentials so no desktop keyring is needed.
-  delete env.DISPLAY
-  let app
+  const env = prepareAppEnv(h, llm.url)
   try {
-    app = await launchApp({ env, command: appCommand })
-    let page = await app.attach((url) => url.startsWith('http://127.0.0.1'))
-    await openWorkspace(page)
-    await page.press(',', { code: 'Comma', keyCode: 188, modifiers: MODIFIERS.CTRL })
-    await page.waitFor('document.body.innerText.includes("Automatic compaction")', { what: 'the compaction settings row' })
-    await page.waitFor(`${saveButton}.disabled === false`, { what: 'the initial settings read to finish' })
+    const firstApp = await launchApp({ env, command: appCommand })
+    try {
+      const page = await firstApp.attach((url) => url.startsWith('http://127.0.0.1'))
+      await openWorkspace(page)
+      await page.press(',', { code: 'Comma', keyCode: 188, modifiers: MODIFIERS.CTRL })
+      await page.waitFor(`!!${switchButton}`, { what: 'the compaction settings row' })
+      await page.waitFor(`${saveButton}.disabled === false`, { what: 'the initial settings read to finish' })
 
-    await setInput(page, 'Keep recent context', 90)
-    await page.waitFor(`${saveButton}.disabled === true`, { what: 'invalid retention to disable Save' })
-    assert.equal(JSON.parse(readFileSync(settingsPath(h), 'utf8')).compaction, undefined)
+      await setInput(page, COMPACTION_UI.retain, 90)
+      await page.waitFor(`${saveButton}.disabled === true`, { what: 'invalid retention to disable Save' })
+      assert.equal(JSON.parse(readFileSync(settingsPath(h), 'utf8')).compaction, undefined)
 
-    await setInput(page, 'Trigger at context window', 2)
-    await setInput(page, 'Headroom (tokens)', 32768)
-    await setInput(page, 'Keep recent context', 1)
-    await page.evaluate(`${switchButton}.click()`)
-    await page.waitFor(`${switchButton}.getAttribute('aria-checked') === 'false'`, { what: 'automatic compaction off' })
-    await page.waitFor(`${saveButton}.disabled === false`, { what: 'a valid policy to enable Save' })
-    await page.evaluate(`${saveButton}.click()`)
-    await page.waitFor(`document.body.innerText.includes(${JSON.stringify(COMPACTION_UI.saved)})`, { what: 'the saved restart instruction' })
-    assert.deepEqual(JSON.parse(readFileSync(settingsPath(h), 'utf8')).compaction, {
-      auto: false, thresholdRatio: 0.02, headroomTokens: 32768, retainRatio: 0.01,
-    })
+      await setInput(page, COMPACTION_UI.trigger, 2)
+      await setInput(page, COMPACTION_UI.headroom, 32768)
+      await setInput(page, COMPACTION_UI.retain, 1)
+      await page.evaluate(`${switchButton}.click()`)
+      await page.waitFor(`${switchButton}.getAttribute('aria-checked') === 'false'`, { what: 'automatic compaction off' })
+      await page.waitFor(`${saveButton}.disabled === false`, { what: 'a valid policy to enable Save' })
+      await page.evaluate(`${saveButton}.click()`)
+      await page.waitFor(`[...document.querySelectorAll('[role=status]')].some((element) => element.innerText.includes(${JSON.stringify(COMPACTION_UI.saved)}))`, { what: 'the saved restart instruction' })
+      const compaction = JSON.parse(readFileSync(settingsPath(h), 'utf8')).compaction
+      assert.equal(compaction.auto, false)
+      assert.equal(compaction.headroomTokens, 32768)
+      assert.ok(Number.isFinite(compaction.thresholdRatio) && Math.abs(compaction.thresholdRatio - 0.02) <= Number.EPSILON)
+      assert.ok(Number.isFinite(compaction.retainRatio) && Math.abs(compaction.retainRatio - 0.01) <= Number.EPSILON)
+    } finally {
+      await firstApp.kill()
+    }
 
-    await app.kill()
-    // The first instance is already stopped; only the replacement needs cleanup.
-    app = null
-    app = await launchApp({ env, command: appCommand })
-    page = await app.attach((url) => url.startsWith('http://127.0.0.1'))
-    await openWorkspace(page)
-    // The 200k window and 2% threshold put pressure at 4k tokens. This first
-    // exchange exceeds it, so an enabled automatic listener would run before
-    // the second request. With auto:false, only the manual command may compact.
-    await send(page, pressurePrompt, 'E2E-FIRST-REPLY')
-    await send(page, 'second compaction settings message', 'E2E-SECOND-REPLY')
-    const handle = await readHostHandle(h.home)
-    const client = createHostClient(handle.url)
-    await waitForIdle(client)
-    await waitForLogSettle(log)
-    const before = readJsonl(log)
-    // The second reply proves its request reached the provider. Any automatic
-    // pre-step compaction would have completed before that request, not later.
-    assert.ok(before.some((request) => JSON.stringify(request.messages).includes('second compaction settings message')))
-    // The separate auto:true test below proves this pressure path is sensitive.
-    assert.equal(before.filter(isCompactionRequest).length, 0)
+    const secondApp = await launchApp({ env, command: appCommand })
+    try {
+      const page = await secondApp.attach((url) => url.startsWith('http://127.0.0.1'))
+      await openWorkspace(page)
+      // The 200k window and 2% threshold put pressure at 4k tokens. This first
+      // exchange exceeds it, so an enabled automatic listener would run before
+      // the second request. With auto:false, only the manual command may compact.
+      await send(page, pressurePrompt, 'E2E-FIRST-REPLY')
+      await send(page, 'second compaction settings message', 'E2E-SECOND-REPLY')
+      await readHostHandle(h.home)
+      const before = readJsonl(log)
+      // The second reply proves its request reached the provider. Any automatic
+      // pre-step compaction would have completed before that request, not later.
+      assert.ok(before.some((request) => JSON.stringify(request.messages).includes('second compaction settings message')))
+      // The separate auto:true test below proves this pressure path is sensitive.
+      assert.equal(before.filter(isCompactionRequest).length, 0)
 
-    await page.typeInto('[contenteditable=true]', '/compact')
-    assert.ok(await page.evaluate(clickExpr(COMPACTION_UI.send)))
-    await page.waitFor(`/${COMPACTION_UI.compactedPrefix}\\d+ history items/.test(document.body.innerText)`, { what: 'manual compaction with the saved policy' })
-    const compactionRequests = readJsonl(log).filter(isCompactionRequest)
-    assert.equal(compactionRequests.length, 1)
-    // The mock adapter maps maxTokens to max_completion_tokens without clamping.
-    assert.equal(compactionRequests[0].max_completion_tokens, 32768)
-
+      await page.typeInto('[contenteditable=true]', '/compact')
+      assert.ok(await page.evaluate(clickExpr(COMPACTION_UI.send)))
+      await page.waitFor(`/${COMPACTION_UI.compactedPrefix}\\d+ history items/.test(document.body.innerText)`, { what: 'manual compaction with the saved policy' })
+      const compactionRequests = readJsonl(log).filter(isCompactionRequest)
+      assert.equal(compactionRequests.length, 1)
+      // The mock adapter maps maxTokens to max_completion_tokens without clamping.
+      assert.equal(compactionRequests[0].max_completion_tokens, 32768)
+    } finally {
+      await secondApp.kill()
+    }
   } finally {
-    if (app) await app.kill()
     await llm.close()
     h.cleanup()
   }
@@ -155,32 +141,26 @@ test('app: automatic compaction fires under configured pressure', { skip }, asyn
   ] })
   mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
   writeFileSync(settingsPath(h), JSON.stringify({ setupDone: true, compaction: { auto: true, thresholdRatio: 0.01, headroomTokens: 32768, retainRatio: 0.005 } }))
-  const basePatch = mockProviderPatch(llm.url)
-  const marker = '          - id: mock-model\n'
-  assert.ok(basePatch.includes(marker), 'mock provider patch must contain the mock-model entry')
-  h.patch = basePatch.replace(marker, `${marker}            contextWindow: 200000\n            maxTokens: 4096\n`)
-  writeFileSync(join(h.dir, 'cordis.patch.yml'), h.patch)
-  const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
-  delete env.DISPLAY
-  let app
+  const env = prepareAppEnv(h, llm.url)
   try {
-    app = await launchApp({ env, command: appCommand })
-    const page = await app.attach((url) => url.startsWith('http://127.0.0.1'))
-    await openWorkspace(page)
-    await send(page, pressurePrompt, 'E2E-FIRST-REPLY')
-    await send(page, 'second automatic-compaction message', 'E2E-SECOND-REPLY')
-    const handle = await readHostHandle(h.home)
-    await waitForIdle(createHostClient(handle.url))
-    await waitForLogSettle(log)
-    const all = readJsonl(log)
-    const requests = all.filter(isCompactionRequest)
-    assert.ok(requests.length >= 1, 'at least one automatic compaction request must be logged')
-    assert.equal(all.some((request) => request.messages.some((message) => message.role === 'user' && message.content === '/compact')), false, 'the automatic test must not issue /compact')
-    const compactionIndex = all.findIndex(isCompactionRequest)
-    const secondIndex = all.findIndex((request) => JSON.stringify(request.messages).includes('second automatic-compaction message'))
-    assert.ok(compactionIndex >= 0 && secondIndex > compactionIndex, 'automatic compaction must precede the second user request')
+    const app = await launchApp({ env, command: appCommand })
+    try {
+      const page = await app.attach((url) => url.startsWith('http://127.0.0.1'))
+      await openWorkspace(page)
+      await send(page, pressurePrompt, 'E2E-FIRST-REPLY')
+      await send(page, 'second automatic-compaction message', 'E2E-SECOND-REPLY')
+      await readHostHandle(h.home)
+      const all = readJsonl(log)
+      const requests = all.filter(isCompactionRequest)
+      assert.ok(requests.length >= 1, 'at least one automatic compaction request must be logged')
+      assert.equal(all.some((request) => request.messages.some((message) => message.role === 'user' && message.content === '/compact')), false, 'the automatic test must not issue /compact')
+      const compactionIndex = all.findIndex(isCompactionRequest)
+      const secondIndex = all.findIndex((request) => JSON.stringify(request.messages).includes('second automatic-compaction message'))
+      assert.ok(compactionIndex >= 0 && secondIndex > compactionIndex, 'automatic compaction must precede the second user request')
+    } finally {
+      await app.kill()
+    }
   } finally {
-    if (app) await app.kill()
     await llm.close()
     h.cleanup()
   }
