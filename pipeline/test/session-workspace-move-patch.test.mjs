@@ -21,6 +21,7 @@ process.on('exit', () => {
 
 function preparePristine() {
   if (pristineRoot !== undefined) return pristineRoot
+  mkdirSync(join(repo, '.superpowers/sdd'), { recursive: true })
   pristineRoot = mkdtempSync(join(repo, '.superpowers/sdd/pristine-session-move-'))
   const packages = [
     ['@deepseek-ai/dsh-workspace', PACKAGE],
