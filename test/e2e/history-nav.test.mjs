@@ -7,8 +7,13 @@ import { BUNDLES, skip, appCommand, makeHome, mockProviderPatch } from '../suppo
 import { UI, clickExpr, fakeZenity, openWorkspace, sendMessage } from '../support/app-ui.mjs'
 
 const WAIT_MS = 10_000
+// Pin one locale; the env and the shared UI table are keyed by the same LANG.
+const LANGUAGES = {
+  en: { env: { LANG: 'en_US.UTF-8', LANGUAGE: 'en_US' } },
+  zh: { env: { LANG: 'zh_CN.UTF-8', LANGUAGE: 'zh_CN' } },
+}
 const LANG = 'en'
-const LOCALE_ENV = { LANG: 'en_US.UTF-8', LANGUAGE: 'en_US' }
+const LOCALE_ENV = LANGUAGES[LANG].env
 
 test('app: history navigation goes back and forward across sessions and panels', { skip }, async () => {
   let llm
@@ -26,7 +31,7 @@ test('app: history navigation goes back and forward across sessions and panels',
     delete env.DISPLAY
     app = await launchApp({ env, command: appCommand })
     const page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
-    await openWorkspace(page)
+    await openWorkspace(page, UI[LANG])
     // Stable attributes from pinned dsh 0.3.0-rc.4 upstream client sources:
     // data-composer-input (dsh-client-ui-conversation ComposerContentEditable.tsx:46),
     // data-chat-flow (dsh-client-ui-chat ChatView.tsx:260),
@@ -57,6 +62,9 @@ test('app: history navigation goes back and forward across sessions and panels',
             if (event.key !== expected) return
             window.__historyNavKey.seen = true
           }
+          // Registered after the plugin's window bubble listener; if a handler
+          // stops propagation, settled never turns true and the wait below fails
+          // instead of falsely reporting the key as not consumed.
           const settle = (event) => {
             if (event.key !== expected) return
             window.__historyNavKey = { seen: true, settled: true, prevented: event.defaultPrevented }
@@ -119,17 +127,17 @@ test('app: history navigation goes back and forward across sessions and panels',
     await current('HISTORY-FIRST-REPLY', 'HISTORY-SECOND-REPLY')
 
     // Backspace inside a focused shadow-DOM widget yields to the widget.
-    await page.evaluate(`(() => {
-      const host = document.createElement('div')
-      host.id = 'history-nav-shadow-widget'
-      const root = host.attachShadow({ mode: 'open' })
-      const button = document.createElement('button')
-      button.textContent = 'shadow widget'
-      root.appendChild(button)
-      document.body.appendChild(host)
-      button.focus()
-    })()`)
     try {
+      await page.evaluate(`(() => {
+        const host = document.createElement('div')
+        host.id = 'history-nav-shadow-widget'
+        const root = host.attachShadow({ mode: 'open' })
+        const button = document.createElement('button')
+        button.textContent = 'shadow widget'
+        root.appendChild(button)
+        document.body.appendChild(host)
+        button.focus()
+      })()`)
       await page.waitFor("document.activeElement?.id === 'history-nav-shadow-widget' || document.getElementById('history-nav-shadow-widget')?.shadowRoot?.activeElement?.textContent === 'shadow widget'", { what: 'focus inside the shadow widget', timeoutMs: WAIT_MS })
       await pressKey('Backspace')
       await current('HISTORY-FIRST-REPLY', 'HISTORY-SECOND-REPLY')
@@ -140,11 +148,13 @@ test('app: history navigation goes back and forward across sessions and panels',
     // Global panels join the same stack: session -> panel -> back -> forward.
     const pluginsLabel = UI[LANG].plugins
     try {
-      await page.waitFor(clickExpr(pluginsLabel, { exact: true }), { what: `the visible exact "${pluginsLabel}" sidebar entry`, timeoutMs: WAIT_MS })
+      await page.waitFor(clickExpr(pluginsLabel, { exact: true, click: false }), { what: `the visible exact "${pluginsLabel}" sidebar entry`, timeoutMs: WAIT_MS })
     } catch {
-      const diagnostic = await page.evaluate(clickExpr(pluginsLabel, { exact: true, report: true }))
+      const diagnostic = await page.evaluate(clickExpr(pluginsLabel, { exact: true, report: true, click: false }))
       assert.fail(`exact click for the "${pluginsLabel}" sidebar entry must succeed: ${JSON.stringify(diagnostic)}`)
     }
+    const pluginsClick = await page.evaluate(clickExpr(pluginsLabel, { exact: true, report: true }))
+    assert.ok(pluginsClick.ok, `exact click for the "${pluginsLabel}" sidebar entry must succeed: ${JSON.stringify(pluginsClick)}`)
     await page.waitFor(panelOpen, { what: 'the Plugins panel' })
     await pressKey('ArrowLeft', MODIFIERS.ALT)
     await page.waitFor(`!(${panelOpen})`, { what: 'Alt+Left to leave the Plugins panel' })

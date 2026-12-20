@@ -10,7 +10,8 @@ export function loadClient(window, extras = {}) {
   let registration
   window.__ModuleLoader__ = { load(r) { registration = r } }
   runInNewContext(readFileSync(new URL('../client.js', import.meta.url), 'utf8'), {
-    window, document: extras.document, console, queueMicrotask, navigator: extras.navigator ?? { platform: 'Linux x86_64' },
+    window, document: extras.document, console, queueMicrotask,
+    navigator: extras.navigator ?? { userAgent: 'Mozilla/5.0 (X11; Linux x86_64)' },
   })
   if (!registration) throw new Error('dsh-history-nav did not register with the module loader')
   const exports = registration.factory(() => { throw new Error('dsh-history-nav: unexpected require() in client.js') })
@@ -108,12 +109,17 @@ export function setup({
         return menus
       },
     }
+    const userAgent = /mac|ipod|iphone|ipad/i.test(platform)
+      ? 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)'
+      : 'Mozilla/5.0 (X11; Linux x86_64)'
     const { exports } = loadClient({
       addEventListener(type, fn) { listeners.set(type, fn) },
       removeEventListener(type, fn) { if (listeners.get(type) === fn) listeners.delete(type) },
     }, {
       document: globalThis.document,
-      navigator: userAgentDataPlatform === undefined ? { platform } : { platform, userAgentData: { platform: userAgentDataPlatform } },
+      navigator: userAgentDataPlatform === undefined
+        ? { userAgent }
+        : { userAgent, userAgentData: { platform: userAgentDataPlatform } },
     })
     selectors = exports.selectors
     constants = exports.constants

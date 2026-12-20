@@ -14,10 +14,11 @@ export function fakeZenity(h) {
   return `${join(h.home, 'bin')}:${process.env.PATH}`
 }
 
-// Both modes click only a visible match. exact compares aria-label or trimmed
-// visible text directly; substring matching can hit another control such as
-// "About plugins" for "Plugins". Pass report: true for diagnostic details.
-export const clickExpr = (label, { exact = false, report = false } = {}) => {
+// Both modes click only a visible match unless click: false is passed to probe
+// without side effects. exact compares aria-label or trimmed visible text
+// directly; substring matching can hit another control such as "About plugins"
+// for "Plugins". Pass report: true for diagnostic details.
+export const clickExpr = (label, { exact = false, report = false, click = true } = {}) => {
   const value = JSON.stringify(label)
   const match = exact
     ? `(b.getAttribute('aria-label') === ${value} || b.innerText.trim() === ${value})`
@@ -29,12 +30,13 @@ export const clickExpr = (label, { exact = false, report = false } = {}) => {
   }
   const miss = result(false)
   const hit = result(true, `b.getAttribute('aria-label') || b.innerText.trim()`)
+  const clickLine = click ? 'b.click()' : ''
   return `(() => {
     const matched = [...document.querySelectorAll('button,[role=menuitem],[role=option]')].filter((b) => ${match})
     const visible = matched.filter((b) => b.getClientRects().length > 0)
     const b = visible[0]
     if (!b) return ${miss}
-    b.click()
+    ${clickLine}
     return ${hit}
   })()`
 }

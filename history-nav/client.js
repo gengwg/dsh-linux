@@ -56,8 +56,11 @@ window.__ModuleLoader__.load({
     // so Alt+Arrow must yield there; Linux and Windows have no such default.
     const isAppleOS = (() => {
       if (typeof navigator === 'undefined') return false
-      const platform = navigator.userAgentData?.platform ?? navigator.platform
-      return typeof platform === 'string' && /mac|ipod|iphone|ipad/i.test(platform)
+      const platform = navigator.userAgentData?.platform
+      if (typeof platform === 'string' && platform !== '') return /mac|ipod|iphone|ipad/i.test(platform)
+      // UA-CH is unavailable in older Chromium/Electron builds; sniff the UA.
+      const agent = navigator.userAgent
+      return typeof agent === 'string' && /macintosh|mac os x|ipod|iphone|ipad/i.test(agent)
     })()
 
     function entryKey(entry) {
@@ -219,6 +222,7 @@ window.__ModuleLoader__.load({
             if (next === undefined || entryKey(next) !== entryKey(partial)) {
               entries.splice(index + 1, 0, partial)
             }
+            if (entries.length > MAX_ENTRIES) index -= removeEntries(0, entries.length - MAX_ENTRIES)
             index += 1
             return RESYNCED
           }
