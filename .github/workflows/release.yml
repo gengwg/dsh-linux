@@ -109,7 +109,7 @@ jobs:
           # required checks would never run; dispatch is the exception GitHub allows.
           PR_NUMBER="$(gh pr view "release/v$VERSION" --repo "$REPO" --json number --jq .number)"
           gh workflow run test.yml --repo "$REPO" --ref "release/v$VERSION"
-          gh workflow run review-severity.yml --repo "$REPO" --ref "release/v$VERSION" -f pr_number="$PR_NUMBER"
+          gh workflow run review-severity-dispatch.yml --repo "$REPO" --ref "release/v$VERSION" -f pr_number="$PR_NUMBER"
           gh api "repos/$REPO/statuses/$RELEASE_SHA" -f state=success -f context='release / prepare' -f description='Full test suite passed' -f target_url="$RUN_URL"
 
   build:
