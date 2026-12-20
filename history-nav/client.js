@@ -72,7 +72,6 @@ window.__ModuleLoader__.load({
       let applying = false
       let scheduled = false
       let disposed = false
-      let restoreEpoch = 0
 
       function warnOnce(key, message, error) {
         if (warned.has(key)) return
@@ -130,16 +129,14 @@ window.__ModuleLoader__.load({
 
       // One navigation action can change the session and clear the panel in
       // separate synchronous writes; coalesce them to the final location.
-      // Notifications fired while a restore applies are tagged with the
-      // pre-restore epoch and dropped, so a microtask can never record a
-      // partial landing or truncate the forward branch during a restore.
+      // Notifications fired while a restore applies are ignored: applyEntry's
+      // landing rewrite and step's index commit already account for them.
       function scheduleRecord() {
-        if (scheduled) return
+        if (applying || scheduled) return
         scheduled = true
-        const epoch = restoreEpoch
         queueMicrotask(() => {
           scheduled = false
-          if (disposed || applying || epoch !== restoreEpoch) return
+          if (disposed) return
           record()
         })
       }
@@ -214,8 +211,9 @@ window.__ModuleLoader__.load({
             // Rollback failed too: drop the failed target, then record the
             // actual landing right after the current entry while keeping the
             // existing forward branch intact.
+            const forward = at > index
             removeEntries(at, 1)
-            if (at <= index) index -= 1
+            if (!forward) index -= 1
             lookupFailures.delete(entryKey(partial))
             const next = entries[index + 1]
             if (next === undefined || entryKey(next) !== entryKey(partial)) {
@@ -227,7 +225,6 @@ window.__ModuleLoader__.load({
           return false
         } finally {
           applying = false
-          restoreEpoch += 1
         }
         const landing = readLocation()
         // Keep the cursor on this entry but store where the UI actually landed,

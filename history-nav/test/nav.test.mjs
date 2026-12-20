@@ -329,6 +329,49 @@ test('when rollback fails, the reached location becomes a new entry', async () =
   } finally { s.dispose() }
 })
 
+test('a navigation notification queued before a restore still settles', async () => {
+  const s = setup({ sessions: ['a', 'b', 'c', 'd'], current: 'a' })
+  try {
+    await s.flush()
+    s.openSession('b')
+    await s.flush()
+    s.openSession('c')
+    await s.flush()
+    s.openSession('d')
+    const beforePress = s.snapshotCalls.length
+    assert.equal(s.press('ArrowLeft'), true)
+    const afterPress = s.snapshotCalls.length
+    assert.ok(afterPress > beforePress)
+    await s.flush()
+    assert.equal(s.snapshotCalls.length, afterPress + 1)
+    assert.deepEqual(s.opened.at(-1), ['session', 'b'])
+    assert.equal(s.press('ArrowRight'), true)
+    assert.deepEqual(s.opened.at(-1), ['session', 'c'])
+  } finally { s.dispose() }
+})
+
+test('rollback failure on a forward step drops the failed target', async () => {
+  const s = setup({ sessions: ['a', 'b'], current: 'a' })
+  try {
+    await s.flush()
+    s.openSession('b')
+    s.selectPanel('plugins')
+    await s.flush()
+    assert.equal(s.press('ArrowLeft'), true)
+    await s.flush()
+    assert.deepEqual(s.opened.at(-1), ['session', 'a'])
+
+    s.setFailures({ failSelectPanel: true, failOpenAfter: 2 })
+    assert.equal(s.press('ArrowRight'), true)
+    assert.deepEqual(s.opened.at(-1), ['session', 'b'])
+    await s.flush()
+
+    s.setFailures({ failOpen: false, failSelectPanel: false, failOpenAfter: Infinity })
+    assert.equal(s.press('ArrowLeft'), true)
+    assert.deepEqual(s.opened.at(-1), ['session', 'a'])
+  } finally { s.dispose() }
+})
+
 test('rollback failure keeps the forward branch reachable', async () => {
   const s = setup({ sessions: ['a', 'b', 'c'], current: 'a', failSelectPanel: true, failOpenAfter: 2 })
   try {
