@@ -25,6 +25,8 @@ export const PROMPT_SUGGESTION_LIMITS = Object.freeze({
   timeoutMs: 15_000,
 })
 export const PROMPT_SUGGESTION_MIN_INTERVAL_MS = 2000
+export const PROMPT_SUGGESTION_REASON_ABORTED = 'aborted'
+export const PROMPT_SUGGESTION_REASON_TIMEOUT = 'PROMPT_SUGGESTION_TIMEOUT'
 
 const DEFAULT_SEAMS = { BlockAssembler, createUserMessage, extractTextContent, deadline }
 export const PROMPT_SUGGESTION_SYSTEM_MARKER = 'coding-assistant conversation'
@@ -140,7 +142,7 @@ export async function generatePromptSuggestion(deps, options) {
   const limits = options.limits ?? PROMPT_SUGGESTION_LIMITS
   let budget
   try {
-    budget = seams.deadline(options.signal, limits.timeoutMs, 'PROMPT_SUGGESTION_TIMEOUT')
+    budget = seams.deadline(options.signal, limits.timeoutMs, PROMPT_SUGGESTION_REASON_TIMEOUT)
     if (typeof budget?.[Symbol.dispose] !== 'function') {
       const error = new TypeError('prompt suggestion deadline seam returned a non-disposable deadline')
       error.code = 'INVALID_DEADLINE_SEAM'
@@ -179,7 +181,7 @@ export async function generatePromptSuggestion(deps, options) {
   } catch (error) {
     if (error?.code === 'INVALID_DEADLINE_SEAM') throw error
     if (typeof error?.code === 'string' && error.code !== '') return { ok: false, reason: error.code }
-    return { ok: false, reason: error?.name === 'AbortError' ? 'aborted' : 'error' }
+    return { ok: false, reason: error?.name === 'AbortError' ? PROMPT_SUGGESTION_REASON_ABORTED : 'error' }
   } finally {
     const dispose = budget?.[Symbol.dispose]
     if (typeof dispose === 'function') dispose.call(budget)
@@ -268,7 +270,7 @@ export function createPromptSuggestionFetch({
           return new Response(null, { status: 204 })
         }
         if (!result.ok) {
-          if (result.reason !== 'aborted' && result.reason !== 'PROMPT_SUGGESTION_TIMEOUT') {
+          if (result.reason !== PROMPT_SUGGESTION_REASON_ABORTED && result.reason !== PROMPT_SUGGESTION_REASON_TIMEOUT) {
             logger?.warn?.(`dsh-linux prompt suggestion skipped: ${result.reason}`)
           }
           return new Response(null, { status: 204 })

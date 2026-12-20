@@ -7,7 +7,7 @@ import { launchApp, MODIFIERS } from '../support/cdp.mjs'
 import { startMockLlm } from '../support/mock-llm.mjs'
 import { skip, appCommand, makeHome, mockProviderPatch } from '../support/dsh-env.mjs'
 import { PROMPT_SUGGESTION_UI, fakeZenity, openWorkspace, readJsonl, sendMessage } from '../support/app-ui.mjs'
-import { PROMPT_SUGGESTION_LIMITS, systemInstruction } from '../../plugins/src/prompt-suggestion.js'
+import { PROMPT_SUGGESTION_LIMITS, PROMPT_SUGGESTION_MIN_INTERVAL_MS, systemInstruction } from '../../plugins/src/prompt-suggestion.js'
 
 const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux-bundle']
 const settingsPath = (h) => join(h.home, '.config/dsh-linux/settings.json')
@@ -46,6 +46,16 @@ async function waitForRequests(path, predicate, timeoutMs = 10000) {
     }
     if (Date.now() >= deadline) throw new Error(`request log did not reach its expected state within ${timeoutMs}ms`)
     await new Promise((resolve) => setTimeout(resolve, 50))
+  }
+}
+
+async function assertSuggestionCountStays(path, expectedSystem, expected) {
+  const deadline = Date.now() + PROMPT_SUGGESTION_MIN_INTERVAL_MS + 500
+  for (;;) {
+    const count = readJsonl(path).filter((request) => isSuggestionRequest(request, expectedSystem)).length
+    if (count !== expected) assert.fail(`expected ${expected} suggestion requests, saw ${count}`)
+    if (Date.now() >= deadline) return count
+    await new Promise((resolve) => setTimeout(resolve, 100))
   }
 }
 
@@ -121,6 +131,7 @@ test('app: enabled prompt suggestion appears after a turn, Tab accepts it withou
       await page.waitFor(anchorStateExpr('accepted'), { what: 'the accepted suggestion to settle' })
       await page.waitFor(`${ghostExpr} === ''`, { what: 'the ghost to close after accepting' })
       assert.match(await page.evaluate(`document.querySelector('[contenteditable=true]')?.textContent ?? ''`), /check the next step/, 'the accepted suggestion must remain an editable draft')
+      await assertSuggestionCountStays(log, expectedSystem, 1)
       assert.equal(readJsonl(log).some((request) => Array.isArray(request.tools) && JSON.stringify(request.messages).includes('check the next step')), false, 'accepting must not submit the suggestion')
       assert.equal(readJsonl(log).filter((request) => isSuggestionRequest(request, expectedSystem)).length, 1, 'accepting must not request another suggestion')
     } finally {
