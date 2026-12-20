@@ -86,7 +86,12 @@ function acquirePatchLock(runtimeRoot) {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       mkdirSync(lockDir)
-      writeFileSync(join(lockDir, 'pid'), `${process.pid}\n${processStartTime(process.pid) ?? ''}`)
+      try {
+        writeFileSync(join(lockDir, 'pid'), `${process.pid}\n${processStartTime(process.pid) ?? ''}`)
+      } catch (writeError) {
+        rmSync(lockDir, { recursive: true, force: true })
+        throw writeError
+      }
       return lockDir
     } catch (error) {
       if (error.code !== 'EEXIST') throw error
