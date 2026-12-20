@@ -139,36 +139,34 @@ const files = {
             name: Claude Haiku 4.5
 `
   const h = makeHome({ bundles: BUNDLES, patch, files: { 'proj/README.md': 'hello\n' } })
-  mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
-  const favorites = settings.validateModelFavoritesSettings({
-    favorites: [
-      { provider: 'demo-openrouter', model: 'deepseek-v4.1-flash' },
-      { provider: 'demo-anthropic', model: 'claude-sonnet-4.5' },
-    ],
-  })
-  writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({
-    setupDone: true,
-    modelFavorites: favorites,
-  }))
   const env = {
     ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file',
     ...ENGLISH,
   }
   delete env.DISPLAY
+  settings.writeSettings({ setupDone: true }, env)
+  settings.writeModelFavoritesSettings({
+    favorites: [
+      { provider: 'demo-openrouter', model: 'deepseek-v4.1-flash' },
+      { provider: 'demo-anthropic', model: 'claude-sonnet-4.5' },
+    ],
+  }, env)
   const app = await launchApp({ env })
   try {
     const page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
     await openWorkspace(page)
     await sendMessage(page, 'Plan the release')
     await page.waitFor('document.body.innerText.includes("Release checklist")', { what: 'the reply' })
+    // Upstream labels the trigger "Select model, current <name>" once a model is selected.
     const trigger = `[...document.querySelectorAll('button')].find((button) => (button.getAttribute('aria-label') || '').includes('Select model'))`
+    await page.waitFor(`!!(${trigger})`, { what: 'the model trigger' })
     await page.evaluate(`(${trigger}).click()`)
     await page.waitFor('!!document.querySelector("[data-model-menu]")', { what: 'the model menu' })
     const favoritesEntry = '[data-model-menu] [data-dsh-linux-favorites-count]'
     await page.waitFor(`!!document.querySelector(${JSON.stringify(favoritesEntry)})`, { what: 'the Favorite models entry' })
     await page.evaluate(`document.querySelector(${JSON.stringify(favoritesEntry)}).click()`)
     await page.waitFor('!!document.querySelector("[data-model-menu] [data-dsh-linux-favorites-view=favorites]")', { what: 'the Favorite models pane' })
-    await page.waitFor('document.querySelectorAll("[data-model-menu] button[role=menuitemradio][data-dsh-linux-favorite-model]").length === 2', { what: 'the favorite models' })
+    await page.waitFor('document.querySelectorAll("[data-model-menu] button[role=menuitemradio][data-dsh-linux-favorite-model]").length >= 2', { what: 'the favorite models' })
     await shoot(page, 'model-favorites.png')
   } finally {
     await app.kill()
