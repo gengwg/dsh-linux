@@ -499,17 +499,20 @@ test('modifier and composition key shapes are ignored', async () => {
     await s.flush()
     s.openSession('b')
     await s.flush()
-    assert.equal(s.press('ArrowLeft', { ctrl: true }), false)
-    assert.equal(s.press('ArrowLeft', { meta: true }), false)
-    assert.equal(s.press('ArrowLeft', { shift: true }), false)
-    assert.equal(s.press('ArrowLeft', { composing: true }), false)
-    assert.equal(s.press('ArrowLeft', { activeUnknown: true }), false)
-    assert.equal(s.press('Backspace', { activeUnknown: true }), false)
-    assert.equal(s.press('ArrowLeft', { prevented: true }), false)
-    assert.equal(s.opened.length, 0)
-    assert.equal(s.press('Backspace', { alt: true }), false)
-    assert.equal(s.opened.length, 0)
-    assert.equal(s.press('Backspace', { prevented: true }), false)
+    const cases = [
+      ['ArrowLeft', { ctrl: true }],
+      ['ArrowLeft', { meta: true }],
+      ['ArrowLeft', { shift: true }],
+      ['ArrowLeft', { composing: true }],
+      ['ArrowLeft', { activeUnknown: true }],
+      ['Backspace', { activeUnknown: true }],
+      ['ArrowLeft', { prevented: true }],
+      ['Backspace', { alt: true }],
+      ['Backspace', { prevented: true }],
+    ]
+    for (const [key, options] of cases) {
+      assert.equal(s.press(key, options), false, `${key} ${JSON.stringify(options)} must be ignored`)
+    }
     assert.equal(s.opened.length, 0)
   } finally { s.dispose() }
 })

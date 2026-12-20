@@ -69,6 +69,9 @@ export function previewNoticeSeenPatch() {
     welcomeNoticeVersion: ${version}`
 }
 
+const SETTINGS_APP_DIR = 'dsh-linux'
+const SETTINGS_FILE = 'settings.json'
+
 export function makeHome({ profile = 'linux', bundles, patch = '[]', files = {} } = {}) {
   const home = mkdtempSync(join(scratchRoot(), 'home-'))
   const dshHome = join(home, '.dsh')
@@ -78,12 +81,12 @@ export function makeHome({ profile = 'linux', bundles, patch = '[]', files = {} 
   writeFileSync(join(dir, 'package.json'), JSON.stringify({
     name: `dsh-profile-${profile}`, private: true, dependencies: {}, dsh: { profile: { bundles } },
   }, null, 2))
-  // Source of truth: shell/src/main.js reads readSettings(env).setupDone, and
-  // plugins/src/settings.cjs settingsPath() resolves $XDG_CONFIG_HOME/dsh-linux/settings.json.
+  // Linux-only settings path: keep in sync with settingsPath() in
+  // plugins/src/settings.cjs; shell/src/main.js reads readSettings(env).setupDone.
   function markSetupDone(extra = {}) {
-    const configDir = join(configHome, 'dsh-linux')
+    const configDir = join(configHome, SETTINGS_APP_DIR)
     mkdirSync(configDir, { recursive: true })
-    writeFileSync(join(configDir, 'settings.json'), JSON.stringify({ setupDone: true, ...extra }))
+    writeFileSync(join(configDir, SETTINGS_FILE), JSON.stringify({ setupDone: true, ...extra }))
   }
   writeFileSync(join(dir, 'cordis.yml'), '[]\n')
   writeFileSync(join(dir, 'cordis.patch.yml'), `${patch}\n`)

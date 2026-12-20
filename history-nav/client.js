@@ -65,7 +65,7 @@ window.__ModuleLoader__.load({
     })()
 
     function entryKey(entry) {
-      return `${entry.panelId ?? ''}|${entry.sessionId ?? ''}`
+      return JSON.stringify([entry.panelId ?? null, entry.sessionId ?? null])
     }
 
     function apply(ctx) {

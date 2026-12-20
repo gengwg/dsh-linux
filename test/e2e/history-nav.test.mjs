@@ -75,9 +75,19 @@ test('app: history navigation goes back and forward across sessions and panels',
           window.addEventListener('keydown', seen, true)
           window.addEventListener('keydown', settle, false)
         })()`)
+        const waitForState = async (expression, what) => {
+          try {
+            await page.waitFor(expression, { what, timeoutMs: WAIT_MS })
+          } catch (error) {
+            let state = null
+            try { state = await page.evaluate('window.__historyNavKey ?? null') } catch {}
+            if (!state) throw new Error(`history-nav: listener state missing while waiting for ${key}; page may have navigated`, { cause: error })
+            throw error
+          }
+        }
         await pressKey(key, MODIFIERS.ALT)
-        await page.waitFor('window.__historyNavKey.seen === true', { what: `${key} to reach the window (not swallowed upstream)`, timeoutMs: WAIT_MS })
-        await page.waitFor('window.__historyNavKey.settled === true', { what: `${key} to settle at the window (a handler may have stopped propagation)`, timeoutMs: WAIT_MS })
+        await waitForState('window.__historyNavKey.seen === true', `${key} to reach the window (not swallowed upstream)`)
+        await waitForState('window.__historyNavKey.settled === true', `${key} to settle at the window (a handler may have stopped propagation)`)
         // The bubble listener runs after the plugin's bubble-phase handler and
         // records the final prevented state plus observable navigation state.
         assert.equal(await page.evaluate('window.__historyNavKey.prevented'), false, `${key} must not be consumed`)
@@ -86,16 +96,19 @@ test('app: history navigation goes back and forward across sessions and panels',
         primaryError = error
       }
       try {
-        await page.evaluate(`(() => {
+        const cleaned = await page.evaluate(`(() => {
+          if (!window.__historyNavKey && !window.__historyNavKeySeen && !window.__historyNavKeySettle) return false
           if (window.__historyNavKeySeen) window.removeEventListener('keydown', window.__historyNavKeySeen, true)
           if (window.__historyNavKeySettle) window.removeEventListener('keydown', window.__historyNavKeySettle, false)
           delete window.__historyNavKeySeen
           delete window.__historyNavKeySettle
           delete window.__historyNavKey
+          return true
         })()`)
+        if (!cleaned) throw new Error('history-nav: listener state missing during cleanup; page may have navigated')
       } catch (cleanupError) {
         if (primaryError) {
-          console.warn('history-nav: listener cleanup failed', cleanupError)
+          primaryError = new AggregateError([primaryError, cleanupError], 'history-nav: key check and listener cleanup both failed')
         } else {
           primaryError = new Error('history-nav: listener cleanup failed; later key checks would be unreliable', { cause: cleanupError })
         }
@@ -103,9 +116,8 @@ test('app: history navigation goes back and forward across sessions and panels',
       if (primaryError) throw primaryError
     }
     const clickVisible = async (label) => {
-      const probe = clickExpr(label, { exact: true, click: false })
       try {
-        await page.waitFor(probe, { what: `the visible exact "${label}" sidebar entry`, timeoutMs: WAIT_MS })
+        await page.waitFor(clickExpr(label, { exact: true, click: false }), { what: `the visible exact "${label}" sidebar entry`, timeoutMs: WAIT_MS })
       } catch (error) {
         try {
           const diagnostic = await page.evaluate(clickExpr(label, { exact: true, report: true, click: false }))
@@ -155,6 +167,7 @@ test('app: history navigation goes back and forward across sessions and panels',
     await expectCurrent('HISTORY-FIRST-REPLY', 'HISTORY-SECOND-REPLY')
 
     // Backspace inside a focused shadow-DOM widget yields to the widget.
+    let shadowError
     try {
       await page.evaluate(`(() => {
         document.getElementById(${JSON.stringify(SHADOW_WIDGET_ID)})?.remove()
@@ -170,13 +183,19 @@ test('app: history navigation goes back and forward across sessions and panels',
       await page.waitFor(`document.getElementById(${JSON.stringify(SHADOW_WIDGET_ID)})?.shadowRoot?.activeElement?.textContent === 'shadow widget'`, { what: 'focus on the button inside the shadow widget', timeoutMs: WAIT_MS })
       await pressKey('Backspace')
       await expectCurrent('HISTORY-FIRST-REPLY', 'HISTORY-SECOND-REPLY')
-    } finally {
-      try {
-        await page.evaluate(`document.getElementById(${JSON.stringify(SHADOW_WIDGET_ID)})?.remove()`)
-      } catch (cleanupError) {
-        console.warn('history-nav: shadow widget cleanup failed', cleanupError)
+    } catch (error) {
+      shadowError = error
+    }
+    try {
+      await page.evaluate(`document.getElementById(${JSON.stringify(SHADOW_WIDGET_ID)})?.remove()`)
+    } catch (cleanupError) {
+      if (shadowError) {
+        shadowError = new AggregateError([shadowError, cleanupError], 'history-nav: shadow widget check and cleanup both failed')
+      } else {
+        shadowError = new Error('history-nav: shadow widget cleanup failed; later focus checks would be unreliable', { cause: cleanupError })
       }
     }
+    if (shadowError) throw shadowError
 
     // Global panels join the same stack: session -> panel -> back -> forward.
     await clickVisible(UI[LOCALE.id].plugins)
