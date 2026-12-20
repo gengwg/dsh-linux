@@ -121,7 +121,7 @@ export async function readRecapContext(session, limits = RECAP_LIMITS) {
     ? await session.readEvents()
     : session?.snapshotEvents?.() ?? []
   const { transcript } = buildRecapTranscript(events, limits)
-  let marker = 0
+  let marker = null
   for (const event of events) {
     if (event?.type === 'turn/end' && Number.isSafeInteger(event.seq)) marker = event.seq
   }
@@ -227,9 +227,9 @@ export async function runRecapCommand(ctx, invocation) {
 export function createRecapFetch({ sessions, llm, logger, limits = RECAP_LIMITS } = {}) {
   const cached = new Map()
   const inflight = new Map()
-  const remember = (sessionId, marker, recap) => {
+  const remember = (sessionId, marker, recap, sessionSeq) => {
     cached.delete(sessionId)
-    cached.set(sessionId, { marker, recap })
+    cached.set(sessionId, { marker, recap, sessionSeq })
     if (cached.size > 100) cached.delete(cached.keys().next().value)
   }
   return async (request) => {
@@ -244,12 +244,21 @@ export function createRecapFetch({ sessions, llm, logger, limits = RECAP_LIMITS 
       }
       const session = sessions.get(body.sessionId)
       if (session === undefined) return json({ error: 'session not found' }, 404)
+      const sessionSeq = Number(session.seq)
+      const prior = cached.get(session.id)
+      if (prior !== undefined && Number.isSafeInteger(sessionSeq) && prior.sessionSeq === sessionSeq) {
+        if (Number.isInteger(body.lastMarker) && body.lastMarker === prior.marker) {
+          return new Response(null, { status: 204 })
+        }
+        return json({ recap: prior.recap, marker: prior.marker })
+      }
       const context = await readRecapContext(session, limits)
+      if (context.marker === null) return new Response(null, { status: 204 })
       if (body.auto === true && Number.isInteger(body.lastMarker) && body.lastMarker === context.marker) {
         return new Response(null, { status: 204 })
       }
-      const prior = cached.get(session.id)
       if (prior?.marker === context.marker) {
+        remember(session.id, context.marker, prior.recap, sessionSeq)
         return json({ recap: prior.recap, marker: context.marker })
       }
       if (context.transcript === '') return new Response(null, { status: 204 })
@@ -278,7 +287,7 @@ export function createRecapFetch({ sessions, llm, logger, limits = RECAP_LIMITS 
           }
           return new Response(null, { status: 204 })
         }
-        remember(session.id, context.marker, result.recap)
+        remember(session.id, context.marker, result.recap, sessionSeq)
         return json({ recap: result.recap, marker: context.marker })
       } finally {
         if (inflight.get(session.id)?.promise === promise) inflight.delete(session.id)

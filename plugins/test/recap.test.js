@@ -1,5 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { BlockAssembler, createUserMessage } from '@deepseek-ai/dsh-llm'
+import { extractTextContent } from '@deepseek-ai/dsh-llm/message'
+import { deadline } from '@deepseek-ai/dsh-timeout'
 import {
   apply, buildRecapTranscript, createRecapFetch, extractRecapTurns, generateRecap,
   inject, name, normalizeRecap, readRecapContext, RECAP_LIMITS, RECAP_PATH, runRecapCommand,
@@ -16,6 +19,7 @@ const turnEnd = (seq, turn = 1) => ({
 })
 const sessionWith = (events, { id = 's1', route = { provider: 'mock', model: 'mock-model' } } = {}) => ({
   id,
+  seq: events.reduce((max, event) => Math.max(max, event.seq ?? -1), -1) + 1,
   async readEvents() { return events },
   requestContext: () => route,
 })
@@ -110,6 +114,38 @@ test('recency marker uses the latest completed turn, not later commands', async 
   assert.equal(context.marker, 5)
 })
 
+test('a session without a completed turn has no marker', async () => {
+  const context = await readRecapContext(sessionWith([
+    userEvent(0, 'question'),
+    assistantEvent(1, [{ type: 'text', text: 'answer' }]),
+  ]))
+  assert.equal(context.marker, null)
+})
+
+test('generateRecap disposes its deadline budget and the real deadline is disposable', async () => {
+  let disposed = 0
+  const seams = {
+    BlockAssembler,
+    createUserMessage,
+    extractTextContent,
+    deadline: () => ({
+      signal: new AbortController().signal,
+      [Symbol.dispose]() { disposed += 1 },
+    }),
+  }
+  const result = await generateRecap({ llm: fakeLlm('Ready.'), seams }, {
+    route: { provider: 'mock', model: 'mock-model' },
+    transcript: 'User: hello',
+    sessionId: 's1',
+    signal: new AbortController().signal,
+  })
+  assert.deepEqual(result, { ok: true, recap: 'Ready.' })
+  assert.equal(disposed, 1)
+  const budget = deadline(undefined, 50, 'TEST_TIMEOUT')
+  assert.equal(typeof budget[Symbol.dispose], 'function')
+  budget[Symbol.dispose]()
+})
+
 test('generateRecap runs an auxiliary request on the session route', async () => {
   const seen = []
   const llm = fakeLlm('We are shipping the release.', seen)
@@ -177,11 +213,14 @@ test('/recap returns one line and rejects arguments or empty sessions', async ()
   assert.match(invoked[0].text, /no model is selected/i)
 })
 
-test('the automatic recap route dedupes markers and validates input', async () => {
+test('the automatic recap route dedupes markers, caches reads, and validates input', async () => {
   const llmCalls = []
-  const oneTurn = sessionWith([
+  const events = [
     userEvent(0, 'one'), assistantEvent(1, [{ type: 'text', text: 'ok' }]), turnEnd(2),
-  ], { id: 'one' })
+  ]
+  const base = sessionWith(events, { id: 'one' })
+  let reads = 0
+  const oneTurn = { ...base, async readEvents() { reads += 1; return events } }
   const sessions = new Map([['one', oneTurn]])
   const fetch = createRecapFetch({
     sessions: { get: (id) => sessions.get(id) },
@@ -198,15 +237,18 @@ test('the automatic recap route dedupes markers and validates input', async () =
   assert.equal(ok.status, 200)
   assert.deepEqual(await ok.json(), { recap: 'One turn summarized.', marker: 2 })
   assert.equal(llmCalls.length, 1)
+  assert.equal(reads, 1)
 
   const duplicate = await fetch(jsonRequest({ sessionId: 'one', auto: true, lastMarker: 2 }))
   assert.equal(duplicate.status, 204)
   assert.equal(llmCalls.length, 1)
+  assert.equal(reads, 1)
 
   const cached = await fetch(jsonRequest({ sessionId: 'one', auto: true, lastMarker: 999 }))
   assert.equal(cached.status, 200)
   assert.deepEqual(await cached.json(), { recap: 'One turn summarized.', marker: 2 })
   assert.equal(llmCalls.length, 1)
+  assert.equal(reads, 1)
 
   assert.equal((await fetch(jsonRequest({ sessionId: 'missing', auto: true }))).status, 404)
   assert.equal((await fetch(jsonRequest({ auto: true }))).status, 400)
