@@ -46,6 +46,14 @@ const CDP_REPLY_TIMEOUT_MS = 60_000
 // CDP key modifier bits shared by tests that send physical key chords.
 export const MODIFIERS = Object.freeze({ ALT: 1, CTRL: 2, META: 4, SHIFT: 8 })
 export const ARROW_KEY_CODES = Object.freeze({ ArrowDown: 40, ArrowUp: 38 })
+export const KEYS = Object.freeze({
+  ArrowLeft: { key: 'ArrowLeft', code: 'ArrowLeft', keyCode: 37 },
+  ArrowRight: { key: 'ArrowRight', code: 'ArrowRight', keyCode: 39 },
+  Backspace: { key: 'Backspace', code: 'Backspace', keyCode: 8 },
+  Escape: { key: 'Escape', code: 'Escape', keyCode: 27 },
+  Comma: { key: ',', code: 'Comma', keyCode: 188 },
+  KeyN: { key: 'n', code: 'KeyN', keyCode: 78 },
+})
 
 /**
  * Start the app. `command` defaults to the checkout (`electron shell/`);

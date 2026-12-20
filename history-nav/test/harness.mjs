@@ -23,6 +23,8 @@ export function loadClient(window, extras = {}) {
 }
 
 /**
+ * Callers dispose() in try/finally; the module's afterEach also restores the
+ * previous document defensively so a failed assertion cannot leak it.
  * @param {object} o
  * @param {string[]} o.sessions - session ids in the catalog.
  * @param {string} o.current - session retained by the main view.
@@ -33,6 +35,7 @@ export function loadClient(window, extras = {}) {
  * @param {boolean} o.hiddenMenu - whether a hidden persisted menu is in the document.
  * @param {boolean} o.failSelectPanel - whether non-null panel selection throws.
  * @param {number} o.failOpenAfter - number of openSession calls allowed before throwing.
+ * @param {boolean} o.failDispose - whether the effect disposer throws after cleanup.
  */
 export function setup({
   sessions = ['a', 'b'], current = 'a', panels = ['plugins'], panel = null, archived = [],
@@ -49,14 +52,18 @@ export function setup({
   let panelId = panel
   let menu = menuOpen
   let archivedIds = new Set(archived)
+  let failSnapshot = false
   const registeredPanels = [...panels]
 
-  const sessionSnapshot = () => ({
-    ids: rows.map(row => row.id),
-    byId: Object.fromEntries(rows.map(row => [row.id, {
-      ...row, retainedBy: row.id === currentId ? { mainView: 1 } : {},
-    }])),
-  })
+  const sessionSnapshot = () => {
+    if (failSnapshot) throw new Error('sessions snapshot failed')
+    return {
+      ids: rows.map(row => row.id),
+      byId: Object.fromEntries(rows.map(row => [row.id, {
+        ...row, retainedBy: row.id === currentId ? { mainView: 1 } : {},
+      }])),
+    }
+  }
   const panelSnapshot = () => ({ activePanelId: panelId })
   const notifySessions = () => { for (const listener of [...sessionListeners]) listener() }
   const notifyPanel = () => { for (const listener of [...panelListeners]) listener() }
@@ -92,7 +99,10 @@ export function setup({
     }, { navigator: { platform } })
     selectors = exports.selectors
     const ctx = {
-      effect(fn) { disposers.push(failDispose ? () => { throw new Error('dispose failed') } : fn()) },
+      effect(fn) {
+        const dispose = fn()
+        disposers.push(failDispose ? () => { dispose(); throw new Error('dispose failed') } : dispose)
+      },
       sessions: {
         list: {
           getSnapshot: sessionSnapshot,
@@ -138,7 +148,7 @@ export function setup({
 
   function press(key, {
     alt = key.startsWith('Arrow'), shift = false, ctrl = false, meta = false, composing = false,
-    prevented = false, inDialog = false, editing = false, terminal = false, keyCode = 0,
+    prevented = false, inDialog = false, editing = false, terminal = false, interactive = false, keyCode = 0,
   } = {}) {
     let defaultPrevented = prevented
     const event = {
@@ -150,6 +160,7 @@ export function setup({
           if (selector === selectors.OVERLAY) return inDialog ? {} : null
           if (selector === selectors.TERMINAL) return terminal ? {} : null
           if (selector === selectors.EDITING) return editing || terminal ? {} : null
+          if (selector === selectors.INTERACTIVE) return interactive ? {} : null
           throw new Error(`unexpected selector ${selector}`)
         },
       },
@@ -173,12 +184,18 @@ export function setup({
     removeSession(id) { const at = rows.findIndex(row => row.id === id); if (at >= 0) rows.splice(at, 1); notifySessions() },
     setArchived(ids) { archivedIds = new Set(ids) },
     setMenuOpen(value) { menu = value },
+    setSnapshotError(value) { failSnapshot = value },
     opened,
     panelCalls,
     listeners,
     dispose() {
-      try { while (disposers.length) disposers.pop()() }
-      finally { globalThis.document = previousDocument }
+      const errors = []
+      try {
+        while (disposers.length) {
+          try { disposers.pop()() } catch (error) { errors.push(error) }
+        }
+      } finally { globalThis.document = previousDocument }
+      if (errors.length) throw errors[0]
     },
   }
 }

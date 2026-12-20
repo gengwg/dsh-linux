@@ -19,8 +19,12 @@ window.__ModuleLoader__.load({
     const MENU = '[role="menu"], [data-menu-popup]'
     const EDITING = 'input, textarea, select, [role="textbox"], [role="searchbox"], [role="combobox"], [contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"], .xterm'
     const TERMINAL = '.xterm'
+    // Backspace is only ours on plain surfaces; buttons, links, ARIA widgets
+    // and custom tab stops may use it for their own actions.
+    const INTERACTIVE = 'button, a, summary, [role], [tabindex], [contenteditable]'
     const MAX_ENTRIES = 100
     const RESYNCED = 'resynced'
+    const SKIP = 'skip'
 
     function entryKey(entry) {
       return `${entry.panelId ?? ''}|${entry.sessionId ?? ''}`
@@ -36,6 +40,7 @@ window.__ModuleLoader__.load({
       let index = -1
       let applying = false
       let scheduled = false
+      let restoreEpoch = 0
 
       function warnOnce(key, message, error) {
         if (warned.has(key)) return
@@ -87,14 +92,16 @@ window.__ModuleLoader__.load({
 
       // One navigation action can change the session and clear the panel in
       // separate synchronous writes; coalesce them to the final location.
-      // A restore's notifications queue this microtask while applying is true;
-      // step() commits index to its landing before it runs, so record() sees
-      // the top match and leaves the forward branch intact.
+      // Notifications fired while a restore applies are tagged with the
+      // pre-restore epoch and dropped, so a microtask can never record a
+      // partial landing or truncate the forward branch during a restore.
       function scheduleRecord() {
         if (scheduled) return
         scheduled = true
+        const epoch = restoreEpoch
         queueMicrotask(() => {
           scheduled = false
+          if (applying || epoch !== restoreEpoch) return
           record()
         })
       }
@@ -106,10 +113,11 @@ window.__ModuleLoader__.load({
           return mainPanels.some(entry => entry?.options?.key === panelId)
         } catch (error) {
           warnOnce('slots', 'main panel registry unavailable', error)
-          return false
+          return null
         }
       }
 
+      // true: usable, false: gone or archived, null: lookup failed transiently.
       function validEntry(entry) {
         if (entry.sessionId !== null) {
           try {
@@ -119,26 +127,34 @@ window.__ModuleLoader__.load({
             if (Array.isArray(archived) && archived.includes(entry.sessionId)) return false
           } catch (error) {
             warnOnce('entry', 'history entry validation failed', error)
-            return false
+            return null
           }
         }
-        if (entry.panelId !== null && !panelRegistered(entry.panelId)) return false
+        if (entry.panelId !== null) {
+          const registered = panelRegistered(entry.panelId)
+          if (registered !== true) return registered
+        }
         return true
       }
 
+      function restoreLocation(target) {
+        if (target.sessionId !== null && readLocation().sessionId !== target.sessionId) {
+          ctx.uiWorkspace.openSession(target.sessionId)
+        }
+        if (target.panelId !== null) {
+          if (readLocation().panelId !== target.panelId) ctx.layout.selectPanel(target.panelId)
+        } else if (readLocation().panelId !== null) {
+          ctx.layout.selectPanel(null)
+        }
+      }
+
       function applyEntry(entry, at) {
-        if (!validEntry(entry)) return false
+        const valid = validEntry(entry)
+        if (valid !== true) return valid === null ? SKIP : false
         const before = readLocation()
         applying = true
         try {
-          if (entry.sessionId !== null && entry.sessionId !== before.sessionId) {
-            ctx.uiWorkspace.openSession(entry.sessionId)
-          }
-          if (entry.panelId !== null) {
-            if (readLocation().panelId !== entry.panelId) ctx.layout.selectPanel(entry.panelId)
-          } else if (readLocation().panelId !== null) {
-            ctx.layout.selectPanel(null)
-          }
+          restoreLocation(entry)
         } catch (error) {
           console.warn('dsh-history-nav: restore failed', error)
           // If the session moved before the panel failed, put the UI back so
@@ -146,14 +162,7 @@ window.__ModuleLoader__.load({
           let partial = readLocation()
           if (hasLocation(partial) && entryKey(partial) !== entryKey(before)) {
             try {
-              if (before.sessionId !== null && partial.sessionId !== before.sessionId) {
-                ctx.uiWorkspace.openSession(before.sessionId)
-              }
-              if (before.panelId !== null) {
-                if (readLocation().panelId !== before.panelId) ctx.layout.selectPanel(before.panelId)
-              } else if (readLocation().panelId !== null) {
-                ctx.layout.selectPanel(null)
-              }
+              restoreLocation(before)
             } catch (rollbackError) {
               console.warn('dsh-history-nav: restore rollback failed', rollbackError)
             }
@@ -173,6 +182,7 @@ window.__ModuleLoader__.load({
           return false
         } finally {
           applying = false
+          restoreEpoch += 1
         }
         const landing = readLocation()
         // Keep the cursor on this entry but store where the UI actually landed,
@@ -190,6 +200,10 @@ window.__ModuleLoader__.load({
             return true
           }
           if (applied === RESYNCED) return true
+          if (applied === SKIP) {
+            target += direction
+            continue
+          }
           entries.splice(target, 1)
           if (target < index) index -= 1
           if (direction < 0) target -= 1
@@ -215,7 +229,6 @@ window.__ModuleLoader__.load({
         if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return
         if (event.ctrlKey || event.metaKey) return
         if (event.target?.closest?.(TERMINAL) != null) return
-        if (inOverlay(event)) return
         let direction
         if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
           if (!event.altKey || event.shiftKey) return
@@ -223,11 +236,13 @@ window.__ModuleLoader__.load({
           direction = event.key === 'ArrowLeft' ? -1 : 1
         } else if (event.key === 'Backspace') {
           if (event.altKey || event.shiftKey) return
-          if (editingTarget(event.target)) return
+          if (editingTarget(event.target) || event.target?.closest?.(INTERACTIVE) != null) return
           direction = -1
         } else {
           return
         }
+        // Only inspect open menus for keys this listener could handle.
+        if (inOverlay(event)) return
         let handled = false
         try {
           handled = step(direction)
@@ -244,8 +259,7 @@ window.__ModuleLoader__.load({
         window.addEventListener('keydown', onKeyDown)
         return () => {
           window.removeEventListener('keydown', onKeyDown)
-          offPanel()
-          offSessions()
+          try { offPanel() } finally { offSessions() }
         }
       }, 'history-nav: keys')
     }
@@ -254,7 +268,7 @@ window.__ModuleLoader__.load({
       name: 'dsh-history-nav',
       inject: ['sessions', 'workspaces', 'uiWorkspace', 'layout', 'slots'],
       apply,
-      selectors: { OVERLAY, MENU, EDITING, TERMINAL },
+      selectors: { OVERLAY, MENU, EDITING, TERMINAL, INTERACTIVE },
     }
   },
 })

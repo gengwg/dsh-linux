@@ -1,7 +1,7 @@
 // Back/forward history across sessions and global panels through the real desktop app.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { launchApp, MODIFIERS } from '../support/cdp.mjs'
+import { KEYS, launchApp, MODIFIERS } from '../support/cdp.mjs'
 import { startMockLlm } from '../support/mock-llm.mjs'
 import { BUNDLES, skip, appCommand, makeHome, mockProviderPatch } from '../support/dsh-env.mjs'
 import { clickExpr, fakeZenity, openWorkspace, sendMessage } from '../support/app-ui.mjs'
@@ -21,23 +21,27 @@ test('app: history navigation goes back and forward across sessions and panels',
   try {
     page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
     await openWorkspace(page)
-    const composer = `document.querySelector('[contenteditable=true]')`
+    const composer = `document.querySelector('[data-composer-input]')`
     const visible = (marker) => `[...document.querySelectorAll('[data-conversation-content] [data-chat-flow]')].some((root) => root.getClientRects().length > 0 && root.innerText.includes(${JSON.stringify(marker)}))`
     const current = async (present, absent) => {
       await page.waitFor(`${visible(present)} && !${visible(absent)}`, { what: `${present} to be the current conversation`, timeoutMs: 10_000 })
     }
-    const pressAlt = (key, keyCode) => page.press(key, { code: key, keyCode, modifiers: MODIFIERS.ALT })
-    const pressIgnored = async (key, keyCode) => {
+    const pressKey = (key, modifiers = 0) => {
+      const { key: name, code, keyCode } = KEYS[key]
+      return page.press(name, { code, keyCode, modifiers })
+    }
+    const pressAlt = (key) => pressKey(key, MODIFIERS.ALT)
+    const pressIgnored = async (key) => {
       await page.evaluate(`(() => {
         window.__historyNavKey = { seen: false, prevented: null }
         const listener = (event) => {
-          if (event.key !== ${JSON.stringify(key)}) return
+          if (event.key !== ${JSON.stringify(KEYS[key].key)}) return
           window.__historyNavKey = { seen: true, prevented: event.defaultPrevented }
           window.removeEventListener('keydown', listener)
         }
         window.addEventListener('keydown', listener)
       })()`)
-      await pressAlt(key, keyCode)
+      await pressAlt(key)
       await page.waitFor('window.__historyNavKey.seen === true', { what: `${key} to reach the window`, timeoutMs: 5_000 })
       assert.equal(await page.evaluate('window.__historyNavKey.prevented'), false, `${key} must not be consumed`)
     }
@@ -46,62 +50,63 @@ test('app: history navigation goes back and forward across sessions and panels',
     await sendMessage(page, 'first history message')
     await page.waitFor(visible('HISTORY-FIRST-REPLY'), { what: 'the first reply' })
     await page.evaluate(`${composer}.focus()`)
-    await page.press('n', { code: 'KeyN', keyCode: 78, modifiers: MODIFIERS.CTRL })
+    await pressKey('KeyN', MODIFIERS.CTRL)
     await page.waitFor(`!${visible('HISTORY-FIRST-REPLY')}`, { what: 'a second blank session' })
     await sendMessage(page, 'second history message')
     await page.waitFor(visible('HISTORY-SECOND-REPLY'), { what: 'the second reply' })
 
     // A dialog owns its keys: Alt+Left must not navigate behind Settings.
     await page.evaluate(`${composer}.focus()`)
-    await page.press(',', { code: 'Comma', keyCode: 188, modifiers: MODIFIERS.CTRL })
+    await pressKey('Comma', MODIFIERS.CTRL)
     await page.waitFor(`[...document.querySelectorAll('[role=dialog]')].some((d) => d.getClientRects().length && d.innerText.startsWith('Settings'))`, { what: 'Ctrl+, to open Settings' })
     await page.waitFor(`document.activeElement?.closest('[role=dialog]') !== null`, { what: 'focus inside Settings' })
-    await pressIgnored('ArrowLeft', 37)
+    await pressIgnored('ArrowLeft')
     await current('HISTORY-SECOND-REPLY', 'HISTORY-FIRST-REPLY')
-    await page.press('Escape', { code: 'Escape', keyCode: 27 })
+    await pressKey('Escape')
     await page.waitFor(`document.activeElement?.closest('[role=dialog]') === null`, { what: 'Settings to close' })
 
     // Alt+Left from the focused composer goes back; Alt+Right returns.
     await page.evaluate(`${composer}.focus()`)
-    await pressAlt('ArrowLeft', 37)
+    await pressAlt('ArrowLeft')
     await current('HISTORY-FIRST-REPLY', 'HISTORY-SECOND-REPLY')
-    await pressAlt('ArrowRight', 39)
+    await pressAlt('ArrowRight')
     await current('HISTORY-SECOND-REPLY', 'HISTORY-FIRST-REPLY')
 
     // Backspace goes back only outside text fields; in the composer it edits.
     await page.evaluate('document.activeElement?.blur()')
-    await page.press('Backspace', { code: 'Backspace', keyCode: 8 })
+    await page.waitFor("document.activeElement?.closest('[data-composer-input]') === null", { what: 'the composer to lose focus' })
+    await pressKey('Backspace')
     await current('HISTORY-FIRST-REPLY', 'HISTORY-SECOND-REPLY')
     await page.evaluate(`${composer}.focus()`)
-    await page.typeInto('[contenteditable=true]', 'j')
+    await page.typeInto('[data-composer-input]', 'j')
     await page.waitFor(`${composer}.innerText.trim() === 'j'`, { what: 'a sentinel draft' })
-    await page.press('Backspace', { code: 'Backspace', keyCode: 8 })
+    await pressKey('Backspace')
     await page.waitFor(`${composer}.innerText.trim() === ''`, { what: 'Backspace to clear the draft' })
     await current('HISTORY-FIRST-REPLY', 'HISTORY-SECOND-REPLY')
 
     // Global panels join the same stack: session -> panel -> back -> forward.
     assert.ok(await page.evaluate(clickExpr('Plugins', { exact: true })), 'the Plugins sidebar entry must be clickable')
     await page.waitFor(panelOpen, { what: 'the Plugins panel' })
-    await pressAlt('ArrowLeft', 37)
+    await pressAlt('ArrowLeft')
     await page.waitFor(`!(${panelOpen})`, { what: 'Alt+Left to leave the Plugins panel' })
     await current('HISTORY-FIRST-REPLY', 'HISTORY-SECOND-REPLY')
-    await pressAlt('ArrowRight', 39)
+    await pressAlt('ArrowRight')
     await page.waitFor(panelOpen, { what: 'Alt+Right to return to the Plugins panel' })
-    await pressAlt('ArrowLeft', 37)
+    await pressAlt('ArrowLeft')
     await page.waitFor(`!(${panelOpen})`, { what: 'Alt+Left to leave the panel again' })
     await current('HISTORY-FIRST-REPLY', 'HISTORY-SECOND-REPLY')
 
     // At the oldest entry Alt+Left is a no-op; a new session truncates forward history.
     await page.evaluate(`${composer}.focus()`)
-    await pressIgnored('ArrowLeft', 37)
+    await pressIgnored('ArrowLeft')
     await current('HISTORY-FIRST-REPLY', 'HISTORY-SECOND-REPLY')
-    await page.press('n', { code: 'KeyN', keyCode: 78, modifiers: MODIFIERS.CTRL })
+    await pressKey('KeyN', MODIFIERS.CTRL)
     await page.waitFor(`!${visible('HISTORY-FIRST-REPLY')}`, { what: 'a third blank session' })
     await sendMessage(page, 'third history message')
     await page.waitFor(visible('HISTORY-THIRD-REPLY'), { what: 'the third reply' })
-    await pressIgnored('ArrowRight', 39)
+    await pressIgnored('ArrowRight')
     await current('HISTORY-THIRD-REPLY', 'HISTORY-FIRST-REPLY')
-    await pressAlt('ArrowLeft', 37)
+    await pressAlt('ArrowLeft')
     await current('HISTORY-FIRST-REPLY', 'HISTORY-THIRD-REPLY')
   } finally {
     await app.kill()

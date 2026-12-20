@@ -79,6 +79,8 @@ test('Backspace goes back outside text fields but edits inside them', async () =
     assert.equal(s.opened.length, 0)
     assert.equal(s.press('Backspace', { terminal: true }), false)
     assert.equal(s.opened.length, 0)
+    assert.equal(s.press('Backspace', { interactive: true }), false)
+    assert.equal(s.opened.length, 0)
     assert.equal(s.press('Backspace'), true)
     assert.deepEqual(s.opened.at(-1), ['session', 'a'])
   } finally { s.dispose() }
@@ -207,6 +209,29 @@ test('an archived session entry is dropped and skipped', async () => {
   } finally { s.dispose() }
 })
 
+test('a transient lookup error skips the entry without dropping it', async () => {
+  const s = setup({ sessions: ['a', 'b', 'c'], current: 'a' })
+  try {
+    await s.flush()
+    s.openSession('b')
+    await s.flush()
+    s.openSession('c')
+    await s.flush()
+    const calls = s.opened.length
+
+    s.setSnapshotError(true)
+    assert.equal(s.press('ArrowLeft'), false)
+    assert.equal(s.opened.length, calls)
+    s.setSnapshotError(false)
+
+    assert.equal(s.press('ArrowLeft'), true)
+    assert.deepEqual(s.opened.at(-1), ['session', 'b'])
+    await s.flush()
+    assert.equal(s.press('ArrowRight'), true)
+    assert.deepEqual(s.opened.at(-1), ['session', 'c'])
+  } finally { s.dispose() }
+})
+
 test('a partial restore rolls back and drops the failed entry', async () => {
   const s = setup({ sessions: ['a', 'b'], current: 'a', failSelectPanel: true })
   try {
@@ -271,7 +296,20 @@ test('ignored key shapes and disposal leave the listener inert', async () => {
     assert.equal(s.opened.length, 0)
     assert.equal(s.press('Backspace', { alt: true }), false)
     assert.equal(s.opened.length, 0)
+    s.press('Backspace', { prevented: true })
+    assert.equal(s.opened.length, 0)
     assert.equal(s.listeners.has('keydown'), true)
   } finally { s.dispose() }
+  assert.equal(s.listeners.has('keydown'), false)
+})
+
+test('disposal still removes the listener when a disposer throws', async () => {
+  const s = setup({ sessions: ['a', 'b'], current: 'a', failDispose: true })
+  try {
+    await s.flush()
+    assert.equal(s.listeners.has('keydown'), true)
+  } finally {
+    assert.throws(() => s.dispose(), /dispose failed/)
+  }
   assert.equal(s.listeners.has('keydown'), false)
 })

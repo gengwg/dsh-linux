@@ -72,15 +72,16 @@ export function previewNoticeSeenPatch() {
 export function makeHome({ profile = 'linux', bundles, patch = '[]', files = {} } = {}) {
   const home = mkdtempSync(join(scratchRoot(), 'home-'))
   const dshHome = join(home, '.dsh')
+  const configHome = join(home, '.config')
   const dir = join(dshHome, 'profiles', profile)
   mkdirSync(dir, { recursive: true })
   writeFileSync(join(dir, 'package.json'), JSON.stringify({
     name: `dsh-profile-${profile}`, private: true, dependencies: {}, dsh: { profile: { bundles } },
   }, null, 2))
-  // Setup completion is read from ~/.config/dsh-linux/settings.json; keep its
-  // path and marker key owned here for tests that skip first-run onboarding.
+  // Setup completion is read from $XDG_CONFIG_HOME/dsh-linux/settings.json;
+  // keep its path and marker key owned here for tests that skip first-run onboarding.
   function markSetupDone(extra = {}) {
-    const configDir = join(home, '.config/dsh-linux')
+    const configDir = join(configHome, 'dsh-linux')
     mkdirSync(configDir, { recursive: true })
     writeFileSync(join(configDir, 'settings.json'), JSON.stringify({ setupDone: true, ...extra }))
   }
@@ -101,7 +102,7 @@ export function makeHome({ profile = 'linux', bundles, patch = '[]', files = {} 
       ...process.env,
       HOME: home,
       DSH_HOME: dshHome,
-      XDG_CONFIG_HOME: join(home, '.config'),
+      XDG_CONFIG_HOME: configHome,
       XDG_DATA_HOME: join(home, '.local/share'),
       MOCK_API_KEY: 'mock',
       ...extra,

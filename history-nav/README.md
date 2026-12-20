@@ -8,7 +8,7 @@ plugin installation is needed.
 | --- | --- |
 | Alt+Left | back one visited location |
 | Alt+Right | forward one visited location |
-| Backspace (outside text fields) | back one visited location |
+| Backspace (outside text fields and interactive controls) | back one visited location |
 
 A location is a session shown in the main view or a global main panel (such as
 Plugins or Schedules), including the session behind that panel. Switching to a
@@ -29,7 +29,9 @@ service, because Linux Web reserves `ArrowLeft`, `ArrowRight` and `Backspace`,
 so they cannot be recorded in Settings. This matches `session-nav`.
 
 Entries whose session is archived or missing and panels that no longer accept
-selection are dropped on restore and skipped in the direction pressed.
+selection are dropped on restore and skipped in the direction pressed. If a
+lookup fails transiently, the entry is skipped for that keypress without being
+dropped.
 
 Package tests under `test/` cover the client behavior and upstream source
 contracts. The real desktop end-to-end test is
