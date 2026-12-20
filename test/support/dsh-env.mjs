@@ -77,6 +77,13 @@ export function makeHome({ profile = 'linux', bundles, patch = '[]', files = {} 
   writeFileSync(join(dir, 'package.json'), JSON.stringify({
     name: `dsh-profile-${profile}`, private: true, dependencies: {}, dsh: { profile: { bundles } },
   }, null, 2))
+  // Setup completion is read from ~/.config/dsh-linux/settings.json; keep its
+  // path and marker key owned here for tests that skip first-run onboarding.
+  function markSetupDone(extra = {}) {
+    const configDir = join(home, '.config/dsh-linux')
+    mkdirSync(configDir, { recursive: true })
+    writeFileSync(join(configDir, 'settings.json'), JSON.stringify({ setupDone: true, ...extra }))
+  }
   writeFileSync(join(dir, 'cordis.yml'), '[]\n')
   writeFileSync(join(dir, 'cordis.patch.yml'), `${patch}\n`)
   // dsh applies $DSH_HOME/cordis.patch.yml after the profile's, so tests that
@@ -89,7 +96,7 @@ export function makeHome({ profile = 'linux', bundles, patch = '[]', files = {} 
     writeFileSync(p, content)
   }
   return {
-    home, dshHome, profile, dir,
+    home, dshHome, profile, dir, markSetupDone,
     env: (extra = {}) => ({
       ...process.env,
       HOME: home,

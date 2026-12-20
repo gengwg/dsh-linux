@@ -14,7 +14,15 @@ export function fakeZenity(h) {
   return `${join(h.home, 'bin')}:${process.env.PATH}`
 }
 
-export const clickExpr = (label) => `(() => { const b = [...document.querySelectorAll('button,[role=menuitem],[role=option]')].find((b) => ((b.getAttribute('aria-label') || '') + ' ' + b.innerText).includes(${JSON.stringify(label)})); if (!b) return false; b.click(); return true })()`
+// exact compares aria-label or trimmed visible text directly; substring
+// matching can hit another control such as "About plugins" for "Plugins".
+export const clickExpr = (label, { exact = false } = {}) => {
+  const value = JSON.stringify(label)
+  const match = exact
+    ? `(b.getAttribute('aria-label') === ${value} || b.innerText.trim() === ${value})`
+    : `((b.getAttribute('aria-label') || '') + ' ' + b.innerText).includes(${value})`
+  return `(() => { const b = [...document.querySelectorAll('button,[role=menuitem],[role=option]')].find((b) => ${match}); if (!b) return false; b.click(); return true })()`
+}
 
 // dsh's own strings for the steps below, in the languages the tests run in.
 export const UI = {

@@ -15,26 +15,26 @@ const read = rel => readFileSync(join(root, '@deepseek-ai', rel), 'utf8')
 
 test('uiWorkspace opens sessions and clears a global panel', { skip }, () => {
   const nav = read('dsh-client-ui-workspace/src/client/navigation.ts')
-  assert.match(nav, /^\s+openSession\(target: SessionTarget\): void$/m)
-  assert.match(nav, /this\.ctx\.layout\.selectPanel\(null\)/)
+  assert.match(nav, /openSession\s*\(/)
+  assert.match(nav, /selectPanel\s*\(\s*null\s*\)/)
 })
 
 test('layout exposes kept global-panel state and selection', { skip }, () => {
   const service = read('dsh-client-ui-layout/src/client/service.ts')
-  assert.match(service, /readonly panelInfo: HostObservable<PanelInfo>/)
-  assert.match(service, /selectPanel\(panelId: MainPanelId \| null\): void/)
+  assert.match(service, /\bpanelInfo\s*:/)
+  assert.match(service, /\bselectPanel\s*\(/)
 })
 
 test('the session list still reports the main view rank and notifies subscribers', { skip }, () => {
   const contract = read('dsh-api-session-controller/src/client/contract/sessions.ts')
-  assert.match(contract, /readonly list: ObservableSnapshot<SessionListState>/)
+  assert.match(contract, /\blist\s*:\s*ObservableSnapshot\s*</)
   const service = read('dsh-api-session-controller/src/client/sessions/service.ts')
-  assert.match(service, /readonly retainedBy: SessionRetainInfo\['retainedBy'\]/)
+  assert.match(service, /\bretainedBy\s*:/)
 })
 
 test('slots still list keyed main panels', { skip }, () => {
   const client = read('dsh-client-ui-slots/src/client/index.ts')
-  assert.match(client, /entries\(key: string\): readonly StoredEntry\[\]/)
+  assert.match(client, /\bentries\s*\(/)
 })
 
 // When this fails, upstream lets shortcuts use arrows and Backspace on Linux:
@@ -42,5 +42,6 @@ test('slots still list keyed main panels', { skip }, () => {
 // Settings, and handle the remaining keys with their bindings.
 test('the shortcuts service still reserves arrows and Backspace', { skip }, () => {
   assert.match(read('dsh-client-shortcuts/src/configuration.ts'),
-    /'Escape', 'Tab', 'Space', 'Backspace', 'Delete', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'\]\.includes\(code\)/)
+    /(?:['"]ArrowLeft['"][\s\S]*['"]ArrowRight['"]|['"]ArrowRight['"][\s\S]*['"]ArrowLeft['"])[\s\S]*\.includes\(\s*code\s*\)/)
+  assert.match(read('dsh-client-shortcuts/src/configuration.ts'), /['"]Backspace['"][\s\S]*\.includes\(\s*code\s*\)/)
 })

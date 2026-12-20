@@ -266,6 +266,13 @@ if (existsSync(guidesDir)) {
 
 const env = { ...process.env, DSH_LINUX_RUNTIME: join(work, 'runtime') }
 const nodeTest = (files, extra = {}) => sh(process.execPath, ['--test', '--test-concurrency=1', ...files], { cwd: work, env: { ...env, ...extra }, timeout: 1_800_000 })
+const tapResult = (r, emptyDetail) => {
+  const output = `${r.stdout}\n${r.stderr}`
+  const skipped = /^# skipped [1-9]/m.test(output)
+  const passed = Number((output.match(/^# pass (\d+)/m) ?? [])[1] ?? 0)
+  const ok = r.status === 0 && !skipped && passed > 0
+  return { ok, detail: ok ? undefined : tail(r) || emptyDetail }
+}
 
 check('plugin unit tests', () => {
   symlinkSync(join(work, 'runtime/node_modules'), join(work, 'plugins/node_modules'))
@@ -274,23 +281,15 @@ check('plugin unit tests', () => {
   return { ok: r.status === 0, detail: r.status === 0 ? undefined : tail(r) }
 })
 
+// TAP, because the counts are parsed: Node 24 picks the spec reporter even when piped.
 check('session navigation tests against the candidate', () => {
-  // TAP, because the counts below are parsed: Node 24 picks the spec reporter even when piped.
   const r = nodeTest(['--test-reporter=tap', 'session-nav/test/nav.test.mjs', 'session-nav/test/upstream.test.mjs'], { DSH_NODE_MODULES: join(work, 'runtime/node_modules') })
-  const output = `${r.stdout}\n${r.stderr}`
-  const skipped = /^# skipped [1-9]/m.test(output)
-  const passed = Number((output.match(/^# pass (\d+)/m) ?? [])[1] ?? 0)
-  const ok = r.status === 0 && !skipped && passed > 0
-  return { ok, detail: ok ? undefined : tail(r) || 'session-nav contract tests skipped or empty' }
+  return tapResult(r, 'session-nav contract tests skipped or empty')
 })
 
 check('history navigation tests against the candidate', () => {
   const r = nodeTest(['--test-reporter=tap', 'history-nav/test/nav.test.mjs', 'history-nav/test/upstream.test.mjs'], { DSH_NODE_MODULES: join(work, 'runtime/node_modules') })
-  const output = `${r.stdout}\n${r.stderr}`
-  const skipped = /^# skipped [1-9]/m.test(output)
-  const passed = Number((output.match(/^# pass (\d+)/m) ?? [])[1] ?? 0)
-  const ok = r.status === 0 && !skipped && passed > 0
-  return { ok, detail: ok ? undefined : tail(r) || 'history-nav contract tests skipped or empty' }
+  return tapResult(r, 'history-nav contract tests skipped or empty')
 })
 
 check('compatibility checker rejects a known-incompatible plugin', () => {

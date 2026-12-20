@@ -1,14 +1,10 @@
 // Back/forward history across sessions and global panels through the real desktop app.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { launchApp, MODIFIERS } from '../support/cdp.mjs'
 import { startMockLlm } from '../support/mock-llm.mjs'
 import { BUNDLES, skip, appCommand, makeHome, mockProviderPatch } from '../support/dsh-env.mjs'
-import { fakeZenity, openWorkspace, sendMessage } from '../support/app-ui.mjs'
-
-const clickExact = (label) => `(() => { const b = [...document.querySelectorAll('button,[role=tab],[role=menuitem],[role=option]')].find((b) => b.getAttribute('aria-label') === ${JSON.stringify(label)} || b.innerText.trim() === ${JSON.stringify(label)}); if (!b) return false; b.click(); return true })()`
+import { clickExpr, fakeZenity, openWorkspace, sendMessage } from '../support/app-ui.mjs'
 
 test('app: history navigation goes back and forward across sessions and panels', { skip }, async () => {
   const llm = await startMockLlm({ rules: [
@@ -17,8 +13,7 @@ test('app: history navigation goes back and forward across sessions and panels',
     { when: 'third history message', reply: { text: 'HISTORY-THIRD-REPLY' } },
   ] })
   const h = makeHome({ bundles: BUNDLES, patch: mockProviderPatch(llm.url), files: { 'proj/README.md': 'hello\n' } })
-  mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
-  writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
+  h.markSetupDone()
   const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
   delete env.DISPLAY
   const app = await launchApp({ env, command: appCommand })
@@ -31,15 +26,21 @@ test('app: history navigation goes back and forward across sessions and panels',
     const current = async (present, absent) => {
       await page.waitFor(`${visible(present)} && !${visible(absent)}`, { what: `${present} to be the current conversation`, timeoutMs: 10_000 })
     }
-    const stays = async (present, absent, ms = 600) => {
-      const deadline = Date.now() + ms
-      while (Date.now() < deadline) {
-        assert.equal(await page.evaluate(`(${visible(present)}) && !(${visible(absent)})`), true, `${present} must remain current`)
-        await new Promise((resolve) => setTimeout(resolve, 50))
-      }
-      await current(present, absent)
-    }
     const pressAlt = (key, keyCode) => page.press(key, { code: key, keyCode, modifiers: MODIFIERS.ALT })
+    const pressIgnored = async (key, keyCode) => {
+      await page.evaluate(`(() => {
+        window.__historyNavKey = { seen: false, prevented: null }
+        const listener = (event) => {
+          if (event.key !== ${JSON.stringify(key)}) return
+          window.__historyNavKey = { seen: true, prevented: event.defaultPrevented }
+          window.removeEventListener('keydown', listener)
+        }
+        window.addEventListener('keydown', listener)
+      })()`)
+      await pressAlt(key, keyCode)
+      await page.waitFor('window.__historyNavKey.seen === true', { what: `${key} to reach the window`, timeoutMs: 5_000 })
+      assert.equal(await page.evaluate('window.__historyNavKey.prevented'), false, `${key} must not be consumed`)
+    }
     const panelOpen = `document.querySelector('[data-global-panel]') !== null`
 
     await sendMessage(page, 'first history message')
@@ -55,8 +56,8 @@ test('app: history navigation goes back and forward across sessions and panels',
     await page.press(',', { code: 'Comma', keyCode: 188, modifiers: MODIFIERS.CTRL })
     await page.waitFor(`[...document.querySelectorAll('[role=dialog]')].some((d) => d.getClientRects().length && d.innerText.startsWith('Settings'))`, { what: 'Ctrl+, to open Settings' })
     await page.waitFor(`document.activeElement?.closest('[role=dialog]') !== null`, { what: 'focus inside Settings' })
-    await pressAlt('ArrowLeft', 37)
-    await stays('HISTORY-SECOND-REPLY', 'HISTORY-FIRST-REPLY', 500)
+    await pressIgnored('ArrowLeft', 37)
+    await current('HISTORY-SECOND-REPLY', 'HISTORY-FIRST-REPLY')
     await page.press('Escape', { code: 'Escape', keyCode: 27 })
     await page.waitFor(`document.activeElement?.closest('[role=dialog]') === null`, { what: 'Settings to close' })
 
@@ -79,7 +80,7 @@ test('app: history navigation goes back and forward across sessions and panels',
     await current('HISTORY-FIRST-REPLY', 'HISTORY-SECOND-REPLY')
 
     // Global panels join the same stack: session -> panel -> back -> forward.
-    assert.ok(await page.evaluate(clickExact('Plugins')), 'the Plugins sidebar entry must be clickable')
+    assert.ok(await page.evaluate(clickExpr('Plugins', { exact: true })), 'the Plugins sidebar entry must be clickable')
     await page.waitFor(panelOpen, { what: 'the Plugins panel' })
     await pressAlt('ArrowLeft', 37)
     await page.waitFor(`!(${panelOpen})`, { what: 'Alt+Left to leave the Plugins panel' })
@@ -92,14 +93,14 @@ test('app: history navigation goes back and forward across sessions and panels',
 
     // At the oldest entry Alt+Left is a no-op; a new session truncates forward history.
     await page.evaluate(`${composer}.focus()`)
-    await pressAlt('ArrowLeft', 37)
-    await stays('HISTORY-FIRST-REPLY', 'HISTORY-SECOND-REPLY', 500)
+    await pressIgnored('ArrowLeft', 37)
+    await current('HISTORY-FIRST-REPLY', 'HISTORY-SECOND-REPLY')
     await page.press('n', { code: 'KeyN', keyCode: 78, modifiers: MODIFIERS.CTRL })
     await page.waitFor(`!${visible('HISTORY-FIRST-REPLY')}`, { what: 'a third blank session' })
     await sendMessage(page, 'third history message')
     await page.waitFor(visible('HISTORY-THIRD-REPLY'), { what: 'the third reply' })
-    await pressAlt('ArrowRight', 39)
-    await stays('HISTORY-THIRD-REPLY', 'HISTORY-FIRST-REPLY', 500)
+    await pressIgnored('ArrowRight', 39)
+    await current('HISTORY-THIRD-REPLY', 'HISTORY-FIRST-REPLY')
     await pressAlt('ArrowLeft', 37)
     await current('HISTORY-FIRST-REPLY', 'HISTORY-THIRD-REPLY')
   } finally {

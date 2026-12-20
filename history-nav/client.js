@@ -175,6 +175,8 @@ window.__ModuleLoader__.load({
           applying = false
         }
         const landing = readLocation()
+        // Keep the cursor on this entry but store where the UI actually landed,
+        // so a later record() sees the top match and adds no phantom entry.
         if (hasLocation(landing) && entryKey(landing) !== entryKey(entries[at])) entries[at] = landing
         return true
       }
