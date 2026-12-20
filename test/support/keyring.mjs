@@ -1,6 +1,7 @@
 // A private keyring for tests and screenshots: seed a login keyring, unlock it
 // inside dbus-run-session, run any extra setup, then exec the wrapped command.
-// Verify the unlocked keyring can store and read an item.
+// keyringSeed(...setup) builds the shell wrapper; keyringProbe is the setup
+// command scripts/screenshots.mjs passes to verify store/lookup before launch.
 export const keyringProbe = 'printf probe | secret-tool store --label=dsh-screenshot-probe app dsh-linux-screenshot kind probe >/dev/null && [ "$(secret-tool lookup app dsh-linux-screenshot kind probe)" = probe ] || { echo "keyring probe failed" >&2; exit 1; }'
 
 export function keyringSeed(...setup) {

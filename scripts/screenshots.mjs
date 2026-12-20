@@ -75,13 +75,12 @@ const files = {
     { when: 'hello', reply: { tool: 'mcp__chat__send_message', args: { to: '#team', text: 'Added hello.sh; run ./hello.sh to try it.' } } },
   ] })
   const h = makeHome({ bundles: BUNDLES, patch: mockProviderPatch(llm.url), files })
-  mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
-  writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true, mcpImports: await approveImports(h, ['chat']) }))
   const env = {
     ...h.env(), PATH: fakeZenity(h), FIXTURE_LOG: join(h.home, 'fixture.jsonl'),
     DSH_LINUX_CREDENTIALS_OVERRIDE: 'file', ...ENGLISH,
   }
   delete env.DISPLAY
+  settings.writeSettings({ setupDone: true, mcpImports: await approveImports(h, ['chat']) }, env)
   const app = await launchApp({ env })
   try {
     const page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
