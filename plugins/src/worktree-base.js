@@ -67,7 +67,7 @@ export function worktreeBaseRef(settings, root, env = process.env) {
   return null
 }
 
-async function localBranchExists(root, ref) {
+async function refExists(root, ref) {
   try {
     await execFileAsync('git', ['-C', root, 'show-ref', '--verify', '--quiet', ref], { timeout: 5000 })
     return true
@@ -87,9 +87,9 @@ export function createWorktreeBaseService(env = process.env, logger = console) {
   return {
     async refFor(root) {
       const ref = worktreeBaseRef(readSettings(env), root, env)
-      if (ref === null || ref.startsWith(REMOTE_REF_PREFIX)) return ref
-      if (await localBranchExists(root, ref)) return ref
-      const warning = `dsh-linux: worktreeBase entry "${ref}" for ${root} is not a local branch; keeping the requested base`
+      if (ref === null) return null
+      if (await refExists(root, ref)) return ref
+      const warning = `dsh-linux: worktreeBase entry "${ref}" for ${root} does not exist; keeping the requested base`
       if (!warned.has(warning)) {
         warned.add(warning)
         logger.warn(warning)

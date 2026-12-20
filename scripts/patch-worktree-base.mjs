@@ -130,14 +130,17 @@ export const WORKTREE_BASE_EDITS = {
 
 function transform(text, edits, file, version) {
   for (const edit of edits) {
-    // Insertion edits keep their anchor in the replacement, so the anchor also
-    // appears inside the applied text and counts cannot ignore it.
-    const inAfter = edit.after.split(edit.before).length - 1
     const count = text.split(edit.before).length - 1
     const afterCount = text.split(edit.after).length - 1
-    if (afterCount === 1 && count === inAfter) continue
-    if (afterCount === 1) throw new Error(`${file}: ${edit.name} mixed pristine and replacement blocks (${version})`)
     if (afterCount > 1) throw new Error(`${file}: ${edit.name} replacement matched ${afterCount} times (${version})`)
+    if (afterCount === 1) {
+      // Insertion edits keep their anchor in the replacement, so look for a
+      // stray pristine block only after removing the applied replacement.
+      if (text.replace(edit.after, '').includes(edit.before)) {
+        throw new Error(`${file}: ${edit.name} mixed pristine and replacement blocks (${version})`)
+      }
+      continue
+    }
     if (count === 1) {
       text = text.replace(edit.before, edit.after)
       continue

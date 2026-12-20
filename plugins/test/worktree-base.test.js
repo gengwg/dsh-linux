@@ -29,6 +29,7 @@ function initRepo(t, home) {
   git('config', 'user.name', 'Test')
   git('commit', '--allow-empty', '-q', '-m', 'init')
   git('branch', 'dev')
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD')
   return repo
 }
 
@@ -74,11 +75,17 @@ test('the service reads settings on every request and checks local base branches
   assert.equal(await service.refFor(repo), null)
   assert.equal(warnings.length, 1)
   assert.match(warnings[0], /worktreeBase entry "refs\/heads\/missing"/)
+  assert.match(warnings[0], /does not exist/)
   assert.equal(await service.refFor(repo), null)
   assert.equal(warnings.length, 1)
 
   writeSettings(env, { worktreeBase: { [repo]: 'refs/remotes/origin/main' } })
   assert.equal(await service.refFor(repo), 'refs/remotes/origin/main')
+
+  writeSettings(env, { worktreeBase: { [repo]: 'refs/remotes/origin/missing' } })
+  assert.equal(await service.refFor(repo), null)
+  assert.equal(warnings.length, 2)
+  assert.match(warnings[1], /refs\/remotes\/origin\/missing/)
 
   writeFileSync(join(env.XDG_CONFIG_HOME, 'dsh-linux', 'settings.json'), '{not json')
   assert.equal(await service.refFor(repo), null)
