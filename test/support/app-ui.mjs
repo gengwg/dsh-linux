@@ -16,6 +16,7 @@ export function fakeZenity(h) {
 
 // exact compares aria-label or trimmed visible text directly; substring
 // matching can hit another control such as "About plugins" for "Plugins".
+// E2E coverage of the exact branch is the history-nav Plugins sidebar click.
 export const clickExpr = (label, { exact = false } = {}) => {
   const value = JSON.stringify(label)
   const match = exact

@@ -106,6 +106,15 @@ test('Alt+Arrows work from the composer on Linux and yield to word movement on A
     assert.equal(apple.press('ArrowLeft', { editing: false }), true)
     assert.deepEqual(apple.opened.at(-1), ['session', 'a'])
   } finally { apple.dispose() }
+
+  const modern = setup({ sessions: ['a', 'b'], current: 'a', platform: 'Linux x86_64', userAgentDataPlatform: 'macOS' })
+  try {
+    await modern.flush()
+    modern.openSession('b')
+    await modern.flush()
+    assert.equal(modern.press('ArrowLeft', { editing: true }), false)
+    assert.equal(modern.opened.length, 0)
+  } finally { modern.dispose() }
 })
 
 test('dialogs, menus, and terminals suppress navigation', async () => {
@@ -282,7 +291,7 @@ test('navigation stops at both ends without preventing the default key action', 
   } finally { s.dispose() }
 })
 
-test('ignored key shapes and disposal leave the listener inert', async () => {
+test('modifier and composition key shapes are ignored', async () => {
   const s = setup({ sessions: ['a', 'b'], current: 'a' })
   try {
     await s.flush()
@@ -298,6 +307,13 @@ test('ignored key shapes and disposal leave the listener inert', async () => {
     assert.equal(s.opened.length, 0)
     s.press('Backspace', { prevented: true })
     assert.equal(s.opened.length, 0)
+  } finally { s.dispose() }
+})
+
+test('disposal removes the keydown listener', async () => {
+  const s = setup({ sessions: ['a', 'b'], current: 'a' })
+  try {
+    await s.flush()
     assert.equal(s.listeners.has('keydown'), true)
   } finally { s.dispose() }
   assert.equal(s.listeners.has('keydown'), false)

@@ -41,7 +41,10 @@ test('slots still list keyed main panels', { skip }, () => {
 // add editable Back and Forward commands through ctx.shortcuts, show them in
 // Settings, and handle the remaining keys with their bindings.
 test('the shortcuts service still reserves arrows and Backspace', { skip }, () => {
-  assert.match(read('dsh-client-shortcuts/src/configuration.ts'),
-    /(?:['"]ArrowLeft['"][\s\S]*['"]ArrowRight['"]|['"]ArrowRight['"][\s\S]*['"]ArrowLeft['"])[\s\S]*\.includes\(\s*code\s*\)/)
-  assert.match(read('dsh-client-shortcuts/src/configuration.ts'), /['"]Backspace['"][\s\S]*\.includes\(\s*code\s*\)/)
+  const config = read('dsh-client-shortcuts/src/configuration.ts')
+  const arrays = [...config.matchAll(/\[([^\]]*)\]\s*\.includes\(\s*code\s*\)/g)].map(match => match[1])
+  const reserved = arrays.find(keys => /['"]Backspace['"]/.test(keys))
+  assert.ok(reserved, 'shortcut configuration has no reserved-key array with Backspace')
+  assert.match(reserved, /['"]ArrowLeft['"]/)
+  assert.match(reserved, /['"]ArrowRight['"]/)
 })

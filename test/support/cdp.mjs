@@ -46,6 +46,8 @@ const CDP_REPLY_TIMEOUT_MS = 60_000
 // CDP key modifier bits shared by tests that send physical key chords.
 export const MODIFIERS = Object.freeze({ ALT: 1, CTRL: 2, META: 4, SHIFT: 8 })
 export const ARROW_KEY_CODES = Object.freeze({ ArrowDown: 40, ArrowUp: 38 })
+// Windows virtual-key codes: Electron's CDP input needs them alongside `code`
+// for keys such as arrows, Backspace, Escape, and punctuation shortcuts.
 export const KEYS = Object.freeze({
   ArrowLeft: { key: 'ArrowLeft', code: 'ArrowLeft', keyCode: 37 },
   ArrowRight: { key: 'ArrowRight', code: 'ArrowRight', keyCode: 39 },

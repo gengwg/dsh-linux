@@ -23,15 +23,19 @@ window.__ModuleLoader__.load({
     // and custom tab stops may use it for their own actions.
     const INTERACTIVE = 'button, a, summary, [role], [tabindex], [contenteditable]'
     const MAX_ENTRIES = 100
-    const RESYNCED = 'resynced'
-    const SKIP = 'skip'
+    const RESYNCED = Symbol('resynced')
+    const SKIP = Symbol('skip')
 
     function entryKey(entry) {
       return `${entry.panelId ?? ''}|${entry.sessionId ?? ''}`
     }
 
+    // Apple platforms bind Option+Arrow to word movement in editable fields,
+    // so Alt+Arrow must yield there; Linux and Windows have no such default.
     function isApplePlatform() {
-      return typeof navigator !== 'undefined' && /Mac|iPod|iPhone|iPad/.test(navigator.platform)
+      if (typeof navigator === 'undefined') return false
+      const platform = navigator.userAgentData?.platform ?? navigator.platform
+      return typeof platform === 'string' && /mac|ipod|iphone|ipad/i.test(platform)
     }
 
     function apply(ctx) {

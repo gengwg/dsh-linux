@@ -78,8 +78,8 @@ export function makeHome({ profile = 'linux', bundles, patch = '[]', files = {} 
   writeFileSync(join(dir, 'package.json'), JSON.stringify({
     name: `dsh-profile-${profile}`, private: true, dependencies: {}, dsh: { profile: { bundles } },
   }, null, 2))
-  // Setup completion is read from $XDG_CONFIG_HOME/dsh-linux/settings.json;
-  // keep its path and marker key owned here for tests that skip first-run onboarding.
+  // Source of truth: shell/src/main.js reads readSettings(env).setupDone, and
+  // plugins/src/settings.cjs settingsPath() resolves $XDG_CONFIG_HOME/dsh-linux/settings.json.
   function markSetupDone(extra = {}) {
     const configDir = join(configHome, 'dsh-linux')
     mkdirSync(configDir, { recursive: true })

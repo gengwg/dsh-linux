@@ -32,6 +32,7 @@ export function loadClient(window, extras = {}) {
  * @param {string|null} o.panel - active global main panel.
  * @param {string[]} o.archived - archived session ids.
  * @param {string} o.platform - navigator.platform inside the client module.
+ * @param {string} [o.userAgentDataPlatform] - navigator.userAgentData.platform when set.
  * @param {boolean} o.hiddenMenu - whether a hidden persisted menu is in the document.
  * @param {boolean} o.failSelectPanel - whether non-null panel selection throws.
  * @param {number} o.failOpenAfter - number of openSession calls allowed before throwing.
@@ -39,8 +40,8 @@ export function loadClient(window, extras = {}) {
  */
 export function setup({
   sessions = ['a', 'b'], current = 'a', panels = ['plugins'], panel = null, archived = [],
-  platform = 'Linux x86_64', menuOpen = false, hiddenMenu = false, failOpen = false, failSelectPanel = false,
-  failOpenAfter = Infinity, failDispose = false,
+  platform = 'Linux x86_64', userAgentDataPlatform, menuOpen = false, hiddenMenu = false, failOpen = false,
+  failSelectPanel = false, failOpenAfter = Infinity, failDispose = false,
 } = {}) {
   const listeners = new Map()
   const sessionListeners = new Set()
@@ -96,7 +97,7 @@ export function setup({
     const { exports } = loadClient({
       addEventListener(type, fn) { listeners.set(type, fn) },
       removeEventListener(type, fn) { if (listeners.get(type) === fn) listeners.delete(type) },
-    }, { navigator: { platform } })
+    }, { navigator: userAgentDataPlatform === undefined ? { platform } : { platform, userAgentData: { platform: userAgentDataPlatform } } })
     selectors = exports.selectors
     const ctx = {
       effect(fn) {

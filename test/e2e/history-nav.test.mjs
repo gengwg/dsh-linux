@@ -31,6 +31,10 @@ test('app: history navigation goes back and forward across sessions and panels',
       return page.press(name, { code, keyCode, modifiers })
     }
     const pressAlt = (key) => pressKey(key, MODIFIERS.ALT)
+    const navigateAndExpect = async (key, present, absent, modifiers = MODIFIERS.ALT) => {
+      await pressKey(key, modifiers)
+      await current(present, absent)
+    }
     const pressIgnored = async (key) => {
       await page.evaluate(`(() => {
         window.__historyNavKey = { seen: false, prevented: null }
@@ -67,16 +71,13 @@ test('app: history navigation goes back and forward across sessions and panels',
 
     // Alt+Left from the focused composer goes back; Alt+Right returns.
     await page.evaluate(`${composer}.focus()`)
-    await pressAlt('ArrowLeft')
-    await current('HISTORY-FIRST-REPLY', 'HISTORY-SECOND-REPLY')
-    await pressAlt('ArrowRight')
-    await current('HISTORY-SECOND-REPLY', 'HISTORY-FIRST-REPLY')
+    await navigateAndExpect('ArrowLeft', 'HISTORY-FIRST-REPLY', 'HISTORY-SECOND-REPLY')
+    await navigateAndExpect('ArrowRight', 'HISTORY-SECOND-REPLY', 'HISTORY-FIRST-REPLY')
 
     // Backspace goes back only outside text fields; in the composer it edits.
     await page.evaluate('document.activeElement?.blur()')
     await page.waitFor("document.activeElement?.closest('[data-composer-input]') === null", { what: 'the composer to lose focus' })
-    await pressKey('Backspace')
-    await current('HISTORY-FIRST-REPLY', 'HISTORY-SECOND-REPLY')
+    await navigateAndExpect('Backspace', 'HISTORY-FIRST-REPLY', 'HISTORY-SECOND-REPLY', 0)
     await page.evaluate(`${composer}.focus()`)
     await page.typeInto('[data-composer-input]', 'j')
     await page.waitFor(`${composer}.innerText.trim() === 'j'`, { what: 'a sentinel draft' })
@@ -85,7 +86,7 @@ test('app: history navigation goes back and forward across sessions and panels',
     await current('HISTORY-FIRST-REPLY', 'HISTORY-SECOND-REPLY')
 
     // Global panels join the same stack: session -> panel -> back -> forward.
-    assert.ok(await page.evaluate(clickExpr('Plugins', { exact: true })), 'the Plugins sidebar entry must be clickable')
+    assert.ok(await page.evaluate(clickExpr('Plugins', { exact: true })), 'exact click for the "Plugins" sidebar entry must succeed')
     await page.waitFor(panelOpen, { what: 'the Plugins panel' })
     await pressAlt('ArrowLeft')
     await page.waitFor(`!(${panelOpen})`, { what: 'Alt+Left to leave the Plugins panel' })
