@@ -4,7 +4,11 @@ import assert from 'node:assert/strict'
 import { KEYS, launchApp, MODIFIERS } from '../support/cdp.mjs'
 import { startMockLlm } from '../support/mock-llm.mjs'
 import { BUNDLES, skip, appCommand, makeHome, mockProviderPatch } from '../support/dsh-env.mjs'
-import { clickExpr, fakeZenity, openWorkspace, sendMessage } from '../support/app-ui.mjs'
+import { UI, clickExpr, fakeZenity, openWorkspace, sendMessage } from '../support/app-ui.mjs'
+
+const WAIT_MS = 10_000
+const LANG = 'en'
+const LOCALE_ENV = { LANG: 'en_US.UTF-8', LANGUAGE: 'en_US' }
 
 test('app: history navigation goes back and forward across sessions and panels', { skip }, async () => {
   let llm
@@ -18,7 +22,7 @@ test('app: history navigation goes back and forward across sessions and panels',
     ] })
     h = makeHome({ bundles: BUNDLES, patch: mockProviderPatch(llm.url), files: { 'proj/README.md': 'hello\n' } })
     h.markSetupDone()
-    const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+    const env = { ...h.env(), ...LOCALE_ENV, PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
     delete env.DISPLAY
     app = await launchApp({ env, command: appCommand })
     const page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
@@ -31,10 +35,10 @@ test('app: history navigation goes back and forward across sessions and panels',
     const composer = `document.querySelector('[data-composer-input]')`
     const visible = (marker) => `[...document.querySelectorAll('[data-conversation-content] [data-chat-flow]')].some((root) => root.getClientRects().length > 0 && root.innerText.includes(${JSON.stringify(marker)}))`
     const current = async (present, absent) => {
-      await page.waitFor(`${visible(present)} && !${visible(absent)}`, { what: `${present} to be the current conversation`, timeoutMs: 10_000 })
+      await page.waitFor(`${visible(present)} && !${visible(absent)}`, { what: `${present} to be the current conversation`, timeoutMs: WAIT_MS })
     }
     const blankSession = async (what) => {
-      await page.waitFor(`${composer} !== null && ${composer}.innerText.trim() === '' && !${visible('HISTORY-FIRST-REPLY')} && !${visible('HISTORY-SECOND-REPLY')} && !${visible('HISTORY-THIRD-REPLY')}`, { what, timeoutMs: 10_000 })
+      await page.waitFor(`${composer} !== null && ${composer}.innerText.trim() === '' && !${visible('HISTORY-FIRST-REPLY')} && !${visible('HISTORY-SECOND-REPLY')} && !${visible('HISTORY-THIRD-REPLY')}`, { what, timeoutMs: WAIT_MS })
     }
     const pressKey = (key, modifiers = 0) => {
       const { key: name, code, keyCode } = KEYS[key]
@@ -63,7 +67,8 @@ test('app: history navigation goes back and forward across sessions and panels',
       })()`)
       try {
         await pressKey(key, MODIFIERS.ALT)
-        await page.waitFor('window.__historyNavKey.settled === true', { what: `${key} to settle at the window`, timeoutMs: 5_000 })
+        await page.waitFor('window.__historyNavKey.seen === true', { what: `${key} to reach the window (not swallowed upstream)`, timeoutMs: WAIT_MS })
+        await page.waitFor('window.__historyNavKey.settled === true', { what: `${key} to settle at the window`, timeoutMs: WAIT_MS })
         // The bubble listener runs after the plugin's bubble-phase handler and
         // records the final prevented state plus observable navigation state.
         assert.equal(await page.evaluate('window.__historyNavKey.prevented'), false, `${key} must not be consumed`)
@@ -132,13 +137,13 @@ test('app: history navigation goes back and forward across sessions and panels',
     }
 
     // Global panels join the same stack: session -> panel -> back -> forward.
-    let pluginsClick
-    for (let attempt = 0; attempt < 40; attempt += 1) {
-      pluginsClick = await page.evaluate(clickExpr('Plugins', { exact: true, report: true }))
-      if (pluginsClick.ok) break
-      await new Promise((resolve) => setTimeout(resolve, 250))
+    const pluginsLabel = UI[LANG].plugins
+    try {
+      await page.waitFor(clickExpr(pluginsLabel, { exact: true }), { what: `the visible exact "${pluginsLabel}" sidebar entry`, timeoutMs: WAIT_MS })
+    } catch {
+      const diagnostic = await page.evaluate(clickExpr(pluginsLabel, { exact: true, report: true }))
+      assert.fail(`exact click for the "${pluginsLabel}" sidebar entry must succeed: ${JSON.stringify(diagnostic)}`)
     }
-    assert.ok(pluginsClick?.ok, `exact click for the "Plugins" sidebar entry must succeed: ${JSON.stringify(pluginsClick)}`)
     await page.waitFor(panelOpen, { what: 'the Plugins panel' })
     await pressKey('ArrowLeft', MODIFIERS.ALT)
     await page.waitFor(`!(${panelOpen})`, { what: 'Alt+Left to leave the Plugins panel' })

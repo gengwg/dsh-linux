@@ -247,7 +247,12 @@ window.__ModuleLoader__.load({
             index = target
             return true
           }
-          if (applied === RESYNCED) return true
+          if (applied === RESYNCED) {
+            // The UI moved to the resynced landing even though the requested
+            // entry failed; consume the key so the default action cannot run
+            // on top of a changed location.
+            return true
+          }
           if (applied === SKIP) {
             const failures = (lookupFailures.get(key) ?? 0) + 1
             if (failures < MAX_LOOKUP_FAILURES) {

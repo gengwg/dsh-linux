@@ -41,8 +41,8 @@ export const clickExpr = (label, { exact = false, report = false } = {}) => {
 
 // dsh's own strings for the steps below, in the languages the tests run in.
 export const UI = {
-  en: { notice: 'Preview Notice', continue: 'Continue', choose: 'Choose workspace' },
-  zh: { notice: '预览版说明', continue: '继续', choose: '选择工作区' },
+  en: { notice: 'Preview Notice', continue: 'Continue', choose: 'Choose workspace', plugins: 'Plugins' },
+  zh: { notice: '预览版说明', continue: '继续', choose: '选择工作区', plugins: '插件' },
 }
 
 export const COMPACTION_UI = {
