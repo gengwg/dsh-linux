@@ -10,7 +10,6 @@ import { makeHome, runtimeDir } from '../support/dsh-env.mjs'
 import { fakeZenity, openWorkspace } from '../support/app-ui.mjs'
 
 const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux-bundle']
-const YAML = createRequire(join(runtimeDir, 'package.json'))('yaml')
 const have = (binary) => spawnSync('sh', ['-c', `command -v ${binary}`]).status === 0
 const canRun = have('xvfb-run') && (!!process.env.DSH_LINUX_APP || existsSync(resolve(import.meta.dirname, '../../shell/node_modules/electron/dist/electron')))
 const skip = canRun ? false : 'needs xvfb-run and the Electron binary (npm run setup)'
@@ -24,6 +23,9 @@ const migratedIds = ['moonshotai/kimi-k3.1-pro', '~moonshotai/kimi-pro-latest', 
 // File names owned by dsh's one-time legacy import and shell/src/model-migration.js.
 const IMPORTED = 'settings.yaml.imported'
 const BACKUP = 'settings.yaml.bak'
+// RPC contract used by the Models page; keep in one place so a gateway rename fails clearly.
+const DISCOVER_ENDPOINT = 'api/llm/discoverModels'
+const DISCOVER_METHOD = 'llm/discoverModels'
 
 // Add the page text to a failure so a missing control is diagnosable.
 async function withVisibleText(page, run) {
@@ -65,13 +67,13 @@ async function waitForText(path, includes, what, timeoutMs = 15_000) {
 
 async function discoverModels(page) {
   return page.evaluate(`(async () => {
-    const response = await fetch('api/llm/discoverModels', {
+    const response = await fetch(${JSON.stringify(DISCOVER_ENDPOINT)}, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         type: 'client-request',
         rpcId: crypto.randomUUID(),
-        method: 'llm/discoverModels',
+        method: ${JSON.stringify(DISCOVER_METHOD)},
         payload: { args: { settingsNs: 'llm-pi-ai', request: { provider: 'openrouter' } } },
       }),
     })
@@ -143,6 +145,7 @@ test('app: OpenRouter 1214 is available and model edits Apply', { skip }, async 
 
 test('app: a legacy settings.yaml model pin is migrated before the catalog loads', { skip }, async () => {
   const h = makeHome({ bundles: BUNDLES, files: { 'proj/README.md': 'hello\n' } })
+  const YAML = createRequire(join(runtimeDir, 'package.json'))('yaml')
   mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
   writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true, providers: ['openrouter'] }))
   writeFileSync(join(h.dshHome, 'settings.yaml'), [
@@ -176,17 +179,26 @@ test('app: a legacy settings.yaml model pin is migrated before the catalog loads
     const profileRow = YAML.parse(saved).find((row) => row?.id === 'llm-pi-ai')
     assert.ok(profileRow, 'the imported profile patch has no llm-pi-ai row')
     assert.equal(profileRow.config?.providers?.openrouter?.models, undefined)
-    const deadline = Date.now() + 10_000
     let discovery
     let lastError
     let missing = migratedIds
-    while (Date.now() < deadline) {
-      discovery = await discoverModels(page)
-      if (!discovery.result?.ok) lastError = discovery.result?.error ?? discovery
-      const ids = new Set(discovery.result?.ok ? discovery.result.value.map((model) => model.id) : [])
-      missing = migratedIds.filter((id) => !ids.has(id))
-      if (!missing.length) break
-      await new Promise((r) => setTimeout(r, 200))
+    try {
+      discovery = await waitUntil(async () => {
+        let response
+        try { response = await discoverModels(page) } catch (error) {
+          lastError = error
+          return undefined
+        }
+        if (!response.result?.ok) {
+          lastError = response.result?.error ?? response
+          return undefined
+        }
+        const ids = new Set(response.result.value.map((model) => model.id))
+        missing = migratedIds.filter((id) => !ids.has(id))
+        return missing.length ? undefined : response
+      }, { what: 'the migrated OpenRouter catalog', timeoutMs: 10_000, intervalMs: 200 })
+    } catch (error) {
+      throw new Error(`${error.message}; last error: ${JSON.stringify(lastError ?? discovery).slice(0, 500)}; missing: ${missing.join(', ')}`)
     }
     assert.equal(discovery.result?.ok, true, `discoverModels failed: ${JSON.stringify(lastError ?? discovery).slice(0, 500)}`)
     assert.deepEqual(missing, [], 'models missing from the migrated OpenRouter catalog')
