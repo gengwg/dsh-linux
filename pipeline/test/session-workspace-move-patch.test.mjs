@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { spawnSync } from 'node:child_process'
@@ -20,7 +20,7 @@ const removePristine = () => {
 }
 process.on('exit', removePristine)
 for (const signal of ['SIGINT', 'SIGTERM']) {
-  process.on(signal, () => {
+  process.once(signal, () => {
     removePristine()
     process.kill(process.pid, signal)
   })
@@ -606,6 +606,40 @@ test('rollback failure is explicit instead of reporting a clean reversal', async
   )
 })
 
+test('directory rollback failure still clears the move-origin marker', async (t) => {
+  const runtime = patched(t)
+  const { insertSessionIntoWorkspace } = await import(pathToFileURL(join(runtime, CONTROLLER_PACKAGE, 'src/session-move.js')).href)
+  const { calls, ctx, workspace } = commandFixture({
+    setError: new Error('directory failed'), rollbackError: new Error('rollback failed'),
+  })
+  await assert.rejects(
+    insertSessionIntoWorkspace(ctx, workspace, { sessionId: 'session', workspaceId: 'target' }),
+    error => error instanceof AggregateError && /rollback failed/.test(error.message),
+  )
+  assert.ok(calls.some(call => call[0] === 'clearOrigin'), 'move-origin marker must be cleared on rollback failure')
+})
+
+test('previous patched client files upgrade to the warning catch', (t) => {
+  const runtime = patched(t)
+  const browserPath = join(runtime, UI_PACKAGE, 'src/client/rows/WorkspaceBrowser.tsx')
+  const bundlePath = join(runtime, UI_PACKAGE, 'lib/client.js')
+  const oldBrowser = readFileSync(browserPath, 'utf8').replace(
+    "    }).catch((error: unknown) => {\n      console.warn('session move did not complete', error)\n    })",
+    '    }).catch(() => {})',
+  )
+  const oldBundle = readFileSync(bundlePath, 'utf8').replace(
+    ').catch((error)=>{console.warn("session move did not complete",error)})',
+    ').catch(()=>{})',
+  )
+  assert.notEqual(oldBrowser, readFileSync(browserPath, 'utf8'), 'source anchor must exist')
+  assert.notEqual(oldBundle, readFileSync(bundlePath, 'utf8'), 'bundle anchor must exist')
+  writeFileSync(browserPath, oldBrowser)
+  writeFileSync(bundlePath, oldBundle)
+  patchSessionWorkspaceMove(runtime)
+  assert.ok(readFileSync(browserPath, 'utf8').includes("console.warn('session move did not complete', error)"))
+  assert.ok(readFileSync(bundlePath, 'utf8').includes('session move did not complete'))
+})
+
 test('assigned directory recovers a membership-first crash but preserves worktrees', async (t) => {
   const runtime = patched(t)
   const { assignedDirectory } = await import(pathToFileURL(join(runtime, WORKING_DIRECTORY_PACKAGE, 'src/directory-assignment.js')).href)
@@ -674,10 +708,11 @@ test('failed rollback keeps the only backup copy of the original', async (t) => 
 
 test('patch run sweeps interrupted-update leftovers before applying', (t) => {
   const runtime = patched(t)
+  const deadPid = 99999999
   const paths = [
-    join(runtime, CONTROLLER_PACKAGE, 'src', 'feed.ts.session-move-999-1.bak'),
-    join(runtime, CONTROLLER_PACKAGE, 'lib', 'index.js.session-move-999-1.tmp'),
-    join(runtime, WORKING_DIRECTORY_PACKAGE, 'lib', 'index.js.session-move-999-2.bak'),
+    join(runtime, CONTROLLER_PACKAGE, 'src', `feed.ts.session-move-${deadPid}-1.bak`),
+    join(runtime, CONTROLLER_PACKAGE, 'lib', `index.js.session-move-${deadPid}-1.tmp`),
+    join(runtime, WORKING_DIRECTORY_PACKAGE, 'lib', `index.js.session-move-${deadPid}-2.bak`),
   ]
   for (const path of paths) writeFileSync(path, 'stale')
   // A leftover owned by a live process is another run's in-flight rollback
@@ -697,6 +732,14 @@ test('patch respects a live lock and reclaims a stale one', (t) => {
   writeFileSync(lockFile, String(process.pid))
   assert.throws(() => patchSessionWorkspaceMove(runtime), /another Session move patch run is in progress/)
   rmSync(lockDir, { recursive: true, force: true })
+  mkdirSync(lockDir)
+  // A freshly created directory whose owner has not published its pid yet must
+  // not be reclaimed.
+  assert.throws(() => patchSessionWorkspaceMove(runtime), /another Session move patch run is in progress/)
+  const old = new Date(Date.now() - 60_000)
+  utimesSync(lockDir, old, old)
+  patchSessionWorkspaceMove(runtime)
+  assert.ok(!existsSync(lockDir), 'an old unpublished lock must be reclaimed')
   mkdirSync(lockDir)
   writeFileSync(lockFile, '99999999')
   patchSessionWorkspaceMove(runtime)

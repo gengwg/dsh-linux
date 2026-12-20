@@ -7,9 +7,9 @@ const PACKAGE = 'node_modules/@deepseek-ai/dsh-workspace'
 const CONTROLLER_PACKAGE = 'node_modules/@deepseek-ai/dsh-api-workspace-controller'
 const EXPECTED = {
   'src/spec.ts': { pristine: '5066b6bd70c579cd84c2e3bfc16e0262483d0bcffbb269ea0b1b1a3ca2ad6b41', previous: ['cf442f31c5897f9a7dff1f7a105f3ac80ef4525945e7eb52ddd164b37380ea0e', '1727d4f5b7e42f0e92654e4260fcf28c0566b8f5ee2b977bd62339205fd4a2e2', '9ce8c3a30d3ef3144d497b5f860ba9bab17f8af5781de998ab60b9272430f874'], patched: '1727d4f5b7e42f0e92654e4260fcf28c0566b8f5ee2b977bd62339205fd4a2e2' },
-  'src/entity.ts': { pristine: 'c525de7671cc2e93143bcfe413034107f50b3d87d5f568d058b6fe1d1a817d0e', previous: ['4b8eb8db2a3940d9d2be9905febda788808103fe9431ae330b54e9e13f1cea0f', 'ef82c5a0f33cafb470ecfe5a01cf7d05a57e86cebc1417f9621d67fa9ceb101b', '0cdcffe2b8d173eca5193c3369a171408d81324452645e25c62a77391dde1a02', '22bc85e821acf9d1bdf57dd6c5fa5da558a57ec8b968baa485e9ba259b5479da'], patched: '5ec66fbdef4f68f0cc72173be2f39bb369a10742299876c32fe0d9c4a26f11d2' },
+  'src/entity.ts': { pristine: 'c525de7671cc2e93143bcfe413034107f50b3d87d5f568d058b6fe1d1a817d0e', previous: ['4b8eb8db2a3940d9d2be9905febda788808103fe9431ae330b54e9e13f1cea0f', 'ef82c5a0f33cafb470ecfe5a01cf7d05a57e86cebc1417f9621d67fa9ceb101b', '0cdcffe2b8d173eca5193c3369a171408d81324452645e25c62a77391dde1a02', '22bc85e821acf9d1bdf57dd6c5fa5da558a57ec8b968baa485e9ba259b5479da', '5ec66fbdef4f68f0cc72173be2f39bb369a10742299876c32fe0d9c4a26f11d2'], patched: '2052603de16f5b66bf8f63bbf1b1787bcb17e56b29f69d24dbe90620a8c59e6e' },
   'src/index.ts': { pristine: '9240a563f3ae9c3148c1dda51f463d92ccc54498d024334efe5ddc944c72738b', previous: ['55c7e7c2ad44b5b3a8fcb823213859bc70bd0d515c6a1d41a9dd917554b72a72', '0c4769176b764025581534e77274879a97bd11ace732c46ddd458fd215fb4298', '1509f7634a49bfa2f13adbc84803dd13a937e8e6951e12052dc060f944ec9563'], patched: '437bf6865109acd13d865147f2357d51a446c5a862d93eea2c242e0e36360bfc' },
-  'lib/index.js': { pristine: 'cfdcbf33f6b672a99d07447db36b7bb6a6eb18848813ba4854f4ed9a5b11cda5', previous: ['8ae61dbe59dde6ae7c5c38ea4c38277f92cc0b93196553ba54fa97facaffba83', '5cf985e4b8a8b5e366eb5403e747d80356966c5ec731ec6f0da75305b1c25a1d', '94cada67b1389437242e6e9d2091071bff07d23d37a1867b4e6ce685788e4d26', '6889b05cfc4e3dc1374d5930e3ef8d0dd869e792521e912728408d9830bc3a11', '33786ab86013d88a6ca6a336253896fe08511684cd2528016c8ac51f12760302'], patched: '25c8ad6689bbe682061b8ea2676b9dd34edba90f86c01b250c9a1ab25e41d39a' },
+  'lib/index.js': { pristine: 'cfdcbf33f6b672a99d07447db36b7bb6a6eb18848813ba4854f4ed9a5b11cda5', previous: ['8ae61dbe59dde6ae7c5c38ea4c38277f92cc0b93196553ba54fa97facaffba83', '5cf985e4b8a8b5e366eb5403e747d80356966c5ec731ec6f0da75305b1c25a1d', '94cada67b1389437242e6e9d2091071bff07d23d37a1867b4e6ce685788e4d26', '6889b05cfc4e3dc1374d5930e3ef8d0dd869e792521e912728408d9830bc3a11', '33786ab86013d88a6ca6a336253896fe08511684cd2528016c8ac51f12760302', '25c8ad6689bbe682061b8ea2676b9dd34edba90f86c01b250c9a1ab25e41d39a'], patched: 'a8dbb96e1f6bae2cd1ae183386237a1a3bbd7f1f8abe94a54f5daf9acc4d7caa' },
   'lib/types/spec.d.ts': { pristine: 'ee033503c25c0a66a4e35623ba780b32f5ac2b1c9edc558daddb0f01a635c2ef', previous: ['ea480f107caf056887d7b8aab55ff0ee9be5515211582315e6c75f51bb7b8c06', '69853344e3b80585e21b4322d618f07f68c6d52684c0a014f2561b9a632956bc'], patched: '530166f56e39176eec77e571f6c8fb2059415203c67fbf2e067ff3e98c37a39d' },
   'lib/types/entity.d.ts': { pristine: '69e187aecd15eb3686dc763b41d4bd00c42fd12e446ba9e0e230fc0cdb99c6b4', previous: ['5c34cf1c8f99edfe796b628b04095ea247d8f15449f7d8533d5ec0bcd81a2582', '05979a0c448d695125725de9f775f040e109029250c8fc313bb967c3b542032e'], patched: 'd8c5d9343d072a927a26f6ab95f05968cc71d396df523b209d1ec91a83643d79' },
   'lib/types/index.d.ts': { pristine: '62c10059b009ea16ea0d5adc355cb3117a0524d108581bf8cd3abf395ad4d0d7', previous: ['9cb7f36b1790822f91e31774d500b8a9480ecf873d0b47fae2f1bbb9b996e211', '2c9b27c52b2c5d46f84f56c2e3097cb46ebf0d45fee5ec55d726f2db5773b359', '035d7aef766d3781708ec7d7c51c2f6e747c526045d8474fc076869a6193dcb3'], patched: '36f2471fb7d83a8240b60f773e6daa402793ac3758fc473578319b5caaadc789' },
@@ -18,7 +18,7 @@ const CONTROLLER_EXPECTED = {
   'package.json': { pristine: '400dcf4e3c6692f83455eff10ada3457ca1ed4fd7e10550e5b82ef9d728baafd', patched: 'cea97bee785a772156977fe35779a5ff3855ad51d4f50302ce2cdb0626673528' },
   'src/index.ts': { pristine: 'faf0685e86e52f674d33fca5e40a3367db460e692e1dffbbfe6f4f8318508b75', patched: '5d200192ad6059006e477951bf9f528ebe4a223d296feb13d15e71e6e596004b' },
   'src/commands.ts': { pristine: 'b56f3d3399008929942f77860c9fa8a0b9dee12665fe7be117f44bc6c97087dd', patched: '1678baed556bbe986b2b27c6beba5a7469b62f8c0c1ce18623e1b8f03fea9585' },
-  'lib/index.js': { pristine: '0170cd253078bc7f7e2be75b4bd07e188b939b8699113e78b778ad6c2cfa8387', previous: ['4f8c2c2e6d3e4f56f83dab0ac7b22db3082873d1d7ec230745801014ef13b391', '361e4d8f92252abc0c8d8c37b80f0666c523264f2c54f5b948f2b554adae61ff', '521f0dc1c55c1587939b3c8cb2a807fe9890f1ebaff9d9de21ef53d35d8c0609', '386046f3c4434c41271a398661e3d9106da817d3f2468ef827049569e3d68f68', '7a4942460b31f245968bb38d7894976dbab729c1fe49eda01026ef55f46ed4c4', '2fe778ffce30d8e266fdc830d6ff641940956883403970c178441c317fa11558', 'aabd0279404135e928ba09d6d41da2890f523283a390122aa9fff80c4fd57902', 'a1c5494fc9a62605bc7f6ad645d493b651bdd8003f16fe38709a4ba76c29a420'], patched: 'c6b800c36098d2902bfe9fe3a23276bf0a22f6fd662519dcd39d41cd901aecad' },
+  'lib/index.js': { pristine: '0170cd253078bc7f7e2be75b4bd07e188b939b8699113e78b778ad6c2cfa8387', previous: ['4f8c2c2e6d3e4f56f83dab0ac7b22db3082873d1d7ec230745801014ef13b391', '361e4d8f92252abc0c8d8c37b80f0666c523264f2c54f5b948f2b554adae61ff', '521f0dc1c55c1587939b3c8cb2a807fe9890f1ebaff9d9de21ef53d35d8c0609', '386046f3c4434c41271a398661e3d9106da817d3f2468ef827049569e3d68f68', '7a4942460b31f245968bb38d7894976dbab729c1fe49eda01026ef55f46ed4c4', '2fe778ffce30d8e266fdc830d6ff641940956883403970c178441c317fa11558', 'aabd0279404135e928ba09d6d41da2890f523283a390122aa9fff80c4fd57902', 'a1c5494fc9a62605bc7f6ad645d493b651bdd8003f16fe38709a4ba76c29a420', 'c6b800c36098d2902bfe9fe3a23276bf0a22f6fd662519dcd39d41cd901aecad'], patched: 'f17d3818817d3bff4a8b4da5bf9e296293b53f949e0d7843af021ed425cbbc85' },
   'src/feed.ts': { pristine: 'da0ed777d64fa8996083879f09d771e0fa1d5bebc6136060efbdc73cae76f4f0', patched: 'f903c94b3db47eb6fe7f1556c9ff27ddb56c80c2922df5ef2bd1a763f14aa252' },
 }
 const UI_PACKAGE = 'node_modules/@deepseek-ai/dsh-client-ui-workspace'
@@ -64,7 +64,7 @@ const processAlive = pid => {
   }
 }
 
-/** The process start time Linux reports for a pid, or undefined when unavailable. */
+/** The process start time Linux reports for a pid; elsewhere liveness alone guards the lock. */
 function processStartTime(pid) {
   try {
     const stat = readFileSync(`/proc/${pid}/stat`, 'utf8')
@@ -87,16 +87,27 @@ function acquirePatchLock(runtimeRoot) {
       if (error.code !== 'EEXIST') throw error
       let owner = NaN
       let started = ''
+      let published = true
       try {
         const [pid, startTime] = readFileSync(join(lockDir, 'pid'), 'utf8').split(/\r?\n/)
         owner = Number(pid)
         started = startTime ?? ''
       } catch {
-        // unreadable or missing owner metadata is a stale lock
+        published = false
       }
-      const stale = !Number.isSafeInteger(owner)
-        || !processAlive(owner)
-        || (started !== '' && processStartTime(owner) !== started)
+      let age
+      try {
+        age = Date.now() - statSync(lockDir).mtimeMs
+      } catch {
+        continue
+      }
+      // A just-created directory may belong to a live run that has not published
+      // its pid yet; only an old unpublished lock is stale.
+      const stale = published
+        ? !Number.isSafeInteger(owner)
+          || !processAlive(owner)
+          || (started !== '' && processStartTime(owner) !== started)
+        : age > 30_000
       if (stale) {
         rmSync(lockDir, { recursive: true, force: true })
         continue
@@ -167,6 +178,7 @@ export class WorkspaceMoveInvalidError extends Error {
   }
 }
 
+// Same-process moves stay strictly ordered; cross-restart ordering relies on the wall clock not stepping backwards.
 let lastMoveAt = 0
 function nextMoveAt() {
   lastMoveAt = Math.max(Date.now(), lastMoveAt + 1)
@@ -314,6 +326,7 @@ export async function insertSessionIntoWorkspace(ctx, workspace, request) {
     await ctx.workingDirectory.set(found.agent, workspace.path)
     await ctx.workspaceRegistry.clearMoveOrigin(request.sessionId)
   } catch (error) {
+    const rollbackErrors = []
     try {
       if (previousOwner === undefined) await workspace.detachSession(request.sessionId)
       else {
@@ -325,11 +338,19 @@ export async function insertSessionIntoWorkspace(ctx, workspace, request) {
         )
       }
       await ctx.workingDirectory.set(found.agent, previousDirectory)
-      await ctx.workspaceRegistry.clearMoveOrigin(request.sessionId)
     } catch (rollbackError) {
+      rollbackErrors.push(rollbackError)
+    }
+    try {
+      await ctx.workspaceRegistry.clearMoveOrigin(request.sessionId)
+    } catch (clearError) {
+      rollbackErrors.push(clearError)
+    }
+    if (rollbackErrors.length > 0) {
+      const first = rollbackErrors[0]
       throw new AggregateError(
-        [error, rollbackError],
-        \`Session Workspace move failed and rollback failed: \${rollbackError instanceof Error ? rollbackError.message : String(rollbackError)}\`,
+        [error, ...rollbackErrors],
+        \`Session Workspace move failed and rollback failed: \${first instanceof Error ? first.message : String(first)}\`,
       )
     }
     throw error
@@ -601,6 +622,12 @@ function patchClientBrowser(text, file) {
         '        hover: () => { setSessionMoveTarget(group.key) },\n        leave: () => { setSessionMoveTarget(current => current === group.key ? null : current) },\n        drop:',
         file, 'Session drop leave handler')
     }
+    if (!text.includes("console.warn('session move did not complete', error)")) {
+      text = replaceOnce(text,
+        '    }).catch(() => {})',
+        "    }).catch((error: unknown) => {\n      console.warn('session move did not complete', error)\n    })",
+        file, 'Session move failure warning')
+    }
     return text
   }
   text = replaceOnce(text,
@@ -681,6 +708,12 @@ function patchClientBundle(text, file) {
         'hover:()=>{setSessionMoveTarget(group.key)},drop:',
         'hover:()=>{setSessionMoveTarget(group.key)},leave:()=>{setSessionMoveTarget(current=>current===group.key?null:current)},drop:',
         file, 'Session drop leave handler')
+    }
+    if (!text.includes('session move did not complete')) {
+      text = replaceOnce(text,
+        ').catch(()=>{})};const childrenByParent=',
+        ').catch((error)=>{console.warn("session move did not complete",error)})};const childrenByParent=',
+        file, 'Session move failure warning')
     }
     return text
   }
@@ -980,6 +1013,7 @@ async function insertSessionIntoWorkspace(ctx, workspace, request) {
 \t\t\t\tawait ctx.workingDirectory.set(found.agent, workspace.path);
 \t\t\t\tawait ctx.workspaceRegistry.clearMoveOrigin(request.sessionId);
 \t\t\t} catch (error) {
+\t\t\t\tconst rollbackErrors = [];
 \t\t\t\ttry {
 \t\t\t\t\tif (previousOwner === void 0) await workspace.detachSession(request.sessionId);
 \t\t\t\t\telse {
@@ -987,9 +1021,17 @@ async function insertSessionIntoWorkspace(ctx, workspace, request) {
 \t\t\t\t\t\tawait ctx.workspaceRegistry.moveSession(request.sessionId, previousOwner.id, restoreAnchor, previousDirectory, restoreAnchor === void 0);
 \t\t\t\t\t}
 \t\t\t\t\tawait ctx.workingDirectory.set(found.agent, previousDirectory);
-\t\t\t\t\tawait ctx.workspaceRegistry.clearMoveOrigin(request.sessionId);
 \t\t\t\t} catch (rollbackError) {
-\t\t\t\t\tthrow new AggregateError([error, rollbackError], \`Session Workspace move failed and rollback failed: \${rollbackError instanceof Error ? rollbackError.message : String(rollbackError)}\`);
+\t\t\t\t\trollbackErrors.push(rollbackError);
+\t\t\t\t}
+\t\t\t\ttry {
+\t\t\t\t\tawait ctx.workspaceRegistry.clearMoveOrigin(request.sessionId);
+\t\t\t\t} catch (clearError) {
+\t\t\t\t\trollbackErrors.push(clearError);
+\t\t\t\t}
+\t\t\t\tif (rollbackErrors.length > 0) {
+\t\t\t\t\tconst first = rollbackErrors[0];
+\t\t\t\t\tthrow new AggregateError([error, ...rollbackErrors], \`Session Workspace move failed and rollback failed: \${first instanceof Error ? first.message : String(first)}\`);
 \t\t\t\t}
 \t\t\t\tthrow error;
 \t\t\t}
@@ -1118,7 +1160,7 @@ function patchEntity(text, file) {
 
   /** Project an event's committed record without reading the snapshot swapped after domain/changed. */
   projectSessionIds(record: WorkspaceRecord): readonly SessionId[] {
-    return record.sessionIds.filter(id => this.host.candidateMatches(id, record.path) || (this.pendingMoveSessionIds.has(id) && record.movedSessionIds.includes(id))`,
+    return record.sessionIds.filter(id => this.host.candidateMatches(id, record.path) || (this.pendingMoveSessionIds.has(id) && record.movedSessionIds.includes(id)))`,
     file, 'explicit membership getter')
   text = replaceOnce(text,
     "import type { WorkspaceRecord } from './spec.ts'\n",
@@ -1170,10 +1212,10 @@ export class WorkspaceMoveInvalidError extends Error {
   text = replaceOnce(text,
     mutationBefore,
     `        const changed = fn(current)
-        const movedSessionIds = (changed.movedSessionIds ?? []).filter(id => changed.sessionIds.includes(id))
         const sessionIds = changed.sessionIds.filter(
           id => this.host.candidateMatches(id, changed.path) || (this.pendingMoveSessionIds.has(id) && changed.movedSessionIds.includes(id)),
         )
+        const movedSessionIds = (changed.movedSessionIds ?? []).filter(id => sessionIds.includes(id))
         if (changed === current && sessionIds.length === current.sessionIds.length
           && movedSessionIds.length === current.movedSessionIds.length) {
           throw unchangedSentinel
@@ -1572,8 +1614,8 @@ function patchBundle(text, file) {
   text = replaceOnce(text,
     mutationBefore,
     `\t\t\t\tconst changed = fn(current);
-\t\t\t\tconst movedSessionIds = (changed.movedSessionIds ?? []).filter((id) => changed.sessionIds.includes(id));
 \t\t\t\tconst sessionIds = changed.sessionIds.filter((id) => this.host.candidateMatches(id, changed.path) || (this.pendingMoveSessionIds.has(id) && changed.movedSessionIds.includes(id)));
+\t\t\t\tconst movedSessionIds = (changed.movedSessionIds ?? []).filter((id) => sessionIds.includes(id));
 \t\t\t\tif (changed === current && sessionIds.length === current.sessionIds.length && movedSessionIds.length === current.movedSessionIds.length) throw unchangedSentinel;
 \t\t\t\treturn {
 \t\t\t\t\t...changed,
@@ -1582,13 +1624,14 @@ function patchBundle(text, file) {
 \t\t\t\t\tupdatedAt: (/* @__PURE__ */ new Date()).toISOString()
 \t\t\t\t};`,
     file, 'mutation pruning')
-  const schemaBefore = text.includes('movedAtPaths: z$1.record')
-    ? null
-    : text.includes('movedFromPaths: z$1.record')
-      ? '\tsessionIds: z$1.array(sessionId),\n\tmovedSessionIds: z$1.array(sessionId).default([]),\n\tmovedFromPaths: z$1.record(sessionId, z$1.string()).default({}),\n\tcreatedAt:'
-      : text.includes('movedSessionIds: z$1.array')
-        ? '\tsessionIds: z$1.array(sessionId),\n\tmovedSessionIds: z$1.array(sessionId).default([]),\n\tcreatedAt:'
-        : '\tsessionIds: z$1.array(sessionId),\n\tcreatedAt:'
+  let schemaBefore = '\tsessionIds: z$1.array(sessionId),\n\tcreatedAt:'
+  if (text.includes('movedAtPaths: z$1.record')) {
+    schemaBefore = null
+  } else if (text.includes('movedFromPaths: z$1.record')) {
+    schemaBefore = '\tsessionIds: z$1.array(sessionId),\n\tmovedSessionIds: z$1.array(sessionId).default([]),\n\tmovedFromPaths: z$1.record(sessionId, z$1.string()).default({}),\n\tcreatedAt:'
+  } else if (text.includes('movedSessionIds: z$1.array')) {
+    schemaBefore = '\tsessionIds: z$1.array(sessionId),\n\tmovedSessionIds: z$1.array(sessionId).default([]),\n\tcreatedAt:'
+  }
   if (schemaBefore !== null) text = replaceOnce(text,
     schemaBefore,
     '\tsessionIds: z$1.array(sessionId),\n\tmovedSessionIds: z$1.array(sessionId).default([]),\n\tmovedFromPaths: z$1.record(sessionId, z$1.string()).default({}),\n\tmovedAtPaths: z$1.record(sessionId, z$1.string()).default({}),\n\tcreatedAt:',
@@ -1653,20 +1696,22 @@ function patchBundle(text, file) {
 
 function patchSpecTypes(text, file) {
   if (text.includes('movedAtPaths')) return text
-  const schemaBefore = text.includes('movedFromPaths: z.ZodDefault')
-    ? '    sessionIds: z.ZodArray<z.ZodPipe<z.ZodString, z.ZodTransform<SessionId, string>>>;\n    movedSessionIds: z.ZodDefault<z.ZodArray<z.ZodPipe<z.ZodString, z.ZodTransform<SessionId, string>>>>;\n    movedFromPaths: z.ZodDefault<z.ZodRecord<z.ZodPipe<z.ZodString, z.ZodTransform<SessionId, string>>, z.ZodString>>;\n    createdAt:'
-    : text.includes('movedSessionIds: z.ZodDefault')
-      ? '    sessionIds: z.ZodArray<z.ZodPipe<z.ZodString, z.ZodTransform<SessionId, string>>>;\n    movedSessionIds: z.ZodDefault<z.ZodArray<z.ZodPipe<z.ZodString, z.ZodTransform<SessionId, string>>>>;\n    createdAt:'
-      : '    sessionIds: z.ZodArray<z.ZodPipe<z.ZodString, z.ZodTransform<SessionId, string>>>;\n    createdAt:'
+  let schemaBefore = '    sessionIds: z.ZodArray<z.ZodPipe<z.ZodString, z.ZodTransform<SessionId, string>>>;\n    createdAt:'
+  if (text.includes('movedFromPaths: z.ZodDefault')) {
+    schemaBefore = '    sessionIds: z.ZodArray<z.ZodPipe<z.ZodString, z.ZodTransform<SessionId, string>>>;\n    movedSessionIds: z.ZodDefault<z.ZodArray<z.ZodPipe<z.ZodString, z.ZodTransform<SessionId, string>>>>;\n    movedFromPaths: z.ZodDefault<z.ZodRecord<z.ZodPipe<z.ZodString, z.ZodTransform<SessionId, string>>, z.ZodString>>;\n    createdAt:'
+  } else if (text.includes('movedSessionIds: z.ZodDefault')) {
+    schemaBefore = '    sessionIds: z.ZodArray<z.ZodPipe<z.ZodString, z.ZodTransform<SessionId, string>>>;\n    movedSessionIds: z.ZodDefault<z.ZodArray<z.ZodPipe<z.ZodString, z.ZodTransform<SessionId, string>>>>;\n    createdAt:'
+  }
   text = replaceOnce(text,
     schemaBefore,
     '    sessionIds: z.ZodArray<z.ZodPipe<z.ZodString, z.ZodTransform<SessionId, string>>>;\n    movedSessionIds: z.ZodDefault<z.ZodArray<z.ZodPipe<z.ZodString, z.ZodTransform<SessionId, string>>>>;\n    movedFromPaths: z.ZodDefault<z.ZodRecord<z.ZodPipe<z.ZodString, z.ZodTransform<SessionId, string>>, z.ZodString>>;\n    movedAtPaths: z.ZodDefault<z.ZodRecord<z.ZodPipe<z.ZodString, z.ZodTransform<SessionId, string>>, z.ZodString>>;\n    createdAt:',
     file, 'schema declaration')
-  const recordBefore = text.includes('movedFromPaths: Record<SessionId, string>')
-    ? '            sessionIds: SessionId[];\n            movedSessionIds: SessionId[];\n            movedFromPaths: Record<SessionId, string>;\n            createdAt: string;'
-    : text.includes('movedSessionIds: SessionId[]')
-      ? '            sessionIds: SessionId[];\n            movedSessionIds: SessionId[];\n            createdAt: string;'
-      : '            sessionIds: SessionId[];\n            createdAt: string;'
+  let recordBefore = '            sessionIds: SessionId[];\n            createdAt: string;'
+  if (text.includes('movedFromPaths: Record<SessionId, string>')) {
+    recordBefore = '            sessionIds: SessionId[];\n            movedSessionIds: SessionId[];\n            movedFromPaths: Record<SessionId, string>;\n            createdAt: string;'
+  } else if (text.includes('movedSessionIds: SessionId[]')) {
+    recordBefore = '            sessionIds: SessionId[];\n            movedSessionIds: SessionId[];\n            createdAt: string;'
+  }
   return replaceOnce(text,
     recordBefore,
     '            sessionIds: SessionId[];\n            movedSessionIds: SessionId[];\n            movedFromPaths: Record<SessionId, string>;\n            movedAtPaths: Record<SessionId, string>;\n            createdAt: string;',
@@ -1823,7 +1868,7 @@ function patchUpdates(runtimeRoot, packageRoot, controllerRoot, uiRoot, workingR
     updates.set(path, content)
   }
 
-  helper('src/account.js', ACCOUNT, ['486fbb01b2fa2afb760ff86e4b0babe17bb707160b57da459c3732cfa6c7fc08', '03c836da372ddb1b290454eb97b813f482441ce1195dde25a08f8b71923d37e9', '824fac98817d8fac635f5e685bd3e4ea0fc22ef1c3c03bef42ed0f8faa42df58', '9bca6d5c28ef7294bb49684aa5df0e40991d8225dbcde5ae8720cdf3dbd6989a'])
+  helper('src/account.js', ACCOUNT, ['486fbb01b2fa2afb760ff86e4b0babe17bb707160b57da459c3732cfa6c7fc08', '03c836da372ddb1b290454eb97b813f482441ce1195dde25a08f8b71923d37e9', '824fac98817d8fac635f5e685bd3e4ea0fc22ef1c3c03bef42ed0f8faa42df58', '9bca6d5c28ef7294bb49684aa5df0e40991d8225dbcde5ae8720cdf3dbd6989a', '7e15ab6d4a33974331d17afbec3434458cb5de4360c7b65d85aefda09a60c727'])
   helper('lib/types/account.d.ts', ACCOUNT_TYPES, ['175763675a743e5dd25bc458f68bd63a8657a0a9729ee8b9105f8009c275d59a', '304dbdf8c875af15ff8e5263807d98ad8b21b85dffecd90d962328de0317f040', '902e047067788c3ff9cecf1fa7060a98fe6781073840f4f148dee4dd70cfe9e4'])
   edit('src/spec.ts', patchSpec)
   edit('src/entity.ts', patchEntity)
@@ -1832,7 +1877,7 @@ function patchUpdates(runtimeRoot, packageRoot, controllerRoot, uiRoot, workingR
   edit('lib/types/spec.d.ts', patchSpecTypes)
   edit('lib/types/entity.d.ts', patchEntityTypes)
   edit('lib/types/index.d.ts', patchRegistryTypes)
-  controllerHelper('src/session-move.js', SESSION_MOVE, ['d4c50f359e8109972b0d943da73f1e6b7c509d50b02aa57da55fc7b5bbcacf22', 'f7fad1ce14c8cdb0746fdc3dd93a7413528d4401aa9caf53f824eb7f3ded9682', 'dc14c6b8f2f04b5138ad8971a7e0934952ec7cfe36cdd1275fe6c63fb0af1a6a', '9af99a60158272242e275dddc5b19345ef905c5b1f13bbe9a82cc38e6dcfd925'])
+  controllerHelper('src/session-move.js', SESSION_MOVE, ['d4c50f359e8109972b0d943da73f1e6b7c509d50b02aa57da55fc7b5bbcacf22', 'f7fad1ce14c8cdb0746fdc3dd93a7413528d4401aa9caf53f824eb7f3ded9682', 'dc14c6b8f2f04b5138ad8971a7e0934952ec7cfe36cdd1275fe6c63fb0af1a6a', '9af99a60158272242e275dddc5b19345ef905c5b1f13bbe9a82cc38e6dcfd925', '3a3a2bb5316d42bf555b3bde8bb3b1d2d29cc0a96dec76a9461bff97d6b3e69a'])
   controllerHelper('lib/types/session-move.d.ts', SESSION_MOVE_TYPES, ['1d07f5f307972d3e94a03f3283847bf3683a53fbbd550f513cc2b71fc22bd18f', 'b0ff6c8d6c8ddc287705468f98aea4e2fc49941f7eed525729c477eddbab1bec'])
   controllerEdit('package.json', patchControllerPackage)
   controllerEdit('src/index.ts', patchControllerIndex)
