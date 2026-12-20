@@ -71,9 +71,13 @@ test('app: drag reorders a Session and moves it plus future tool access to anoth
         await new Promise(resolve => setTimeout(resolve, 25))
       }
       await beforeRelease?.()
-    } finally {
-      await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...to, button: 'left', buttons: 0, clickCount: 1 })
+    } catch (error) {
+      // A failed pre-release check must not complete the drag: release at the
+      // origin so the failing run cannot mutate Session membership.
+      await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...from, button: 'left', buttons: 0, clickCount: 1 }).catch(() => {})
+      throw error
     }
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...to, button: 'left', buttons: 0, clickCount: 1 })
   }
   const pointsFor = async (sourceKey, targetKey) => JSON.parse(await page.evaluate(`(() => {
     const source = document.querySelector('[data-row-key=' + CSS.escape(${JSON.stringify(sourceKey)}) + ']')
@@ -138,7 +142,7 @@ test('app: drag reorders a Session and moves it plus future tool access to anoth
     await page.waitFor(`!${sessionRows('proj')}.includes(${JSON.stringify(older)}) && ${sessionRows('other')}.includes(${JSON.stringify(older)})`, {
       what: 'the Session moved to the other Workspace', timeoutMs: 15_000,
     })
-    await page.evaluate(`document.removeEventListener('drop', window.__sessionDropHandler, true)`)
+    await page.evaluate(`document.removeEventListener('drop', window.__sessionDropHandler, true)`).catch(() => {})
 
     await page.send('Page.reload', { ignoreCache: true })
     await page.waitFor(`!!document.querySelector('[data-composer-input=true]')`, { what: 'the composer after reload' })

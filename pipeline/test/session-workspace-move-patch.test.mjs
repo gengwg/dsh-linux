@@ -121,15 +121,22 @@ async function bootRegistry(t, runtime, {
     keys: () => [...records.keys()][Symbol.iterator](),
     get size() { return records.size },
     async put(id, value) { records.set(id, workspaceRecord.parse(value)) },
+    // The real domain runs every write on one chain and emits during the slot,
+    // so an awaited beforeUpdate holds the slot while later writes queue.
+    updateTail: Promise.resolve(),
     async update(id, update) {
-      const current = records.get(id)
-      assert.ok(current !== undefined, `missing fixture Workspace ${id}`)
-      await beforeUpdate?.(id, current)
-      const next = workspaceRecord.parse(update(current))
-      records.set(id, next)
-      // The real domain emits domain/changed here, before the entity swaps its snapshot.
-      afterUpdate?.(id, next)
-      return next
+      const run = table.updateTail.then(async () => {
+        const current = records.get(id)
+        assert.ok(current !== undefined, `missing fixture Workspace ${id}`)
+        await beforeUpdate?.(id, current)
+        const next = workspaceRecord.parse(update(current))
+        records.set(id, next)
+        // The real domain emits domain/changed here, before the entity swaps its snapshot.
+        afterUpdate?.(id, next)
+        return next
+      })
+      table.updateTail = run.then(() => {}, () => {})
+      return run
     },
     async delete(id) { return records.delete(id) },
   }
@@ -324,6 +331,48 @@ test('move events project the committed target and source records', async (t) =>
   assert.deepEqual(published, [['target', ['second']], ['source', []]])
 })
 
+test('concurrent moves into one Workspace keep both pending projections', async (t) => {
+  const runtime = patched(t)
+  const dirs = directories(t)
+  const second = join(dirs.root, 'second')
+  mkdirSync(second)
+  const { changedWorkspaceView } = await import(pathToFileURL(join(runtime, CONTROLLER_PACKAGE, 'lib/index.js')).href)
+  const events = []
+  let releaseGate
+  const gate = new Promise(resolve => { releaseGate = resolve })
+  let gated = false
+  const boot = await bootRegistry(t, runtime, {
+    records: [
+      ['target', record(dirs.target)],
+      ['src-a', record(dirs.source, ['one'])],
+      ['src-b', record(second, ['two'])],
+    ],
+    headers: [header('one', dirs.source), header('two', second)],
+    beforeUpdate: async (id) => {
+      // Hold the first target write so the second move starts while the first
+      // entity write is still pending, exactly when the pending slot races.
+      if (id === 'target' && !gated) {
+        gated = true
+        await gate
+      }
+    },
+    afterUpdate: (id, value) => {
+      events.push([id, changedWorkspaceView(id, value, boot.registry).sessionIds])
+    },
+  })
+  const target = boot.registry.get('target')
+  const first = target.moveSessionHere('one', undefined, dirs.source)
+  const secondMove = target.moveSessionHere('two', undefined, second)
+  await new Promise(resolve => setImmediate(resolve))
+  releaseGate()
+  await Promise.all([first, secondMove])
+  assert.deepEqual(boot.records.get('target').sessionIds, ['two', 'one'])
+  const targetEvents = events.filter(event => event[0] === 'target')
+  assert.ok(targetEvents.length === 2, `expected two target events, got ${targetEvents.length}`)
+  assert.ok(targetEvents[0][1].includes('one'), 'the first committed write must keep its own pending Session')
+  assert.deepEqual(targetEvents[1][1], ['two', 'one'])
+})
+
 test('source writes during a failed target write cannot orphan the Session', async (t) => {
   const runtime = patched(t)
   const dirs = directories(t)
@@ -338,9 +387,13 @@ test('source writes during a failed target write cannot orphan the Session', asy
   })
   const moving = boot.registry.moveSession('second', 'target')
   await new Promise(resolve => setImmediate(resolve))
-  await boot.registry.get('source').setTitle('renamed-source')
+  // A source write issued while the target write is pending queues behind it on
+  // the domain chain; it must land once the target write fails, and the failed
+  // move must leave the Session on the source.
+  const renamed = boot.registry.get('source').setTitle('renamed-source')
   rejectTarget(new Error('target write failed'))
   await assert.rejects(moving, /target write failed/)
+  await renamed
   assert.deepEqual(boot.registry.get('source').sessionIds, ['second'])
 })
 

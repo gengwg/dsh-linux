@@ -7,9 +7,9 @@ const PACKAGE = 'node_modules/@deepseek-ai/dsh-workspace'
 const CONTROLLER_PACKAGE = 'node_modules/@deepseek-ai/dsh-api-workspace-controller'
 const EXPECTED = {
   'src/spec.ts': { pristine: '5066b6bd70c579cd84c2e3bfc16e0262483d0bcffbb269ea0b1b1a3ca2ad6b41', previous: ['cf442f31c5897f9a7dff1f7a105f3ac80ef4525945e7eb52ddd164b37380ea0e', '1727d4f5b7e42f0e92654e4260fcf28c0566b8f5ee2b977bd62339205fd4a2e2', '9ce8c3a30d3ef3144d497b5f860ba9bab17f8af5781de998ab60b9272430f874'], patched: '1727d4f5b7e42f0e92654e4260fcf28c0566b8f5ee2b977bd62339205fd4a2e2' },
-  'src/entity.ts': { pristine: 'c525de7671cc2e93143bcfe413034107f50b3d87d5f568d058b6fe1d1a817d0e', previous: ['4b8eb8db2a3940d9d2be9905febda788808103fe9431ae330b54e9e13f1cea0f', 'ef82c5a0f33cafb470ecfe5a01cf7d05a57e86cebc1417f9621d67fa9ceb101b', '0cdcffe2b8d173eca5193c3369a171408d81324452645e25c62a77391dde1a02'], patched: '22bc85e821acf9d1bdf57dd6c5fa5da558a57ec8b968baa485e9ba259b5479da' },
+  'src/entity.ts': { pristine: 'c525de7671cc2e93143bcfe413034107f50b3d87d5f568d058b6fe1d1a817d0e', previous: ['4b8eb8db2a3940d9d2be9905febda788808103fe9431ae330b54e9e13f1cea0f', 'ef82c5a0f33cafb470ecfe5a01cf7d05a57e86cebc1417f9621d67fa9ceb101b', '0cdcffe2b8d173eca5193c3369a171408d81324452645e25c62a77391dde1a02', '22bc85e821acf9d1bdf57dd6c5fa5da558a57ec8b968baa485e9ba259b5479da'], patched: '5ec66fbdef4f68f0cc72173be2f39bb369a10742299876c32fe0d9c4a26f11d2' },
   'src/index.ts': { pristine: '9240a563f3ae9c3148c1dda51f463d92ccc54498d024334efe5ddc944c72738b', previous: ['55c7e7c2ad44b5b3a8fcb823213859bc70bd0d515c6a1d41a9dd917554b72a72', '0c4769176b764025581534e77274879a97bd11ace732c46ddd458fd215fb4298', '1509f7634a49bfa2f13adbc84803dd13a937e8e6951e12052dc060f944ec9563'], patched: '437bf6865109acd13d865147f2357d51a446c5a862d93eea2c242e0e36360bfc' },
-  'lib/index.js': { pristine: 'cfdcbf33f6b672a99d07447db36b7bb6a6eb18848813ba4854f4ed9a5b11cda5', previous: ['8ae61dbe59dde6ae7c5c38ea4c38277f92cc0b93196553ba54fa97facaffba83', '5cf985e4b8a8b5e366eb5403e747d80356966c5ec731ec6f0da75305b1c25a1d', '94cada67b1389437242e6e9d2091071bff07d23d37a1867b4e6ce685788e4d26'], patched: '6889b05cfc4e3dc1374d5930e3ef8d0dd869e792521e912728408d9830bc3a11' },
+  'lib/index.js': { pristine: 'cfdcbf33f6b672a99d07447db36b7bb6a6eb18848813ba4854f4ed9a5b11cda5', previous: ['8ae61dbe59dde6ae7c5c38ea4c38277f92cc0b93196553ba54fa97facaffba83', '5cf985e4b8a8b5e366eb5403e747d80356966c5ec731ec6f0da75305b1c25a1d', '94cada67b1389437242e6e9d2091071bff07d23d37a1867b4e6ce685788e4d26', '6889b05cfc4e3dc1374d5930e3ef8d0dd869e792521e912728408d9830bc3a11'], patched: '33786ab86013d88a6ca6a336253896fe08511684cd2528016c8ac51f12760302' },
   'lib/types/spec.d.ts': { pristine: 'ee033503c25c0a66a4e35623ba780b32f5ac2b1c9edc558daddb0f01a635c2ef', previous: ['ea480f107caf056887d7b8aab55ff0ee9be5515211582315e6c75f51bb7b8c06', '69853344e3b80585e21b4322d618f07f68c6d52684c0a014f2561b9a632956bc'], patched: '530166f56e39176eec77e571f6c8fb2059415203c67fbf2e067ff3e98c37a39d' },
   'lib/types/entity.d.ts': { pristine: '69e187aecd15eb3686dc763b41d4bd00c42fd12e446ba9e0e230fc0cdb99c6b4', previous: ['5c34cf1c8f99edfe796b628b04095ea247d8f15449f7d8533d5ec0bcd81a2582', '05979a0c448d695125725de9f775f040e109029250c8fc313bb967c3b542032e'], patched: 'd8c5d9343d072a927a26f6ab95f05968cc71d396df523b209d1ec91a83643d79' },
   'lib/types/index.d.ts': { pristine: '62c10059b009ea16ea0d5adc355cb3117a0524d108581bf8cd3abf395ad4d0d7', previous: ['9cb7f36b1790822f91e31774d500b8a9480ecf873d0b47fae2f1bbb9b996e211', '2c9b27c52b2c5d46f84f56c2e3097cb46ebf0d45fee5ec55d726f2db5773b359', '035d7aef766d3781708ec7d7c51c2f6e747c526045d8474fc076869a6193dcb3'], patched: '36f2471fb7d83a8240b60f773e6daa402793ac3758fc473578319b5caaadc789' },
@@ -59,18 +59,40 @@ const processAlive = pid => {
   }
 }
 
+/** The process start time Linux reports for a pid, or undefined when unavailable. */
+function processStartTime(pid) {
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8')
+    const close = stat.lastIndexOf(')')
+    return stat.slice(close + 2).split(' ')[19]
+  } catch {
+    return undefined
+  }
+}
+
 /** Claim the patch lock so a concurrent run cannot sweep an in-flight transaction. */
 function acquirePatchLock(runtimeRoot) {
   const lockDir = join(runtimeRoot, PATCH_LOCK)
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       mkdirSync(lockDir)
-      writeFileSync(join(lockDir, 'pid'), String(process.pid))
+      writeFileSync(join(lockDir, 'pid'), `${process.pid}\n${processStartTime(process.pid) ?? ''}`)
       return lockDir
     } catch (error) {
       if (error.code !== 'EEXIST') throw error
-      const owner = Number(readFileSync(join(lockDir, 'pid'), 'utf8'))
-      if (Number.isSafeInteger(owner) && !processAlive(owner)) {
+      let owner = NaN
+      let started = ''
+      try {
+        const [pid, startTime] = readFileSync(join(lockDir, 'pid'), 'utf8').split(/\r?\n/)
+        owner = Number(pid)
+        started = startTime ?? ''
+      } catch {
+        // unreadable or missing owner metadata is a stale lock
+      }
+      const stale = !Number.isSafeInteger(owner)
+        || !processAlive(owner)
+        || (started !== '' && processStartTime(owner) !== started)
+      if (stale) {
         rmSync(lockDir, { recursive: true, force: true })
         continue
       }
@@ -110,7 +132,7 @@ export function commitRuntimeUpdates(updates) {
         if (existed) renameSync(backup, path)
         else rmSync(path, { recursive: true, force: true })
       } catch (rollbackError) {
-        rollbackErrors.push(rollbackError)
+        rollbackErrors.push(new Error(`rollback failed for ${path}: ${rollbackError.message}`, { cause: rollbackError }))
       }
     }
     for (const [, temporary] of staged) rmSync(temporary, { force: true })
@@ -1014,13 +1036,13 @@ function replaceEntityMoveMethods(text, file) {
   if (start < 0) start = text.indexOf(bundled ? '\tasync detachSession(' : '  async detachSession(')
   const end = text.indexOf(endMarker, start)
   if (start < 0 || end < 0) throw new Error(`${file}: entity move boundaries are missing`)
-  const replacement = bundled ? `\tpendingMoveSessionId;
+  const replacement = bundled ? `\tpendingMoveSessionIds = /* @__PURE__ */ new Set();
 \tasync moveSessionHere(sessionId, beforeSessionId, fromDirectory, append = false) {
-\t\tthis.pendingMoveSessionId = sessionId;
+\t\tthis.pendingMoveSessionIds.add(sessionId);
 \t\ttry {
 \t\t\tawait this.mutate((record) => moveAccount(record, sessionId, beforeSessionId, fromDirectory, append));
 \t\t} finally {
-\t\t\tthis.pendingMoveSessionId = void 0;
+\t\t\tthis.pendingMoveSessionIds.delete(sessionId);
 \t\t}
 \t}
 \tasync detachSession(sessionId) {
@@ -1028,14 +1050,14 @@ function replaceEntityMoveMethods(text, file) {
 \t\tawait this.mutate((record) => detachAccount(record, sessionId));
 \t\tif (explicitlyMoved) this.host.releaseMovedSession(sessionId, this.record.path);
 \t}
-` : `  private pendingMoveSessionId: SessionId | undefined
+` : `  private readonly pendingMoveSessionIds = new Set<SessionId>()
 
   async moveSessionHere(sessionId: SessionId, beforeSessionId?: SessionId, fromDirectory?: string, append = false): Promise<void> {
-    this.pendingMoveSessionId = sessionId
+    this.pendingMoveSessionIds.add(sessionId)
     try {
       await this.mutate(record => moveAccount(record, sessionId, beforeSessionId, fromDirectory, append))
     } finally {
-      this.pendingMoveSessionId = undefined
+      this.pendingMoveSessionIds.delete(sessionId)
     }
   }
 
@@ -1050,9 +1072,11 @@ function replaceEntityMoveMethods(text, file) {
 }
 
 function patchEntity(text, file) {
-  const getterBefore = text.includes('this.pendingMoveSessionId === id && this.record.movedSessionIds.includes(id)')
-    ? '    return this.record.sessionIds.filter(id => this.host.candidateMatches(id, this.record.path) || (this.pendingMoveSessionId === id && this.record.movedSessionIds.includes(id)))'
-    : '    return this.record.sessionIds.filter(id => this.host.candidateMatches(id, this.record.path))'
+  const getterBefore = text.includes('this.pendingMoveSessionIds.has(id)')
+    ? '    return this.record.sessionIds.filter(id => this.host.candidateMatches(id, this.record.path) || (this.pendingMoveSessionIds.has(id) && this.record.movedSessionIds.includes(id)))'
+    : text.includes('this.pendingMoveSessionId === id && this.record.movedSessionIds.includes(id)')
+      ? '    return this.record.sessionIds.filter(id => this.host.candidateMatches(id, this.record.path) || (this.pendingMoveSessionId === id && this.record.movedSessionIds.includes(id)))'
+      : '    return this.record.sessionIds.filter(id => this.host.candidateMatches(id, this.record.path))'
   text = replaceOnce(text,
     getterBefore,
     `    return this.projectSessionIds(this.record)
@@ -1060,7 +1084,7 @@ function patchEntity(text, file) {
 
   /** Project an event's committed record without reading the snapshot swapped after domain/changed. */
   projectSessionIds(record: WorkspaceRecord): readonly SessionId[] {
-    return record.sessionIds.filter(id => this.host.candidateMatches(id, record.path) || (this.pendingMoveSessionId === id && record.movedSessionIds.includes(id))`,
+    return record.sessionIds.filter(id => this.host.candidateMatches(id, record.path) || (this.pendingMoveSessionIds.has(id) && record.movedSessionIds.includes(id))`,
     file, 'explicit membership getter')
   text = replaceOnce(text,
     "import type { WorkspaceRecord } from './spec.ts'\n",
@@ -1114,7 +1138,7 @@ export class WorkspaceMoveInvalidError extends Error {
     `        const changed = fn(current)
         const movedSessionIds = (changed.movedSessionIds ?? []).filter(id => changed.sessionIds.includes(id))
         const sessionIds = changed.sessionIds.filter(
-          id => this.host.candidateMatches(id, changed.path) || (this.pendingMoveSessionId === id && changed.movedSessionIds.includes(id)),
+          id => this.host.candidateMatches(id, changed.path) || (this.pendingMoveSessionIds.has(id) && changed.movedSessionIds.includes(id)),
         )
         if (changed === current && sessionIds.length === current.sessionIds.length
           && movedSessionIds.length === current.movedSessionIds.length) {
@@ -1475,15 +1499,17 @@ function detachAccount(record, sessionId) {
 }
 
 function patchBundle(text, file) {
-  const getterBefore = text.includes('this.pendingMoveSessionId === id && this.record.movedSessionIds.includes(id)')
-    ? 'return this.record.sessionIds.filter((id) => this.host.candidateMatches(id, this.record.path) || (this.pendingMoveSessionId === id && this.record.movedSessionIds.includes(id)));'
-    : 'return this.record.sessionIds.filter((id) => this.host.candidateMatches(id, this.record.path));'
+  const getterBefore = text.includes('this.pendingMoveSessionIds.has(id)')
+    ? 'return this.record.sessionIds.filter((id) => this.host.candidateMatches(id, this.record.path) || (this.pendingMoveSessionIds.has(id) && this.record.movedSessionIds.includes(id)));'
+    : text.includes('this.pendingMoveSessionId === id && this.record.movedSessionIds.includes(id)')
+      ? 'return this.record.sessionIds.filter((id) => this.host.candidateMatches(id, this.record.path) || (this.pendingMoveSessionId === id && this.record.movedSessionIds.includes(id)));'
+      : 'return this.record.sessionIds.filter((id) => this.host.candidateMatches(id, this.record.path));'
   text = replaceOnce(text,
     getterBefore,
     `return this.projectSessionIds(this.record);
 \t}
 \tprojectSessionIds(record) {
-\t\treturn record.sessionIds.filter((id) => this.host.candidateMatches(id, record.path) || (this.pendingMoveSessionId === id && record.movedSessionIds.includes(id)));`,
+\t\treturn record.sessionIds.filter((id) => this.host.candidateMatches(id, record.path) || (this.pendingMoveSessionIds.has(id) && record.movedSessionIds.includes(id)));`,
     file, 'explicit membership getter')
   text = replaceBundleAccountHelpers(text, file)
   text = replaceEntityMoveMethods(text, file)
@@ -1510,7 +1536,7 @@ function patchBundle(text, file) {
     mutationBefore,
     `\t\t\t\tconst changed = fn(current);
 \t\t\t\tconst movedSessionIds = (changed.movedSessionIds ?? []).filter((id) => changed.sessionIds.includes(id));
-\t\t\t\tconst sessionIds = changed.sessionIds.filter((id) => this.host.candidateMatches(id, changed.path) || (this.pendingMoveSessionId === id && changed.movedSessionIds.includes(id)));
+\t\t\t\tconst sessionIds = changed.sessionIds.filter((id) => this.host.candidateMatches(id, changed.path) || (this.pendingMoveSessionIds.has(id) && changed.movedSessionIds.includes(id)));
 \t\t\t\tif (changed === current && sessionIds.length === current.sessionIds.length && movedSessionIds.length === current.movedSessionIds.length) throw unchangedSentinel;
 \t\t\t\treturn {
 \t\t\t\t\t...changed,
