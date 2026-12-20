@@ -108,9 +108,10 @@ test('a malformed settings file is backed up before a valid write recovers it', 
   try {
     mkdirSync(join(dir, '.config/dsh-linux'), { recursive: true })
     writeFileSync(settingsPath(env), '{bad')
-    writeCompactionSettings(valid, env)
+    const warnings = captureWarnings(() => { writeCompactionSettings(valid, env) })
     assert.deepEqual(compactionSettings(env), valid)
     assert.ok(readdirSync(join(dir, '.config/dsh-linux')).some((file) => file.startsWith('settings.json.corrupt-')))
+    assert.ok(warnings.some((message) => message.includes('other settings were reset') && message.includes('settings.json.corrupt-')))
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 

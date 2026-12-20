@@ -196,22 +196,24 @@ window.__ModuleLoader__.load({
       const mounted = React.useRef(true)
       const loadPending = React.useRef(false)
       const baseline = React.useRef(null)
+      const requestSeq = React.useRef(0)
       const load = () => {
         if (loadPending.current) return
+        const requestId = ++requestSeq.current
         loadPending.current = true
         baseline.current = null
         setLoading(true)
         setInitialized(false)
         setError('')
         api.get().then((policy) => {
-          if (!mounted.current) return
+          if (!mounted.current || requestId !== requestSeq.current) return
           const loaded = policyToForm(policy)
           baseline.current = { policy, form: loaded }
           setForm(loaded)
           setInitialized(true)
           if (policy.invalid === true) setError({ key: 'compaction.invalidStored' })
         }).catch((cause) => {
-          if (!mounted.current) return
+          if (!mounted.current || requestId !== requestSeq.current) return
           setError(compactionErrorText(cause))
           setInitialized(false)
         }).finally(() => {
@@ -231,21 +233,23 @@ window.__ModuleLoader__.load({
         setForm((current) => ({ ...current, [field]: value }))
       }
       const validation = compactionValidation(form)
+      const invalidUnedited = baseline.current?.policy.invalid === true && Object.keys(form).every((field) => form[field] === baseline.current.form[field])
       const save = () => {
-        if (pending.current || loading || !initialized || validation) return
+        if (pending.current || loading || !initialized || validation || invalidUnedited) return
+        const requestId = ++requestSeq.current
         pending.current = true
         setSaving(true)
         setSaved(false)
         setError('')
         api.put(formToPolicy(form, baseline.current)).then((result) => {
-          if (!mounted.current) return
+          if (!mounted.current || requestId !== requestSeq.current) return
           if (!result?.compaction) throw new Error('Invalid compaction settings response')
           const loaded = policyToForm(result.compaction)
           baseline.current = { policy: result.compaction, form: loaded }
           setForm(loaded)
           setSaved(true)
         }).catch((cause) => {
-          if (!mounted.current) return
+          if (!mounted.current || requestId !== requestSeq.current) return
           setError(compactionErrorText(cause))
         }).finally(() => {
           pending.current = false

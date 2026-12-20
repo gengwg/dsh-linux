@@ -28,7 +28,7 @@ function hooks(initial = {}) {
       return refs[index]
     },
   }
-  return { React, states, effects, reset() { cursor = 0; refCursor = 0 } }
+  return { React, states, refs, effects, reset() { cursor = 0; refCursor = 0 } }
 }
 
 async function loadClient(hook = hooks()) {
@@ -299,6 +299,72 @@ test('a compaction response body that stalls also aborts', async () => {
     json: () => new Promise((_, reject) => { options.signal.addEventListener('abort', () => reject(options.signal.reason)) }),
   })
   await assert.rejects(module._createCompactionApi({ timeoutMs: 1 }).get(), (error) => error.name === 'AbortError')
+})
+
+test('an unchanged invalid stored policy cannot be saved', async () => {
+  const hook = hooks()
+  const { module } = await loadClient(hook)
+  let puts = 0
+  const api = {
+    async get() { return { auto: false, thresholdRatio: 0.75, headroomTokens: 65536, retainRatio: 0.16, invalid: true, warning: 'invalid stored policy' } },
+    async put() { puts += 1 },
+  }
+  const tree = module._CompactionSettingsRow({ api, t })
+  hook.effects[0]()
+  await flush()
+  const save = one(tree, (node) => node.props?.variant === 'primary')
+  save.props.onClick()
+  await flush()
+  assert.equal(puts, 0)
+})
+
+test('a stale PUT response cannot replace a newer GET response', async () => {
+  const hook = hooks()
+  const { module } = await loadClient(hook)
+  let resolvePut
+  const api = {
+    async get() { return { auto: true, thresholdRatio: 0.6, headroomTokens: 32768, retainRatio: 0.1 } },
+    put(value) { return new Promise((done) => { resolvePut = () => done({ saved: true, restartRequired: true, compaction: value }) }) },
+  }
+  const tree = module._CompactionSettingsRow({ api, t })
+  hook.effects[0]()
+  await flush()
+  const loadedTree = module._CompactionSettingsRow({ api, t })
+  one(loadedTree, (node) => node.props?.variant === 'primary').props.onClick()
+  hook.effects[0]()
+  await flush()
+  resolvePut()
+  await flush()
+  assert.equal(hook.states[0].auto, true)
+  assert.equal(hook.states[3], false)
+})
+
+test('a stale GET rejection cannot replace newer saved state', async () => {
+  const hook = hooks()
+  const { module } = await loadClient(hook)
+  let rejectFirst
+  let gets = 0
+  const api = {
+    get() {
+      gets += 1
+      if (gets === 1) return new Promise((_, reject) => { rejectFirst = reject })
+      return Promise.resolve({ auto: true, thresholdRatio: 0.6, headroomTokens: 32768, retainRatio: 0.1 })
+    },
+    async put(value) { return { saved: true, restartRequired: true, compaction: value } },
+  }
+  const tree = module._CompactionSettingsRow({ api, t })
+  hook.effects[0]()
+  hook.refs[2].current = false
+  hook.effects[0]()
+  await flush()
+  const loadedTree = module._CompactionSettingsRow({ api, t })
+  one(loadedTree, (node) => node.props?.variant === 'primary').props.onClick()
+  await flush()
+  assert.equal(hook.states[3], true)
+  rejectFirst(new Error('late GET failure'))
+  await flush()
+  assert.equal(hook.states[3], true)
+  assert.equal(hook.states[4], '')
 })
 
 test('compaction and import APIs prefer the injected transport', async () => {

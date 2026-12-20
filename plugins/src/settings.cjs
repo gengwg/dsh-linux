@@ -137,7 +137,7 @@ function backupCorruptSettings(path) {
     try { unlinkSync(join(dirname(path), file)) } catch (error) { if (error?.code !== 'ENOENT') throw error }
   }
   // This shared module has no Cordis logger; the shell and Host both use console.warn.
-  console.warn(`dsh-linux: moved unreadable settings.json to ${backup}`)
+  console.warn(`dsh-linux: moved unreadable settings.json to ${backup}; other settings were reset and must be recovered from that file`)
 }
 
 function writeSettings(change, env = process.env) {
