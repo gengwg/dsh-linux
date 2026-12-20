@@ -18,6 +18,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { dropFollowed } from './lock.mjs'
 import { e2eCheck, e2eSuites } from './e2e-suites.mjs'
 import { curatedSource, generatePluginIndex } from './plugin-index.mjs'
+import { retryTransient } from './registry-retry.mjs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
@@ -196,9 +197,10 @@ check('install candidate', () => {
 })
 
 check('npm registry signatures', () => {
-  const r = npm(['audit', 'signatures'], { cwd: join(work, 'runtime') })
+  const { result: r, attempts } = retryTransient(() => npm(['audit', 'signatures'], { cwd: join(work, 'runtime') }))
   const summary = `${r.stdout}${r.stderr}`.trim().split('\n').filter((l) => /verified|invalid|missing/i.test(l)).join('; ')
-  return { ok: r.status === 0, detail: summary.slice(0, 300) }
+  const tries = attempts > 1 ? ` (after ${attempts} attempts)` : ''
+  return { ok: r.status === 0, detail: `${summary.slice(0, 300)}${tries}` }
 })
 
 check('regenerate presets from upstream', () => {
