@@ -27,6 +27,7 @@ jobs:
       contents: write
       pull-requests: write
       statuses: write
+      actions: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -104,6 +105,11 @@ jobs:
           else
             gh pr create --title "Prepare v$VERSION" --body-file dist/PR.md --base main --head "release/v$VERSION"
           fi
+          # A PR opened or edited with GITHUB_TOKEN starts no workflows, so its
+          # required checks would never run; dispatch is the exception GitHub allows.
+          PR_NUMBER="$(gh pr view "release/v$VERSION" --repo "$REPO" --json number --jq .number)"
+          gh workflow run test.yml --repo "$REPO" --ref "release/v$VERSION"
+          gh workflow run review-severity.yml --repo "$REPO" --ref "release/v$VERSION" -f pr_number="$PR_NUMBER"
           gh api "repos/$REPO/statuses/$RELEASE_SHA" -f state=success -f context='release / prepare' -f description='Full test suite passed' -f target_url="$RUN_URL"
 
   build:
