@@ -75,7 +75,8 @@ export function assertPortalRequest(request, url) {
 
 export function readJsonl(path) {
   if (!existsSync(path)) return []
-  const lines = readFileSync(path, 'utf8').split('\n')
+  const text = readFileSync(path, 'utf8')
+  const lines = text.split('\n')
   const entries = []
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index].trim()
@@ -83,8 +84,9 @@ export function readJsonl(path) {
     try {
       entries.push(JSON.parse(line))
     } catch (error) {
-      // A writer can be halfway through the final line while a poll reads it.
-      if (index === lines.length - 1) break
+      // Only a trailing unterminated line can be a partial write; a complete
+      // line that fails to parse is real corruption and must surface.
+      if (index === lines.length - 1 && !text.endsWith('\n')) break
       throw error
     }
   }

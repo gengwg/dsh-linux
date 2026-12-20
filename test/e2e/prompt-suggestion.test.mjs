@@ -12,10 +12,10 @@ const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux
 const settingsPath = (h) => join(h.home, '.config/dsh-linux/settings.json')
 const ghostExpr = `document.querySelector(${JSON.stringify(PROMPT_SUGGESTION_UI.ghost)})?.textContent ?? ''`
 const SUGGESTION_SYSTEM_MARKER = 'coding-assistant conversation'
-// The client waits 350ms after a settled turn before requesting; loopback
-// requests finish well inside this margin. Disabled suggestions and an
-// accidental send have no positive signal, so wait past that settle window.
-const NEGATIVE_SETTLE_WAIT_MS = 1500
+// The client waits 350ms after a settled turn before requesting, and repeats
+// for one session are blocked for the 2000ms minimum interval. Negative
+// assertions wait past both windows because they have no positive signal.
+const NEGATIVE_SETTLE_WAIT_MS = 2500
 
 function prepareEnv(h, baseURL) {
   writeFileSync(join(h.dir, 'cordis.patch.yml'), `${mockProviderPatch(baseURL)}\n`)
@@ -28,7 +28,7 @@ function prepareEnv(h, baseURL) {
 // Suggestion requests are the one-tool-less auxiliary call carrying our
 // system instruction; title and main requests are matched by other rules.
 const isSuggestionRequest = (request) => !Array.isArray(request.tools)
-  && JSON.stringify(request.messages ?? []).includes(SUGGESTION_SYSTEM_MARKER)
+  && JSON.stringify(request).includes(SUGGESTION_SYSTEM_MARKER)
 
 async function waitForRequests(path, predicate, timeoutMs = 10000) {
   const deadline = Date.now() + timeoutMs

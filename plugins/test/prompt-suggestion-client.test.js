@@ -140,11 +140,12 @@ function engineFixture({ enabled = true } = {}) {
   }
   const published = []
   const requests = []
+  const editable = { getAttribute: (name) => (name === 'contenteditable' ? 'true' : null), isContentEditable: true }
   const fetchImpl = async (path, init) => {
     requests.push([path, init])
     return { status: 200, ok: true, json: async () => ({ hint: 'run the tests' }) }
   }
-  return { inputState, listState, doc, root, anchor, actions, input, published, requests, fetchImpl, enabled }
+  return { inputState, listState, doc, root, anchor, actions, input, published, requests, fetchImpl, enabled, editable }
 }
 
 function makeEngine(module, fixture) {
@@ -243,6 +244,27 @@ test('settings row loads off by default, saves through the route and mirrors liv
   assert.match(text(savedTree), /promptSuggestion\.saved/)
 })
 
+test('settings row keeps the invalid-stored notice separate from save errors', async () => {
+  const hook = hooks()
+  const { module } = await loadClient(hook)
+  const api = {
+    async get() { return { enabled: false, invalid: true } },
+    async put() { throw Object.assign(new Error('save failed'), { status: 500 }) },
+  }
+  const t = (key) => key
+  module._PromptSuggestionSettingsRow({ api, t })
+  hook.effects[0]()
+  await flush()
+  const loaded = module._PromptSuggestionSettingsRow({ api, t })
+  assert.match(text(loaded), /promptSuggestion\.invalidStored/)
+  const toggle = one(loaded, (node) => node.type === 'primitives.Switch' || node.type?.name === 'Switch')
+  toggle.props.onChange(true)
+  await flush()
+  const failed = module._PromptSuggestionSettingsRow({ api, t })
+  assert.match(text(failed), /promptSuggestion\.invalidStored/)
+  assert.match(text(failed), /promptSuggestion\.error/)
+})
+
 test('engine requests once after a settled turn and Tab accepts without sending', async () => {
   const { module } = await loadClient()
   const fixture = engineFixture()
@@ -255,7 +277,7 @@ test('engine requests once after a settled turn and Tab accepts without sending'
   assert.equal(init.method, 'POST')
   assert.equal(JSON.parse(init.body).sessionId, 's1')
   assert.equal(fixture.published.at(-1)[1], 'run the tests')
-  fixture.doc.activeElement = {}
+  fixture.doc.activeElement = fixture.editable
   let prevented = false
   let stopped = false
   fixture.doc.listeners.get('keydown')[0]({
@@ -292,7 +314,7 @@ test('engine does not request while disabled, and typing hides then clearing res
   assert.equal(fixture.published.at(-1)[1], 'run the tests')
   assert.equal(fixture.requests.length, 1)
 
-  fixture.doc.activeElement = {}
+  fixture.doc.activeElement = fixture.editable
   fixture.doc.listeners.get('keydown')[0]({ key: 'Escape', keyCode: 27, isComposing: false })
   assert.equal(fixture.published.at(-1)[1], null)
   fixture.inputState.set({ ...fixture.inputState.getSnapshot(), draft: 'x' })
@@ -310,7 +332,7 @@ test('engine leaves Tab to an open candidate menu and shows ghost text with its 
   fixture.listState.set({ byId: { s1: { running: true } } })
   fixture.listState.set({ byId: { s1: { running: false } } })
   await waitFor(() => fixture.published.some(([, value]) => value === 'run the tests'))
-  fixture.doc.activeElement = {}
+  fixture.doc.activeElement = fixture.editable
   menu = true
   let prevented = false
   fixture.doc.listeners.get('keydown')[0]({ key: 'Tab', keyCode: 9, isComposing: false, preventDefault() { prevented = true }, stopPropagation() {} })
@@ -329,7 +351,7 @@ test('engine leaves Tab to an open candidate menu and shows ghost text with its 
   stale.listState.set({ byId: { s1: { running: true } } })
   stale.listState.set({ byId: { s1: { running: false } } })
   await waitFor(() => stale.published.some(([, value]) => value === 'run the tests'))
-  stale.doc.activeElement = {}
+  stale.doc.activeElement = stale.editable
   stale.inputState.getSnapshot().phase = 'claimed'
   let stalePrevented = false
   stale.doc.listeners.get('keydown')[0]({ key: 'Tab', keyCode: 9, isComposing: false, preventDefault() { stalePrevented = true }, stopPropagation() {} })

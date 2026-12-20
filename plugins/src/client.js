@@ -377,6 +377,7 @@ window.__ModuleLoader__.load({
       const [saving, setSaving] = React.useState(false)
       const [saved, setSaved] = React.useState(false)
       const [error, setError] = React.useState('')
+      const [invalidStored, setInvalidStored] = React.useState(false)
       const [initialized, setInitialized] = React.useState(false)
       const pending = React.useRef(false)
       const mounted = React.useRef(true)
@@ -386,13 +387,14 @@ window.__ModuleLoader__.load({
         setLoading(true)
         setInitialized(false)
         setError('')
+        setInvalidStored(false)
         api.get().then((policy) => {
           if (!mounted.current || requestId !== requestSeq.current) return
           const next = policy?.enabled === true
           setEnabled(next)
           setPromptSuggestionEnabled(next)
           setInitialized(true)
-          if (policy?.invalid === true) setError({ key: 'promptSuggestion.invalidStored' })
+          setInvalidStored(policy?.invalid === true)
         }).catch((cause) => {
           if (!mounted.current || requestId !== requestSeq.current) return
           setError(promptSuggestionErrorText(cause))
@@ -419,6 +421,7 @@ window.__ModuleLoader__.load({
           if (!policy || typeof policy.enabled !== 'boolean') throw new Error('Invalid prompt suggestion settings response')
           setEnabled(policy.enabled)
           setPromptSuggestionEnabled(policy.enabled)
+          setInvalidStored(false)
           setSaved(true)
         }).catch((cause) => {
           if (!mounted.current || requestId !== requestSeq.current) return
@@ -432,6 +435,7 @@ window.__ModuleLoader__.load({
         h('div', { style: compactionStyles.row },
           h(CompactionText, { title: t('promptSuggestion.title'), description: t('promptSuggestion.description') }),
           h(Switch, { checked: enabled, disabled: loading || saving || !initialized, label: t('promptSuggestion.title'), onChange: update })),
+        invalidStored ? h('div', { role: 'alert', style: compactionStyles.error }, t('promptSuggestion.invalidStored')) : null,
         error ? h('div', { role: 'alert', style: compactionStyles.error }, t(error.key)) : null,
         !initialized && error ? h(Button, { variant: 'outline', disabled: loading || saving, onClick: load }, t('promptSuggestion.retry')) : null,
         saved ? h('div', { role: 'status', style: compactionStyles.status }, t('promptSuggestion.saved')) : null,
@@ -468,6 +472,9 @@ window.__ModuleLoader__.load({
       let abort = null
       let timer = null
       let stopped = false
+      // epoch increments when a new turn starts and requestedEpoch records the
+      // turn already requested, so one settled turn triggers at most one call.
+      // observedSettle keeps a session that mounts already idle from requesting.
       let epoch = 0
       let requestedEpoch = -1
       let dismissed = false
@@ -583,6 +590,8 @@ window.__ModuleLoader__.load({
         if (key !== 'Tab' && key !== 'Escape') return
         const parts = promptComposerOf(anchor())
         if (parts === null || !parts.root.contains(doc.activeElement)) return
+        const active = doc.activeElement
+        if (active?.getAttribute?.('contenteditable') !== 'true' && active?.isContentEditable !== true) return
         if (promptMenuOpen(parts.root)) return
         if (key === 'Escape') {
           dismissed = true

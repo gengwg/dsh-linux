@@ -294,6 +294,44 @@ test('one in-flight suggestion per session prevents duplicate auxiliary calls', 
   } finally { h.cleanup() }
 })
 
+test('route drops a suggestion when the session or turn changes during generation', async () => {
+  const h = home()
+  try {
+    writePromptSuggestionSettings({ enabled: true }, h.env)
+    const list = [userMessage, assistantMessage]
+    const mutable = { ...session, deriveMessages: () => list.slice() }
+    const newTurn = fakeLlm({
+      beforeYield: async () => {
+        list.push({ id: 'm-new', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: 'new prompt' }] })
+      },
+    })
+    const newTurnFetch = createPromptSuggestionFetch({ env: h.env, sessions: { get: () => mutable }, agents: { get: () => ({ status: 'idle' }) }, llm: newTurn.llm, seams, logger: { warn() {} } })
+    assert.equal((await newTurnFetch(jsonRequest(PROMPT_SUGGESTION_PATH, { sessionId: 's1' }))).status, 204)
+
+    let status = 'idle'
+    const turnedRunning = fakeLlm({ beforeYield: async () => { status = 'running' } })
+    const runningFetch = createPromptSuggestionFetch({ env: h.env, sessions: { get: () => mutable }, agents: { get: () => ({ status }) }, llm: turnedRunning.llm, seams, logger: { warn() {} } })
+    assert.equal((await runningFetch(jsonRequest(PROMPT_SUGGESTION_PATH, { sessionId: 's1' }))).status, 204)
+
+    let live = mutable
+    const unloaded = fakeLlm({ beforeYield: async () => { live = undefined } })
+    const unloadedFetch = createPromptSuggestionFetch({ env: h.env, sessions: { get: () => live }, agents: { get: () => ({ status: 'idle' }) }, llm: unloaded.llm, seams, logger: { warn() {} } })
+    assert.equal((await unloadedFetch(jsonRequest(PROMPT_SUGGESTION_PATH, { sessionId: 's1' }))).status, 204)
+
+    const runningBefore = createPromptSuggestionFetch({ env: h.env, sessions: { get: () => mutable }, agents: { get: () => ({ status: 'running' }) }, llm: fakeLlm().llm, seams, logger: { warn() {} } })
+    assert.equal((await runningBefore(jsonRequest(PROMPT_SUGGESTION_PATH, { sessionId: 's1' }))).status, 204)
+  } finally { h.cleanup() }
+})
+
+test('non-disposable deadline seam fails loudly', async () => {
+  await assert.rejects(() => generatePromptSuggestion({
+    llm: fakeLlm().llm,
+    seams: { ...seams, deadline: () => ({ signal: new AbortController().signal }) },
+  }, {
+    route: { provider: 'p', model: 'm' }, transcript: '[user] hi', sessionId: 's1', workspace: '', signal: undefined,
+  }), /non-disposable/)
+})
+
 test('per-session cooldown bounds repeated suggestion requests', async () => {
   const h = home()
   try {
@@ -319,6 +357,7 @@ test('apply registers and disposes both prompt suggestion routes', () => {
     logger: { warn() {} },
     llm: {},
     sessions: {},
+    get() { return undefined },
     effect(setup) {
       const dispose = setup()
       if (typeof dispose === 'function') disposers.push(dispose)

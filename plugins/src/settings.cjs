@@ -238,24 +238,40 @@ function validateCompactionSettings(value) {
   }
 }
 
-function compactionSettingsStatus(env = process.env, { onInvalid } = {}) {
+function storedSettingsStatus({
+  env, field, validate, ValidationError, defaultValue, invalidValue,
+  warningMap, warning, warningText, onInvalid,
+}) {
   try {
-    const stored = readSettingsStrict(env).compaction
-    const valid = validateCompactionSettings(stored === undefined ? DEFAULT_COMPACTION_SETTINGS : stored)
-    lastCompactionWarnings.delete(settingsPath(env))
+    const stored = readSettingsStrict(env)[field]
+    const valid = validate(stored === undefined ? defaultValue : stored)
+    warningMap.delete(settingsPath(env))
     return { ...valid, invalid: false }
-  }
-  catch (error) {
-    const invalid = error instanceof CompactionSettingsValidationError || error?.code === 'ERR_SETTINGS_INVALID'
+  } catch (error) {
+    const invalid = error instanceof ValidationError || error?.code === 'ERR_SETTINGS_INVALID'
     if (!invalid) throw error
-    const message = 'dsh-linux: invalid compaction settings, using defaults'
-    if (onInvalid) onInvalid(message)
-    else if (lastCompactionWarnings.get(settingsPath(env)) !== message) {
-      lastCompactionWarnings.set(settingsPath(env), message)
-      console.warn(message)
+    if (onInvalid) onInvalid(warning)
+    else if (warningMap.get(settingsPath(env)) !== warning) {
+      warningMap.set(settingsPath(env), warning)
+      console.warn(warning)
     }
-    return { ...DEFAULT_COMPACTION_SETTINGS, auto: false, invalid: true, warning: 'Invalid stored compaction settings; automatic compaction is disabled until you save a valid policy.' }
+    return { ...invalidValue, invalid: true, warning: warningText }
   }
+}
+
+function compactionSettingsStatus(env = process.env, { onInvalid } = {}) {
+  return storedSettingsStatus({
+    env,
+    field: 'compaction',
+    validate: validateCompactionSettings,
+    ValidationError: CompactionSettingsValidationError,
+    defaultValue: DEFAULT_COMPACTION_SETTINGS,
+    invalidValue: { ...DEFAULT_COMPACTION_SETTINGS, auto: false },
+    warningMap: lastCompactionWarnings,
+    warning: 'dsh-linux: invalid compaction settings, using defaults',
+    warningText: 'Invalid stored compaction settings; automatic compaction is disabled until you save a valid policy.',
+    onInvalid,
+  })
 }
 
 function compactionSettings(env = process.env, options = {}) {
@@ -287,22 +303,18 @@ function validatePromptSuggestionSettings(value) {
 function promptSuggestionSettingsStatus(env = process.env, { onInvalid } = {}) {
   // Only invalid stored content fails closed; other filesystem errors propagate,
   // matching compactionSettingsStatus.
-  try {
-    const stored = readSettingsStrict(env).promptSuggestion
-    const valid = validatePromptSuggestionSettings(stored === undefined ? DEFAULT_PROMPT_SUGGESTION_SETTINGS : stored)
-    lastPromptSuggestionWarnings.delete(settingsPath(env))
-    return { ...valid, invalid: false }
-  } catch (error) {
-    const invalid = error instanceof PromptSuggestionSettingsValidationError || error?.code === 'ERR_SETTINGS_INVALID'
-    if (!invalid) throw error
-    const message = 'dsh-linux: invalid prompt suggestion settings, keeping prompt suggestions off'
-    if (onInvalid) onInvalid(message)
-    else if (lastPromptSuggestionWarnings.get(settingsPath(env)) !== message) {
-      lastPromptSuggestionWarnings.set(settingsPath(env), message)
-      console.warn(message)
-    }
-    return { ...DEFAULT_PROMPT_SUGGESTION_SETTINGS, invalid: true, warning: 'Invalid stored prompt suggestion settings; prompt suggestions stay off until a valid value is saved.' }
-  }
+  return storedSettingsStatus({
+    env,
+    field: 'promptSuggestion',
+    validate: validatePromptSuggestionSettings,
+    ValidationError: PromptSuggestionSettingsValidationError,
+    defaultValue: DEFAULT_PROMPT_SUGGESTION_SETTINGS,
+    invalidValue: DEFAULT_PROMPT_SUGGESTION_SETTINGS,
+    warningMap: lastPromptSuggestionWarnings,
+    warning: 'dsh-linux: invalid prompt suggestion settings, keeping prompt suggestions off',
+    warningText: 'Invalid stored prompt suggestion settings; prompt suggestions stay off until a valid value is saved.',
+    onInvalid,
+  })
 }
 
 function promptSuggestionSettings(env = process.env, options = {}) {

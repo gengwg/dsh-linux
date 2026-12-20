@@ -172,8 +172,11 @@ export async function generatePromptSuggestion(deps, options) {
     if (typeof error?.code === 'string' && error.code !== '') return { ok: false, reason: error.code }
     return { ok: false, reason: error?.name === 'AbortError' ? 'aborted' : 'error' }
   } finally {
-    const dispose = budget?.[Symbol.dispose]
-    if (typeof dispose === 'function') dispose.call(budget)
+    if (budget !== undefined) {
+      const dispose = budget[Symbol.dispose]
+      if (typeof dispose !== 'function') throw new TypeError('prompt suggestion deadline seam returned a non-disposable deadline')
+      dispose.call(budget)
+    }
   }
 }
 
@@ -202,7 +205,7 @@ export function createPromptSuggestionSettingsFetch({ env = process.env } = {}) 
 }
 
 export function createPromptSuggestionFetch({
-  env = process.env, sessions, llm, logger, seams, limits = PROMPT_SUGGESTION_LIMITS, now = Date.now,
+  env = process.env, sessions, llm, agents, logger, seams, limits = PROMPT_SUGGESTION_LIMITS, now = Date.now,
 } = {}) {
   const inflight = new Set()
   const lastRequestAt = new Map()
@@ -225,8 +228,12 @@ export function createPromptSuggestionFetch({
       if (previous !== undefined && timestamp - previous < PROMPT_SUGGESTION_MIN_INTERVAL_MS) {
         return new Response(null, { status: 204 })
       }
-      const transcript = buildPromptSuggestionTranscript(session.deriveMessages(), limits)
+      const agentRunning = () => agents?.get?.(body.sessionId)?.status === 'running'
+      if (agentRunning()) return new Response(null, { status: 204 })
+      const messages = session.deriveMessages()
+      const transcript = buildPromptSuggestionTranscript(messages, limits)
       if (transcript === '') return new Response(null, { status: 204 })
+      const lastMessageId = messages.at(-1)?.id
       const route = resolveSuggestionRoute(session)
       if (route === undefined) return new Response(null, { status: 204 })
       if (lastRequestAt.size > LAST_REQUEST_PRUNE_THRESHOLD) {
@@ -245,6 +252,10 @@ export function createPromptSuggestionFetch({
           signal: request.signal,
           limits,
         })
+        const current = sessions.get(body.sessionId)
+        if (current !== session || agentRunning() || current.deriveMessages().at(-1)?.id !== lastMessageId) {
+          return new Response(null, { status: 204 })
+        }
         if (!result.ok) {
           if (result.reason !== 'aborted' && result.reason !== 'PROMPT_SUGGESTION_TIMEOUT') {
             logger?.warn?.(`dsh-linux prompt suggestion skipped: ${result.reason}`)
@@ -269,6 +280,7 @@ export function apply(ctx) {
   const suggestionFetch = createPromptSuggestionFetch({
     sessions: ctx.sessions,
     llm: ctx.llm,
+    agents: ctx.get('agents'),
     logger: ctx.logger,
   })
   ctx.effect(() => ctx.connection.fetch.register({
