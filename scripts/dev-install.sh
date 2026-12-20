@@ -18,6 +18,7 @@ cp bundle/generated/presets.patch.yml runtime/node_modules/dsh-linux-bundle/gene
 node scripts/patch-account-launcher.mjs runtime
 node scripts/patch-session-title.mjs runtime
 node scripts/patch-workspace-activity-order.mjs runtime
+node scripts/patch-session-workspace-move.mjs runtime
 node scripts/patch-model-failover.mjs runtime
 node scripts/patch-provider-error-classification.mjs runtime
 node scripts/patch-settings-expressions.mjs runtime
