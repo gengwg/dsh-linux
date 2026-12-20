@@ -17,6 +17,7 @@ const { readSettings } = settings
 const execFileAsync = promisify(execFile)
 const LOCAL_REF_PREFIX = 'refs/heads/'
 const REMOTE_REF_PREFIX = 'refs/remotes/'
+const REF_CACHE_MS = 5000
 
 function expandHome(value, env) {
   const home = env.HOME || homedir()
@@ -49,9 +50,10 @@ function fullRef(branch) {
  * @param settings - parsed settings.json.
  * @param root - repository root directory.
  * @param env - environment for HOME and relative paths.
+ * @param onUnresolved - called with a settings key that is not an existing path.
  * @returns the full ref name, or null.
  */
-export function worktreeBaseRef(settings, root, env = process.env) {
+export function worktreeBaseRef(settings, root, env = process.env, onUnresolved = undefined) {
   const configured = settings?.worktreeBase
   if (configured === null || typeof configured !== 'object' || Array.isArray(configured)) return null
   const target = canonicalPath(root, env)
@@ -60,7 +62,12 @@ export function worktreeBaseRef(settings, root, env = process.env) {
     if (typeof value !== 'string') continue
     const branch = value.trim()
     if (branch === '' || branch.startsWith('-') || /\s/u.test(branch)) continue
-    if (canonicalPath(key, env) !== target) continue
+    const keyPath = canonicalPath(key, env)
+    if (keyPath === null) {
+      onUnresolved?.(key)
+      continue
+    }
+    if (keyPath !== target) continue
     const ref = fullRef(branch)
     if (ref !== null) return ref
   }
@@ -84,16 +91,30 @@ async function refExists(root, ref) {
  */
 export function createWorktreeBaseService(env = process.env, logger = console) {
   const warned = new Set()
+  const checked = new Map()
+  const warnOnce = (message) => {
+    if (warned.has(message)) return
+    warned.add(message)
+    logger.warn(message)
+  }
+  const exists = async (root, ref) => {
+    const key = `${root}\0${ref}`
+    const now = Date.now()
+    const cached = checked.get(key)
+    if (cached !== undefined && now - cached.at < REF_CACHE_MS) return cached.exists
+    const found = await refExists(root, ref)
+    checked.set(key, { at: now, exists: found })
+    return found
+  }
   return {
     async refFor(root) {
-      const ref = worktreeBaseRef(readSettings(env), root, env)
+      const ref = worktreeBaseRef(readSettings(env), root, env, (key) => {
+        warnOnce(`dsh-linux: worktreeBase entry "${key}" is not an existing repository path; ignoring it`)
+      })
       if (ref === null) return null
-      if (await refExists(root, ref)) return ref
+      if (await exists(root, ref)) return ref
       const warning = `dsh-linux: worktreeBase entry "${ref}" for ${root} does not exist; keeping the requested base`
-      if (!warned.has(warning)) {
-        warned.add(warning)
-        logger.warn(warning)
-      }
+      warnOnce(warning)
       return null
     },
   }
