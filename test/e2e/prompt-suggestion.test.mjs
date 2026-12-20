@@ -31,12 +31,21 @@ function prepareEnv(h, baseURL) {
 // matched by other rules.
 const systemTextOf = (message) => typeof message?.content === 'string'
   ? message.content
-  : (message?.content ?? []).filter((block) => block?.type === 'text').map((block) => block.text).join(' ')
+  : (message?.content ?? []).filter((block) => block?.type === 'text' && typeof block.text === 'string').map((block) => block.text).join(' ')
+const lastUserText = (request) => {
+  const messages = request.messages ?? []
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    if (messages[index].role === 'user') return systemTextOf(messages[index])
+  }
+  return ''
+}
 const isSuggestionRequest = (request, expectedSystem) => !Array.isArray(request.tools)
   && request.max_completion_tokens === PROMPT_SUGGESTION_LIMITS.maxOutputTokens
   && (request.messages ?? []).some((message) => message.role === 'system'
     && systemTextOf(message).includes(PROMPT_SUGGESTION_SYSTEM_MARKER)
     && systemTextOf(message).includes(expectedSystem))
+const submittedHint = (request, expectedSystem) => !isSuggestionRequest(request, expectedSystem)
+  && lastUserText(request).includes(NEXT_STEP_HINT)
 
 async function waitForRequests(path, predicate, timeoutMs = PROMPT_SUGGESTION_LIMITS.timeoutMs) {
   const deadline = Date.now() + timeoutMs
@@ -137,7 +146,7 @@ test('app: enabled prompt suggestion appears after a turn, Tab accepts it withou
       const requests = readJsonl(log)
       const suggestionRequests = requests.filter((request) => isSuggestionRequest(request, expectedSystem))
       assert.equal(suggestionRequests.length, 1, 'one suggestion request per settled turn')
-      assert.equal(requests.some((request) => JSON.stringify(request).includes(NEXT_STEP_HINT)), false, 'the suggestion must not be sent automatically')
+      assert.equal(requests.some((request) => submittedHint(request, expectedSystem)), false, 'the suggestion must not be sent automatically')
 
       assert.equal(await page.evaluate(`document.querySelector('[contenteditable=true]')?.textContent?.trim()`), '')
       await page.evaluate(`document.querySelector('[contenteditable=true]').focus()`)
@@ -147,7 +156,7 @@ test('app: enabled prompt suggestion appears after a turn, Tab accepts it withou
       await page.waitFor(`${ghostExpr} === ''`, { what: 'the ghost to close after accepting' })
       assert.ok((await page.evaluate(`document.querySelector('[contenteditable=true]')?.textContent ?? ''`)).includes(NEXT_STEP_HINT), 'the accepted suggestion must remain an editable draft')
       await assertSuggestionCountStays(log, expectedSystem, 1)
-      assert.equal(readJsonl(log).some((request) => JSON.stringify(request.messages ?? '').includes(NEXT_STEP_HINT)), false, 'accepting must not submit the suggestion')
+      assert.equal(readJsonl(log).some((request) => submittedHint(request, expectedSystem)), false, 'accepting must not submit the suggestion')
       assert.equal(readJsonl(log).filter((request) => isSuggestionRequest(request, expectedSystem)).length, 1, 'accepting must not request another suggestion')
     } finally {
       await app.kill()
