@@ -49,23 +49,23 @@ test('app: history navigation goes back and forward across sessions and panels',
       await current(present, absent)
     }
     const pressIgnored = async (key, present, absent) => {
-      await page.evaluate(`(() => {
-        window.__historyNavKey = { seen: false, settled: false, prevented: null }
-        const expected = ${JSON.stringify(KEYS[key].key)}
-        const seen = (event) => {
-          if (event.key !== expected) return
-          window.__historyNavKey.seen = true
-        }
-        const settle = (event) => {
-          if (event.key !== expected) return
-          window.__historyNavKey = { seen: true, settled: true, prevented: event.defaultPrevented }
-        }
-        window.__historyNavKeySeen = seen
-        window.__historyNavKeySettle = settle
-        window.addEventListener('keydown', seen, true)
-        window.addEventListener('keydown', settle, false)
-      })()`)
       try {
+        await page.evaluate(`(() => {
+          window.__historyNavKey = { seen: false, settled: false, prevented: null }
+          const expected = ${JSON.stringify(KEYS[key].key)}
+          const seen = (event) => {
+            if (event.key !== expected) return
+            window.__historyNavKey.seen = true
+          }
+          const settle = (event) => {
+            if (event.key !== expected) return
+            window.__historyNavKey = { seen: true, settled: true, prevented: event.defaultPrevented }
+          }
+          window.__historyNavKeySeen = seen
+          window.__historyNavKeySettle = settle
+          window.addEventListener('keydown', seen, true)
+          window.addEventListener('keydown', settle, false)
+        })()`)
         await pressKey(key, MODIFIERS.ALT)
         await page.waitFor('window.__historyNavKey.seen === true', { what: `${key} to reach the window (not swallowed upstream)`, timeoutMs: WAIT_MS })
         await page.waitFor('window.__historyNavKey.settled === true', { what: `${key} to settle at the window`, timeoutMs: WAIT_MS })
@@ -130,6 +130,7 @@ test('app: history navigation goes back and forward across sessions and panels',
       button.focus()
     })()`)
     try {
+      await page.waitFor("document.activeElement?.id === 'history-nav-shadow-widget' || document.getElementById('history-nav-shadow-widget')?.shadowRoot?.activeElement?.textContent === 'shadow widget'", { what: 'focus inside the shadow widget', timeoutMs: WAIT_MS })
       await pressKey('Backspace')
       await current('HISTORY-FIRST-REPLY', 'HISTORY-SECOND-REPLY')
     } finally {

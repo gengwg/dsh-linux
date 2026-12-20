@@ -11,7 +11,14 @@ import { join } from 'node:path'
 const root = process.env.DSH_NODE_MODULES
 if (!root && process.env.CI) throw new Error('DSH_NODE_MODULES must be set in CI')
 const skip = root ? false : 'set DSH_NODE_MODULES to an installed DSH node_modules'
-const read = rel => readFileSync(join(root, '@deepseek-ai', rel), 'utf8')
+const read = rel => {
+  const file = join(root, '@deepseek-ai', rel)
+  try {
+    return readFileSync(file, 'utf8')
+  } catch (error) {
+    throw new Error(`upstream source not found at ${file}; check DSH_NODE_MODULES`, { cause: error })
+  }
+}
 
 test('uiWorkspace opens sessions and clears a global panel', { skip }, () => {
   const nav = read('dsh-client-ui-workspace/src/client/navigation.ts')
