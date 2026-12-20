@@ -185,19 +185,20 @@ window.__ModuleLoader__.load({
         if (index < 0 || index >= entries.length || at < 0 || at >= entries.length || at === index) {
           throw new Error('dsh-history-nav: invalid resync position')
         }
+        // Removing `at` shifts the cursor left when at < index.
         const current = at < index ? index - 1 : index
-        removeEntries(at, 1)
-        lookupFailures.delete(entryKey(partial))
-        const next = entries[current + 1]
-        if (next === undefined || entryKey(next) !== entryKey(partial)) {
-          entries.splice(current + 1, 0, partial)
-        }
-        // Removing the failed target and inserting at most the landing keeps
-        // the stack within MAX_ENTRIES without trimming.
+        const key = entryKey(partial)
+        const remaining = entries.slice(0, at).concat(entries.slice(at + 1))
+        const next = remaining[current + 1]
+        const insert = next === undefined || entryKey(next) !== key
         const landing = current + 1
-        if (landing < 0 || landing >= entries.length) {
+        const finalLength = remaining.length + (insert ? 1 : 0)
+        if (current < 0 || current >= remaining.length || landing < 0 || landing >= finalLength) {
           throw new Error('dsh-history-nav: resync landing out of bounds')
         }
+        removeEntries(at, 1)
+        if (insert) entries.splice(current + 1, 0, partial)
+        lookupFailures.delete(key)
         index = landing
         return RESTORE_RESYNCED
       }
@@ -255,38 +256,43 @@ window.__ModuleLoader__.load({
       }
 
       function step(direction) {
-        let target = index + direction
-        while (target >= 0 && target < entries.length) {
-          const entry = entries[target]
-          const key = entryKey(entry)
-          const applied = applyEntry(entry, target)
-          if (applied === true) {
-            index = target
-            lookupFailures.delete(key)
-            return true
-          }
-          if (applied === RESTORE_RESYNCED) {
-            // The UI moved to the resynced landing even though the requested
-            // entry failed; consume the key so the default action cannot run
-            // on top of a changed location.
-            return true
-          }
-          if (applied === LOOKUP_TRANSIENT) {
-            const failures = (lookupFailures.get(key) ?? 0) + 1
-            if (failures < MAX_LOOKUP_FAILURES) {
-              lookupFailures.set(key, failures)
-              target += direction
-              continue
+        const before = readLocation()
+        try {
+          let target = index + direction
+          while (target >= 0 && target < entries.length) {
+            const entry = entries[target]
+            const key = entryKey(entry)
+            const applied = applyEntry(entry, target)
+            if (applied === true) {
+              index = target
+              lookupFailures.delete(key)
+              return { handled: true, error: null }
             }
-            lookupFailures.delete(key)
-          } else {
-            lookupFailures.delete(key)
+            if (applied === RESTORE_RESYNCED) {
+              // The UI moved to the resynced landing even though the requested
+              // entry failed; consume the key so the default action cannot run
+              // on top of a changed location.
+              return { handled: true, error: null }
+            }
+            if (applied === LOOKUP_TRANSIENT) {
+              const failures = (lookupFailures.get(key) ?? 0) + 1
+              if (failures < MAX_LOOKUP_FAILURES) {
+                lookupFailures.set(key, failures)
+                target += direction
+                continue
+              }
+              lookupFailures.delete(key)
+            } else {
+              lookupFailures.delete(key)
+            }
+            removeEntries(target, 1)
+            if (target < index) index -= 1
+            if (direction < 0) target -= 1
           }
-          removeEntries(target, 1)
-          if (target < index) index -= 1
-          if (direction < 0) target -= 1
+          return { handled: false, error: null }
+        } catch (error) {
+          return { handled: entryKey(readLocation()) !== entryKey(before), error }
         }
-        return false
       }
 
       function eventPath(event) {
@@ -340,17 +346,13 @@ window.__ModuleLoader__.load({
         // Overlay detection runs only after key-shape filtering so unrelated
         // keys never trigger the menu DOM scan.
         if (inOverlay(event)) return
-        let handled = false
-        const before = readLocation()
-        try {
-          handled = step(direction)
-        } catch (error) {
+        const { handled, error } = step(direction)
+        if (error) {
           console.warn(`dsh-history-nav: navigation failed (${event.key})`, error)
           // Keep the existing stack; clear transient failure state and record
           // the current location so an unexpected throw does not erase history.
           lookupFailures.clear()
           scheduleRecord()
-          handled = entryKey(readLocation()) !== entryKey(before)
         }
         if (handled) event.preventDefault()
       }

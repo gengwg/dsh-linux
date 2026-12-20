@@ -102,7 +102,9 @@ test('app: history navigation goes back and forward across sessions and panels',
         try {
           const diagnostic = await page.evaluate(clickExpr(label, { exact: true, report: true, click: false }))
           error.message += ` (diagnostic: ${JSON.stringify(diagnostic)})`
-        } catch {}
+        } catch (diagnosticError) {
+          console.warn('history-nav: diagnostic collection failed', diagnosticError)
+        }
         throw error
       }
       const clicked = await page.evaluate(clickExpr(label, { exact: true, report: true }))

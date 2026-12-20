@@ -399,13 +399,17 @@ test('rollback failure keeps the forward branch reachable', async () => {
 
 test('a rollback-failure insert at the history cap keeps the cursor on the landing', async () => {
   const { MAX_ENTRIES } = clientConstants()
-  const sessions = Array.from({ length: MAX_ENTRIES }, (_, index) => `s${index}`)
-  const panelSession = `s${MAX_ENTRIES - 3}`
-  const currentSession = `s${MAX_ENTRIES - 2}`
+  // Layout after building: s0..panelSession, panelSession+plugins, currentSession.
+  // That is MAX_ENTRIES entries, with the failing panel entry one before current.
+  const panelIndex = MAX_ENTRIES - 3
+  const currentIndex = MAX_ENTRIES - 2
+  const panelSession = `s${panelIndex}`
+  const currentSession = `s${currentIndex}`
+  const sessions = Array.from({ length: currentIndex + 1 }, (_, index) => `s${index}`)
   const s = setup({ sessions, current: 's0', failSelectPanel: true, failOpenAfter: 1 })
   try {
     await s.flush()
-    for (let index = 1; index <= MAX_ENTRIES - 3; index += 1) {
+    for (let index = 1; index <= panelIndex; index += 1) {
       s.openSession(`s${index}`)
       await s.flush()
     }
@@ -418,6 +422,8 @@ test('a rollback-failure insert at the history cap keeps the cursor on the landi
     assert.deepEqual(s.opened.at(-1), ['session', panelSession])
     await s.flush()
 
+    // Backward resync removed the failed target and inserted the landing at
+    // s(panelIndex) after currentSession; the stack remains capped.
     s.setFailures({ failOpen: false, failSelectPanel: false, failOpenAfter: Infinity })
     assert.equal(s.press('ArrowRight'), false)
     assert.equal(s.press('ArrowLeft'), true)
