@@ -74,4 +74,4 @@ Selection changes flow back through `ModelDirectory` to the composer seat and `/
 
 ## Retirement
 
-When upstream ships native favorites (pinned sections or a list-level extension covering both the composer menu and `/model` popup), remove the local route, settings section, client slot registrations, CSS, and tests together, and archive this design plus the upstream request. The stored `modelFavorites` field can be dropped without migration unless upstream adopts the same shape.
+When upstream ships native favorites (pinned sections or a list-level extension covering both the composer menu and `/model` popup), remove the local route, settings validation, client slot registrations, CSS, and tests together, and archive this design plus the upstream request. The stored `modelFavorites` field can be dropped without migration unless upstream adopts the same shape.

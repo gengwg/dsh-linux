@@ -24,4 +24,4 @@ The existing `conversation.input.model.label` slot can mark rows, and plugin-own
 
 ## Local workaround
 
-`dsh-linux` currently registers a **Favorite models** root-menu entry and a plugin-owned panel that lists favorites and lets users toggle them; a label contribution adds `*` markers to composer option rows. A native list-level surface would let this local plugin, route, and settings section be removed.
+`dsh-linux` currently registers a **Favorite models** root-menu entry and a plugin-owned panel that lists favorites and lets users toggle them; a label contribution adds `*` markers to composer option rows. A native list-level surface would let this local plugin, route, and settings schema be removed.
