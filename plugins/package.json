@@ -24,6 +24,7 @@
     "./network-retry": "./src/network-retry.js",
     "./rename-command": "./src/rename-command.js",
     "./recap": "./src/recap.js",
+    "./model-favorites": "./src/model-favorites.js",
     "./slack-thread-fallback": "./src/slack-thread-fallback.js",
     "./prompt-suggestion": "./src/prompt-suggestion.js",
     "./cursor-ask-acp": "./src/cursor-ask-acp.cjs",

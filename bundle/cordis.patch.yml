@@ -39,6 +39,10 @@
     - id: dsh-linux-prompt-suggestion
       name: dsh-linux-plugins/prompt-suggestion
 
+    # Shared favorite models for the composer model picker.
+    - id: dsh-linux-model-favorites
+      name: dsh-linux-plugins/model-favorites
+
     # Connector writes (send, post, create, delete) ask first; reads never do.
     - id: dsh-linux-connector-approvals
       name: dsh-linux-plugins/connector-approvals
