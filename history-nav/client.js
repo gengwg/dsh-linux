@@ -232,35 +232,38 @@ window.__ModuleLoader__.load({
         const before = readLocation()
         applying = true
         try {
-          restoreLocation(entry)
-        } catch (error) {
-          console.warn('dsh-history-nav: restore failed', error)
-          // If the session moved before the panel failed, put the UI back so
-          // the failed entry can be dropped without rewriting or consuming it.
-          let partial = readLocation()
-          if (hasLocation(partial) && entryKey(partial) !== entryKey(before)) {
-            try {
-              restoreLocation(before)
-            } catch (rollbackError) {
-              console.warn('dsh-history-nav: restore rollback failed', rollbackError)
+          try {
+            restoreLocation(entry)
+          } catch (error) {
+            console.warn('dsh-history-nav: restore failed', error)
+            // If the session moved before the panel failed, put the UI back so
+            // the failed entry can be dropped without rewriting or consuming it.
+            let partial = readLocation()
+            if (hasLocation(partial) && entryKey(partial) !== entryKey(before)) {
+              try {
+                restoreLocation(before)
+              } catch (rollbackError) {
+                console.warn('dsh-history-nav: restore rollback failed', rollbackError)
+              }
+              partial = readLocation()
             }
-            partial = readLocation()
+            if (hasLocation(partial) && entryKey(partial) !== entryKey(before)) {
+              // Rollback failed too: drop the failed target, then record the
+              // actual landing right after the current entry while keeping the
+              // existing forward branch intact.
+              return resyncAfterRollbackFailure(partial, at)
+            }
+            return false
           }
-          if (hasLocation(partial) && entryKey(partial) !== entryKey(before)) {
-            // Rollback failed too: drop the failed target, then record the
-            // actual landing right after the current entry while keeping the
-            // existing forward branch intact.
-            return resyncAfterRollbackFailure(partial, at)
-          }
-          return false
+          const landing = readLocation()
+          // Keep the cursor on this entry but store where the UI actually landed,
+          // so a later record() sees the top match and adds no phantom entry.
+          if (hasLocation(landing) && entryKey(landing) !== entryKey(entries[at])) entries[at] = landing
+          index = at
+          return true
         } finally {
           applying = false
         }
-        const landing = readLocation()
-        // Keep the cursor on this entry but store where the UI actually landed,
-        // so a later record() sees the top match and adds no phantom entry.
-        if (hasLocation(landing) && entryKey(landing) !== entryKey(entries[at])) entries[at] = landing
-        return true
       }
 
       function step(direction) {
@@ -272,7 +275,6 @@ window.__ModuleLoader__.load({
             const key = entryKey(entry)
             const applied = applyEntry(entry, target)
             if (applied === true) {
-              index = target
               lookupFailures.delete(key)
               return { handled: true, error: null }
             }
@@ -367,14 +369,22 @@ window.__ModuleLoader__.load({
 
       ctx.effect(() => {
         scheduleRecord()
-        const offSessions = ctx.sessions.list.subscribe(scheduleRecord)
-        const offPanel = ctx.layout.panelInfo.subscribe(scheduleRecord)
+        const offs = []
+        try {
+          offs.push(ctx.sessions.list.subscribe(scheduleRecord))
+          offs.push(ctx.layout.panelInfo.subscribe(scheduleRecord))
+        } catch (error) {
+          for (const off of offs) {
+            try { off() } catch (cleanupError) { console.warn('dsh-history-nav: subscription cleanup failed', cleanupError) }
+          }
+          throw error
+        }
         window.addEventListener('keydown', onKeyDown)
         return () => {
           disposed = true
           window.removeEventListener('keydown', onKeyDown)
           const errors = []
-          for (const off of [offPanel, offSessions]) {
+          for (const off of offs) {
             try { off() } catch (error) { errors.push(error) }
           }
           for (const error of errors) console.warn('dsh-history-nav: subscription cleanup failed', error)

@@ -70,6 +70,8 @@ test('app: history navigation goes back and forward across sessions and panels',
             if (event.key !== expected) return
             window.__historyNavKey = { seen: true, settled: true, prevented: event.defaultPrevented }
           }
+          // Store references before adding listeners so partial setup cleanup
+          // can always remove whatever was attached.
           window.__historyNavKeySeen = seen
           window.__historyNavKeySettle = settle
           window.addEventListener('keydown', seen, true)
@@ -187,7 +189,11 @@ test('app: history navigation goes back and forward across sessions and panels',
       shadowError = error
     }
     try {
-      await page.evaluate(`document.getElementById(${JSON.stringify(SHADOW_WIDGET_ID)})?.remove()`)
+      await page.evaluate(`(() => {
+        const host = document.getElementById(${JSON.stringify(SHADOW_WIDGET_ID)})
+        host?.shadowRoot?.activeElement?.blur?.()
+        host?.remove()
+      })()`)
     } catch (cleanupError) {
       if (shadowError) {
         shadowError = new AggregateError([shadowError, cleanupError], 'history-nav: shadow widget check and cleanup both failed')
@@ -196,6 +202,7 @@ test('app: history navigation goes back and forward across sessions and panels',
       }
     }
     if (shadowError) throw shadowError
+    await focusComposer()
 
     // Global panels join the same stack: session -> panel -> back -> forward.
     await clickVisible(UI[LOCALE.id].plugins)

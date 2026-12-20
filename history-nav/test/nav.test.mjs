@@ -1,6 +1,18 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { clientConstants, setup } from './harness.mjs'
+
+test('package, host, client, and bundle patch share the plugin name', () => {
+  const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+  const host = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+  const client = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  const patch = readFileSync(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
+  assert.ok(host.includes(`export const name = '${pkg.name}'`), 'host name matches package.json')
+  assert.ok(client.includes(`id: '${pkg.name}'`), 'client loader id matches package.json')
+  assert.ok(client.includes(`name: '${pkg.name}'`), 'client plugin name matches package.json')
+  assert.ok(patch.includes(`name: ${pkg.name}`), 'bundle patch name matches package.json')
+})
 
 test('Alt+Left and Alt+Right walk session history and update the focused session', async () => {
   const s = setup({ sessions: ['a', 'b', 'c'], current: 'a' })
@@ -330,6 +342,7 @@ test('when rollback fails, the reached location becomes a new entry', async () =
     s.openSession('b')
     await s.flush()
 
+    // Backward resync: target is at = index - 1.
     assert.equal(s.press('ArrowLeft'), true)
     assert.deepEqual(s.opened, [['session', 'a']])
     await s.flush()
@@ -378,6 +391,7 @@ test('rollback failure on a forward step drops the failed target', async () => {
     await s.flush()
     assert.deepEqual(s.opened.at(-1), ['session', 'a'])
 
+    // Forward resync: target is at = index + 1.
     s.setFailures({ failSelectPanel: true, failOpenAfter: 2 })
     assert.equal(s.press('ArrowRight'), true)
     assert.deepEqual(s.opened.at(-1), ['session', 'b'])
@@ -526,7 +540,7 @@ test('disposal removes the keydown listener', async () => {
   assert.equal(s.listeners.has('keydown'), false)
 })
 
-test('an exception during step keeps the history stack intact', async () => {
+test('a lookup-delete throw is tolerated and navigation still completes', async () => {
   const s = setup({ sessions: ['a', 'b', 'c'], current: 'a' })
   try {
     await s.flush()
