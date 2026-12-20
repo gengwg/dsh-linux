@@ -4,6 +4,8 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
+// Intentional coupling: reuse settingsPath()'s source of truth so a path change
+// in plugins/ cannot desync test homes; moving that module must update this import.
 import settings from '../../plugins/src/settings.cjs'
 
 const repo = resolve(import.meta.dirname, '../..')

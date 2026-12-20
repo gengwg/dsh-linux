@@ -248,10 +248,11 @@ window.__ModuleLoader__.load({
         }
       }
 
-      // Restore one entry. Notifications fired while applying are ignored by
-      // scheduleRecord; on failure the UI is rolled back to `before`, and if
-      // the rollback fails the failed target is dropped and the landing is
-      // inserted after the current entry without truncating the forward branch.
+      // Restore one entry. Notifications fired while applying are deferred by
+      // scheduleRecord's pendingRecord flag until the landing/index commit; on
+      // failure the UI is rolled back to `before`, and if rollback fails the
+      // failed target is dropped and the landing is inserted after the current
+      // entry without truncating the forward branch.
       function applyEntry(entry, at) {
         const valid = validEntry(entry)
         if (valid === CHECK_INVALID) return false
@@ -326,6 +327,8 @@ window.__ModuleLoader__.load({
             } else {
               lookupFailures.delete(entry)
             }
+            // After dropping an invalid entry: backward steps shift index and
+            // target left, while forward keeps target to inspect the next entry.
             removeEntries(target, 1)
             if (target < index) index -= 1
             if (direction < 0) target -= 1
@@ -350,6 +353,8 @@ window.__ModuleLoader__.load({
         return eventPath(event).some(node => node?.isContentEditable === true || node?.closest?.(EDITING) != null)
       }
 
+      // Backspace is only ours when focus is on the page body/documentElement
+      // (or absent in the fake DOM); any focused widget keeps its key.
       function plainFocus() {
         const active = document.activeElement
         return active == null || active === document.body || active === document.documentElement

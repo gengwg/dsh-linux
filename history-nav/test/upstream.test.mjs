@@ -9,7 +9,6 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const root = process.env.DSH_NODE_MODULES
-if (!root && process.env.CI) throw new Error('DSH_NODE_MODULES must be set in CI')
 const skip = root ? false : 'set DSH_NODE_MODULES to an installed DSH node_modules'
 const read = rel => {
   const file = join(root, '@deepseek-ai', rel)
@@ -19,6 +18,10 @@ const read = rel => {
     throw new Error(`upstream source not found at ${file}; check DSH_NODE_MODULES`, { cause: error })
   }
 }
+
+test('DSH_NODE_MODULES is set in CI', { skip: !process.env.CI }, () => {
+  assert.ok(root, 'DSH_NODE_MODULES must be set in CI for history-nav contract tests')
+})
 
 test('uiWorkspace opens sessions and clears a global panel', { skip }, () => {
   const nav = read('dsh-client-ui-workspace/src/client/navigation.ts')
@@ -50,7 +53,7 @@ test('slots still list keyed main panels', { skip }, () => {
 test('the shortcuts service still reserves arrows and Backspace', { skip }, () => {
   const config = read('dsh-client-shortcuts/src/configuration.ts')
   const reserved = config.match(/if\s*\(\s*\[([^\]]*)\]\s*\.includes\(\s*code\s*\)/)?.[1] ?? ''
-  assert.ok(reserved, 'shortcut configuration has no reserved-key if-array containing Backspace')
+  assert.ok(reserved, 'shortcut reserved-key `if ([...].includes(code))` shape changed; review history-nav/test/upstream.test.mjs')
   assert.match(reserved, /['"]Backspace['"]/)
   assert.match(reserved, /['"]ArrowLeft['"]/)
   assert.match(reserved, /['"]ArrowRight['"]/)
