@@ -25,6 +25,7 @@
     "./rename-command": "./src/rename-command.js",
     "./recap": "./src/recap.js",
     "./slack-thread-fallback": "./src/slack-thread-fallback.js",
+    "./worktree-base": "./src/worktree-base.js",
     "./cursor-ask-acp": "./src/cursor-ask-acp.cjs",
     "./agent-session-import": "./src/agent-session-import/index.js",
     "./client": "./src/client.js",
