@@ -561,6 +561,28 @@ test('runtime update writer restores originals after a failed rename', (t) => {
   assert.deepEqual(readdirSync(root).sort(), ['bad.js', 'good.js'])
 })
 
+test('runtime update writer restores originals after a failed backup copy', async (t) => {
+  const root = mkdtempSync(join(repo, 'runtime', '.session-move-atomic-'))
+  t.after(() => { rmSync(root, { recursive: true, force: true }) })
+  const good = join(root, 'good.js')
+  const bad = join(root, 'bad')
+  writeFileSync(good, 'before-good')
+  mkdirSync(bad)
+  // A fresh module instance starts its write-generation counter at zero, so its
+  // first commitRuntimeUpdates call uses the pid-1 backup suffix. Occupying that
+  // backup path with a file makes the directory's backup copy fail before any
+  // live rename; the originals must stay untouched.
+  const fresh = await import(`${pathToFileURL(join(repo, 'scripts/patch-session-workspace-move.mjs')).href}?case=${++importSeq}`)
+  writeFileSync(join(root, `bad.session-move-${process.pid}-1.bak`), 'occupied')
+  assert.throws(
+    () => fresh.commitRuntimeUpdates(new Map([[bad, 'after-bad'], [good, 'after-good']])),
+    /Cannot overwrite non-directory/i,
+  )
+  assert.equal(readFileSync(good, 'utf8'), 'before-good')
+  assert.ok(existsSync(bad))
+  assert.deepEqual(readdirSync(root).sort(), ['bad', `bad.session-move-${process.pid}-1.bak`, 'good.js'])
+})
+
 test('Workspace headers accept cross-account Session drops in source and shipped client', (t) => {
   const runtime = patched(t)
   const source = readFileSync(join(runtime, UI_PACKAGE, 'src/client/index.ts'), 'utf8')

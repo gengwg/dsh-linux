@@ -43,7 +43,18 @@ test('app: drag reorders a Session and moves it plus future tool access to anoth
   app = await launchApp({ env, command: appCommand })
   let page
   const visible = marker => `[...document.querySelectorAll('[data-conversation-content] [data-chat-flow]')].some(root => root.getClientRects().length > 0 && root.innerText.includes(${JSON.stringify(marker)}))`
-  const section = title => `[...document.querySelectorAll('[data-row-key^="workspace:"]')].find(row => row.innerText.trim() === ${JSON.stringify(title)})?.closest('[style*="--dsh-workspace-indent"]')`
+  // A Workspace row's text may carry a trailing badge; match the title alone or
+  // as a prefix, and fail loudly when none or several rows match.
+  const workspaceRow = title => `(() => {
+    const rows = [...document.querySelectorAll('[data-row-key^="workspace:"]')].filter(row => {
+      const text = row.innerText.trim()
+      return text === ${JSON.stringify(title)} || text.startsWith(${JSON.stringify(title)} + ' ')
+    })
+    if (rows.length === 0) throw new Error('no Workspace row matches ' + ${JSON.stringify(title)})
+    if (rows.length > 1) throw new Error('Workspace row ' + ${JSON.stringify(title)} + ' is ambiguous')
+    return rows[0]
+  })()`
+  const section = title => `(${workspaceRow(title)}).closest('[style*="--dsh-workspace-indent"]')`
   const sessionRows = title => `JSON.stringify((() => { const section = ${section(title)}; return section ? [...section.querySelectorAll('[data-row-key^="session:"]')].map(row => row.getAttribute('data-row-key')) : [] })())`
   const send = async (text, marker) => {
     await page.typeInto('[data-composer-input=true]', text)
@@ -64,7 +75,7 @@ test('app: drag reorders a Session and moves it plus future tool access to anoth
       await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...to, button: 'left', buttons: 0, clickCount: 1 })
     }
   }
-  const pointsFor = async (sourceKey, targetKey, top = false) => JSON.parse(await page.evaluate(`(() => {
+  const pointsFor = async (sourceKey, targetKey) => JSON.parse(await page.evaluate(`(() => {
     const source = document.querySelector('[data-row-key=' + CSS.escape(${JSON.stringify(sourceKey)}) + ']')
     const target = document.querySelector('[data-row-key=' + CSS.escape(${JSON.stringify(targetKey)}) + ']')
     if (!source || !target) return null
@@ -74,7 +85,7 @@ test('app: drag reorders a Session and moves it plus future tool access to anoth
     const t = target.getBoundingClientRect()
     return JSON.stringify({
       from: { x: s.left + 48, y: s.top + s.height / 2 },
-      to: { x: t.left + 48, y: ${top ? 't.top + 4' : 't.top + t.height / 2'} },
+      to: { x: t.left + 48, y: t.top + t.height / 2 },
     })
   })()`))
 
@@ -82,7 +93,7 @@ test('app: drag reorders a Session and moves it plus future tool access to anoth
     page = await app.attach(url => url.startsWith('http://127.0.0.1'))
     await page.send('Runtime.enable')
     await openWorkspace(page)
-    await page.evaluate(`(() => { const row = [...document.querySelectorAll('[data-row-key^="workspace:"]')].find(row => row.innerText.trim() === 'proj'); if (row?.getAttribute('aria-expanded') === 'false') row.click() })()`)
+    await page.evaluate(`(() => { const row = ${workspaceRow('proj')}; if (row.getAttribute('aria-expanded') === 'false') row.click() })()`)
     await send('first activity', 'FIRST-ACTIVITY-DONE')
     const firstSessionId = await page.evaluate(`document.querySelector('[data-row-key^="session:"]').getAttribute('data-row-key')`)
     assert.ok(await page.evaluate(clickExpr('New Session')))
@@ -106,10 +117,7 @@ test('app: drag reorders a Session and moves it plus future tool access to anoth
     await page.waitFor(`!${visible('SECOND-ACTIVITY-DONE')}`, { what: 'a blank Session in other' })
     const older = firstSessionId
 
-    const target = await page.evaluate(`(() => {
-      const row = [...document.querySelectorAll('[data-row-key^="workspace:"]')].find(row => row.innerText.trim() === 'other')
-      return row?.getAttribute('data-row-key')
-    })()`)
+    const target = await page.evaluate(`${workspaceRow('other')}.getAttribute('data-row-key')`)
     await page.evaluate(`(() => {
       window.__sessionDropEvents = []
       document.addEventListener('drop', event => {
