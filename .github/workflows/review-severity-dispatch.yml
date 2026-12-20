@@ -1,0 +1,33 @@
+---
+name: review-severity-dispatch
+
+# GitHub refuses workflow_dispatch for review-severity.yml ("Event
+# 'workflow_dispatch' is not allowed to trigger Actions workflows"), so manual
+# and release-workflow runs of the same gate live here. The job keeps the
+# required check's name, and the script always comes from the default branch.
+on:
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Pull request number
+        required: true
+        type: number
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  severity-gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+        run: node .github/scripts/check-review-severity.mjs
