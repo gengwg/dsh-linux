@@ -19,14 +19,20 @@ const expectedName = process.env.DSH_LINUX_COMPAT_NAME
 const expectedVersion = process.env.DSH_LINUX_COMPAT_VERSION
 // Reviewed Git build scripts can be allow-listed per exact pnpm key; the
 // preflight writes them into the throwaway profile's pnpm-workspace.yaml.
-const allowBuilds = process.env.DSH_LINUX_COMPAT_ALLOW_BUILDS
-  ? JSON.parse(process.env.DSH_LINUX_COMPAT_ALLOW_BUILDS)
-  : []
+let allowBuilds = []
+if (process.env.DSH_LINUX_COMPAT_ALLOW_BUILDS) {
+  try {
+    allowBuilds = JSON.parse(process.env.DSH_LINUX_COMPAT_ALLOW_BUILDS)
+  } catch {
+    throw new Error('DSH_LINUX_COMPAT_ALLOW_BUILDS must be a JSON array')
+  }
+  if (!Array.isArray(allowBuilds)) throw new Error('DSH_LINUX_COMPAT_ALLOW_BUILDS must be a JSON array')
+}
 
 test(spec ? `compatible: ${spec}` : 'incompatible plugin is refused', async () => {
   const h = makeHome({ bundles: BUNDLES })
   try {
-    if (Array.isArray(allowBuilds) && allowBuilds.length > 0) {
+    if (allowBuilds.length > 0) {
       const lines = allowBuilds.map((key) => `  ${JSON.stringify(key)}: true`)
       writeFileSync(join(h.dir, 'pnpm-workspace.yaml'), `allowBuilds:\n${lines.join('\n')}\n`)
     }
