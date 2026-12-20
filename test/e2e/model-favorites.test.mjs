@@ -26,7 +26,7 @@ const favoriteMarker = '[data-model-menu] .dsh-linux-fav-marker'
 const present = (selector) => `!!document.querySelector(${JSON.stringify(selector)})`
 const attr = (selector, name) => `document.querySelector(${JSON.stringify(selector)})?.getAttribute(${JSON.stringify(name)})`
 const click = (selector) => `(() => { const button = document.querySelector(${JSON.stringify(selector)}); if (!button) return false; button.click(); return true })()`
-const paneView = (view) => `${attr(pane, 'data-dsh-linux-favorites-view')} === ${JSON.stringify(view)}`
+const paneView = (view) => `${present(pane)} && ${attr(pane, 'data-dsh-linux-favorites-view')} === ${JSON.stringify(view)}`
 
 function prepareEnv(h, settings) {
   writeFileSync(join(h.dir, 'cordis.patch.yml'), `${mockProviderPatch(PROVIDER_URL)}\n`)
@@ -92,21 +92,21 @@ test('app: favorite a model, see its star and reopen the pinned favorites list',
     await page.waitFor(present(favoriteToggle), { what: 'a favorite toggle in the manage view' })
     assert.equal(await page.evaluate(attr(favoriteToggle, 'aria-checked')), 'false')
     assert.ok(await page.evaluate(click(favoriteToggle)))
-    await page.waitFor(`${attr(favoriteToggle, 'aria-checked')} === 'true'`, { what: 'the favorite toggle to turn on' })
+    await page.waitFor(`${present(favoriteToggle)} && ${attr(favoriteToggle, 'aria-checked')} === 'true'`, { what: 'the favorite toggle to turn on' })
     const saved = await waitForSaved(h, FAVORITE)
     assert.deepEqual(saved.modelFavorites?.favorites, [FAVORITE])
 
     await page.press('Escape')
-    await page.waitFor(`${attr(summary, 'data-dsh-linux-favorites-count')} === '1'`, { what: 'the saved favorite count in the root menu' })
+    await page.waitFor(`${present(summary)} && ${attr(summary, 'data-dsh-linux-favorites-count')} === '1'`, { what: 'the saved favorite count in the root menu' })
     await openModelList(page)
     await page.press('Escape')
     await page.press('Escape')
     await page.waitFor(`!document.querySelector('[data-model-menu]')`, { what: 'the model menu to close' })
     await openModelMenu(page)
-    await page.waitFor(`${attr(summary, 'data-dsh-linux-favorites-count')} === '1'`, { what: 'the saved favorite count after reopening' })
+    await page.waitFor(`${present(summary)} && ${attr(summary, 'data-dsh-linux-favorites-count')} === '1'`, { what: 'the saved favorite count after reopening' })
     assert.ok(await page.evaluate(click(summary)))
     await page.waitFor(paneView('favorites'), { what: 'the reopened favorites pane' })
-    await page.waitFor(`(() => { const row = document.querySelector(${JSON.stringify(favoriteRow)}); return !!row && row.getAttribute('aria-checked') === 'true' })()`, { what: 'the favorite model row in the favorites list' })
+    await page.waitFor(present(favoriteRow), { what: 'the favorite model row in the favorites list' })
     const reopened = await page.evaluate(`(() => {
       const row = document.querySelector(${JSON.stringify(favoriteRow)})
       if (!row) return null
@@ -137,7 +137,7 @@ test('app: saved favorites load with the menu and mark the model list', { skip }
     const page = await app.attach((url) => url.startsWith('http://127.0.0.1'))
     await openWorkspace(page)
     await openModelMenu(page)
-    await page.waitFor(`${attr(summary, 'data-dsh-linux-favorites-count')} === '1'`, { what: 'the loaded favorite count before opening the pane' })
+    await page.waitFor(`${present(summary)} && ${attr(summary, 'data-dsh-linux-favorites-count')} === '1'`, { what: 'the loaded favorite count before opening the pane' })
     await openModelList(page)
   } finally {
     await app?.kill()

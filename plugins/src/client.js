@@ -1216,7 +1216,7 @@ window.__ModuleLoader__.load({
     }
     const MODEL_PROVIDER_RANK = new Map([['deepseek-account', 0], ['deepseek-official', 1]])
     const orderModelProviders = (groups) => {
-      // Mirrors upstream provider-order.ts so favorites follow the shipped picker order.
+      // Mirrors provider-order.ts in dsh-client-ui-model-selection 0.3.0-rc.4 so favorites follow the shipped picker order.
       const rank = (id) => MODEL_PROVIDER_RANK.get(id) ?? MODEL_PROVIDER_RANK.size
       return groups.slice().sort((left, right) => rank(left.id) - rank(right.id))
     }
@@ -1573,6 +1573,7 @@ window.__ModuleLoader__.load({
           return text?.en ?? ''
         }
         const resolveSessionModelAccess = (sessionId) => {
+          // Mirrors upstream modelSelectable: ordinary and continuable subagent Sessions may select.
           const address = typeof ctx.sessions.subagentAddress === 'function'
             ? ctx.sessions.subagentAddress(sessionId)
             : undefined
@@ -1655,6 +1656,7 @@ window.__ModuleLoader__.load({
                   console.warn('dsh-linux: model directory load failed', error)
                 })
               },
+              // ModelDirectory.select resolves a RemoteResult and the Host rejects unavailable selections.
               selectModel: (selection) => {
                 if (access.directory === null) throw new Error('model selection unavailable')
                 return access.directory.select(selection)
