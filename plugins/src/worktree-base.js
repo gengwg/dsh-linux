@@ -32,9 +32,14 @@ function canonicalPath(value, env) {
   try { return realpathSync(absolute) } catch { return absolute }
 }
 
-/** Full ref of a configured base: a local branch name, or any full ref as written. */
+/** Full ref of a configured base: a local branch name, or a full local/remote-tracking ref. */
 function fullRef(branch) {
-  return branch.startsWith('refs/') ? branch : `${LOCAL_REF_PREFIX}${branch}`
+  if (branch.startsWith(LOCAL_REF_PREFIX) || branch.startsWith(REMOTE_REF_PREFIX)) {
+    const prefix = branch.startsWith(LOCAL_REF_PREFIX) ? LOCAL_REF_PREFIX : REMOTE_REF_PREFIX
+    return branch.length > prefix.length ? branch : null
+  }
+  if (branch.startsWith('refs/')) return null
+  return `${LOCAL_REF_PREFIX}${branch}`
 }
 
 /**
@@ -54,7 +59,8 @@ export function worktreeBaseRef(settings, root, env = process.env) {
     const branch = value.trim()
     if (branch === '' || branch.startsWith('-') || /\s/u.test(branch)) continue
     if (canonicalPath(key, env) !== target) continue
-    return fullRef(branch)
+    const ref = fullRef(branch)
+    if (ref !== null) return ref
   }
   return null
 }
