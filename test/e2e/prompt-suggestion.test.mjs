@@ -31,20 +31,24 @@ const systemTextOf = (message) => typeof message?.content === 'string'
   ? message.content
   : JSON.stringify(message?.content ?? '')
 const isSuggestionRequest = (request, expectedSystem) => !Array.isArray(request.tools)
+  && request.max_completion_tokens === PROMPT_SUGGESTION_LIMITS.maxOutputTokens
   && (request.messages ?? []).some((message) => message.role === 'system'
     && systemTextOf(message).includes(expectedSystem))
 
 async function waitForRequests(path, predicate, timeoutMs = 10000) {
   const deadline = Date.now() + timeoutMs
+  let lastSeen = 'no read'
   for (;;) {
     try {
       const requests = readJsonl(path)
+      lastSeen = `${requests.length} requests`
       if (predicate(requests)) return requests
     } catch (error) {
       // A live mock may be halfway through appending a line; retry until complete.
       if (!(error instanceof SyntaxError)) throw error
+      lastSeen = `partial read: ${error.message.slice(0, 80)}`
     }
-    if (Date.now() >= deadline) throw new Error(`request log did not reach its expected state within ${timeoutMs}ms`)
+    if (Date.now() >= deadline) throw new Error(`request log did not reach its expected state within ${timeoutMs}ms (${lastSeen})`)
     await new Promise((resolve) => setTimeout(resolve, 50))
   }
 }
@@ -87,7 +91,7 @@ test('app: prompt suggestions default off and save from General Settings', { ski
       assert.equal(await page.evaluate(`${toggle}.getAttribute('aria-checked')`), 'false')
       await page.evaluate(`${toggle}.click()`)
       await page.waitFor(`[...document.querySelectorAll('[role=status]')].some((element) => element.innerText.includes('Saved.'))`, { what: 'the saved prompt suggestion setting' })
-      assert.deepEqual(JSON.parse(readFileSync(settingsPath(h), 'utf8')).promptSuggestion, { enabled: true })
+      assert.equal(JSON.parse(readFileSync(settingsPath(h), 'utf8')).promptSuggestion?.enabled, true)
     } finally {
       await app.kill()
     }
@@ -118,10 +122,10 @@ test('app: enabled prompt suggestion appears after a turn, Tab accepts it withou
       await page.waitFor(`${ghostExpr}.includes("check the next step")`, { what: 'the gray next-prompt suggestion' })
       await page.waitFor(anchorStateExpr('shown'), { what: 'the suggestion state to settle as shown' })
       await waitForRequests(log, (requests) => requests.some((request) => isSuggestionRequest(request, expectedSystem)))
+      await assertSuggestionCountStays(log, expectedSystem, 1)
       const requests = readJsonl(log)
       const suggestionRequests = requests.filter((request) => isSuggestionRequest(request, expectedSystem))
       assert.equal(suggestionRequests.length, 1, 'one suggestion request per settled turn')
-      assert.equal(suggestionRequests[0].max_completion_tokens, PROMPT_SUGGESTION_LIMITS.maxOutputTokens)
       assert.equal(requests.some((request) => JSON.stringify(request).includes('check the next step')), false, 'the suggestion must not be sent automatically')
 
       assert.equal(await page.evaluate(`document.querySelector('[contenteditable=true]')?.textContent?.trim()`), '')

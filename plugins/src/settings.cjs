@@ -238,6 +238,8 @@ function validateCompactionSettings(value) {
   }
 }
 
+// Invalid stored content fails closed: callers get invalidValue plus a warning,
+// so a corrupted policy can never silently enable a feature.
 function storedSettingsStatus({
   env, field, validate, ValidationError, defaultValue, invalidValue,
   warningMap, warning, warningText, onInvalid,

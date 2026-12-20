@@ -545,9 +545,11 @@ window.__ModuleLoader__.load({
       }
       function accept() {
         if (current === null) return false
-        if (!promptRequestable(snapshot())) { hide(); return false }
+        const state = snapshot()
+        if (!promptRequestable(state)) { hide(); return false }
         const span = input.actions?.captureInsertion?.()
-        if (span === undefined || input.actions?.insertText?.(current, span) !== true) { hide(); return false }
+        if (span === undefined || span.draftRev !== state.draftRev
+          || input.actions?.insertText?.(current, span) !== true) { hide(); return false }
         hide('accepted')
         cachedText = null
         dismissed = true
