@@ -217,7 +217,11 @@ check('regenerate presets from upstream', () => {
   const f = sh(process.execPath, [join(work, 'scripts/patch-model-failover.mjs'), join(work, 'runtime')], { cwd: work })
   if (f.status !== 0) return { ok: false, detail: f.stderr.slice(-300) }
   const c = sh(process.execPath, [join(work, 'scripts/patch-provider-error-classification.mjs'), join(work, 'runtime')], { cwd: work })
-  return { ok: c.status === 0, detail: c.status === 0 ? undefined : c.stderr.slice(-300) }
+  if (c.status !== 0) return { ok: false, detail: c.stderr.slice(-300) }
+  const e = sh(process.execPath, [join(work, 'scripts/patch-settings-expressions.mjs'), join(work, 'runtime')], { cwd: work })
+  if (e.status !== 0) return { ok: false, detail: e.stderr.slice(-300) }
+  const m = sh(process.execPath, [join(work, 'scripts/patch-openrouter-models.mjs'), join(work, 'runtime')], { cwd: work })
+  return { ok: m.status === 0, detail: m.status === 0 ? undefined : m.stderr.slice(-300) }
 })
 
 // Our plugins import upstream packages by name from the runtime's top level.
