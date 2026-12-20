@@ -478,7 +478,7 @@ window.__ModuleLoader__.load({
     // editor marks active IME composition. Unit tests assert these upstream markers.
     function promptComposerOf(anchor) {
       const root = anchor?.closest?.('[data-composer-dock]')?.parentElement ?? null
-      return root === null ? null : { root, composing: root.querySelector?.('[data-composer-composing]') !== null }
+      return root === null ? null : { root, composing: Boolean(root.querySelector?.('[data-composer-composing]')) }
     }
 
     function promptMenuOpen(root) {

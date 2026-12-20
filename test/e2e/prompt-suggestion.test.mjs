@@ -20,7 +20,8 @@ function prepareEnv(h, baseURL) {
   writeFileSync(join(h.dir, 'cordis.patch.yml'), `${mockProviderPatch(baseURL)}\n`)
   mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
   const env = { ...h.env(), LANG: 'en_US.UTF-8', LANGUAGE: 'en_US', PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
-  // Run headless with file-backed credentials; no X display is needed under Xvfb.
+  // Drop the inherited DISPLAY so the app uses its headless file-credential
+  // path instead of the desktop session's display/keyring integration.
   delete env.DISPLAY
   return env
 }
@@ -112,7 +113,7 @@ test('app: enabled prompt suggestion appears after a turn, Tab accepts it withou
   const expectedSystem = expectedSystemPrompt(h)
   const llm = await startMockLlm({ log, rules: [
     { when: (_text, parsed) => isSuggestionRequest(parsed, expectedSystem), reply: { text: NEXT_STEP_HINT } },
-    { when: 'first question', reply: { text: 'E2E-FIRST-REPLY' } },
+    { when: (text, parsed) => !isSuggestionRequest(parsed, expectedSystem) && text.includes('first question'), reply: { text: 'E2E-FIRST-REPLY' } },
   ] })
   const env = prepareEnv(h, llm.url)
   try {
