@@ -590,7 +590,10 @@ window.__ModuleLoader__.load({
           if (!response || response.status !== 200) { mark('request-failed'); return }
           const data = await response.json().catch(() => null)
           const text = data && typeof data.hint === 'string' ? data.hint.trim() : ''
-          if (!text || controller.signal.aborted || stopped || !isEnabled()) { mark('request-failed'); return }
+          if (!text || text.length > 240 || controller.signal.aborted || stopped || !isEnabled()) {
+            mark('request-failed')
+            return
+          }
           if (requestEpoch !== epoch) { mark('request-failed'); return }
           cachedText = text
           if (running === false && !dismissed && promptRequestable(snapshot())) display(text)
