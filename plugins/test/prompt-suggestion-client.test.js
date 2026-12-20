@@ -222,6 +222,7 @@ test('settings row loads off by default, saves through the route and mirrors liv
   }
   const t = (key) => key
   const tree = module._PromptSuggestionSettingsRow({ api, t })
+  assert.equal(tree.props['data-dsh-linux-prompt-suggestion'], 'settings')
   const toggle = one(tree, (node) => node.type === 'primitives.Switch' || node.type?.name === 'Switch')
   assert.equal(toggle.props.checked, false)
   assert.equal(toggle.props.disabled, true)

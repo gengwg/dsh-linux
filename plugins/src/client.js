@@ -428,7 +428,7 @@ window.__ModuleLoader__.load({
           if (mounted.current) setSaving(false)
         })
       }
-      return h('div', { style: compactionStyles.group },
+      return h('div', { style: compactionStyles.group, 'data-dsh-linux-prompt-suggestion': 'settings' },
         h('div', { style: compactionStyles.row },
           h(CompactionText, { title: t('promptSuggestion.title'), description: t('promptSuggestion.description') }),
           h(Switch, { checked: enabled, disabled: loading || saving || !initialized, label: t('promptSuggestion.title'), onChange: update })),

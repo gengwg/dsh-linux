@@ -29,6 +29,7 @@ export const PROMPT_SUGGESTION_MIN_INTERVAL_MS = 2000
 const DEFAULT_SEAMS = { BlockAssembler, createUserMessage, extractTextContent, deadline }
 const MAX_REQUEST_BODY_BYTES = 4096
 const MAX_HINT_SOURCE_CODE_POINTS = 400
+const LAST_REQUEST_PRUNE_THRESHOLD = 512
 const NO_HINT = /^(?:none|n\/a|无|没有)$/iu
 
 /** Keep the tail of a string within a UTF-8 byte budget without splitting a code point. */
@@ -63,9 +64,9 @@ export function suggestionSamples(messages) {
   const samples = []
   for (const message of messages) {
     if (!message || typeof message !== 'object') continue
-    const role = message.role === 'assistant'
-      ? 'assistant'
-      : message.role === 'user' && message.source?.kind === 'user' ? 'user' : undefined
+    let role
+    if (message.role === 'assistant' && message.source?.kind === 'model') role = 'assistant'
+    else if (message.role === 'user' && message.source?.kind === 'user') role = 'user'
     if (role === undefined) continue
     const text = textOf(message).trim()
     if (text !== '') samples.push({ role, text })
@@ -228,7 +229,7 @@ export function createPromptSuggestionFetch({
       if (transcript === '') return new Response(null, { status: 204 })
       const route = resolveSuggestionRoute(session)
       if (route === undefined) return new Response(null, { status: 204 })
-      if (lastRequestAt.size > 512) {
+      if (lastRequestAt.size > LAST_REQUEST_PRUNE_THRESHOLD) {
         for (const [id, at] of lastRequestAt) {
           if (timestamp - at >= PROMPT_SUGGESTION_MIN_INTERVAL_MS) lastRequestAt.delete(id)
         }

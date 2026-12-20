@@ -6,11 +6,16 @@ import { join } from 'node:path'
 import { launchApp, MODIFIERS } from '../support/cdp.mjs'
 import { startMockLlm } from '../support/mock-llm.mjs'
 import { skip, appCommand, makeHome, mockProviderPatch } from '../support/dsh-env.mjs'
-import { fakeZenity, openWorkspace, readJsonl, sendMessage } from '../support/app-ui.mjs'
+import { PROMPT_SUGGESTION_UI, fakeZenity, openWorkspace, readJsonl, sendMessage } from '../support/app-ui.mjs'
 
 const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux-bundle']
 const settingsPath = (h) => join(h.home, '.config/dsh-linux/settings.json')
-const ghostExpr = `document.querySelector('[data-dsh-linux-prompt-suggestion="ghost"]')?.textContent ?? ''`
+const ghostExpr = `document.querySelector(${JSON.stringify(PROMPT_SUGGESTION_UI.ghost)})?.textContent ?? ''`
+const SUGGESTION_SYSTEM_MARKER = 'coding-assistant conversation'
+// The client waits 350ms after a settled turn before requesting; loopback
+// requests finish well inside this margin. Disabled suggestions and an
+// accidental send have no positive signal, so wait past that settle window.
+const NEGATIVE_SETTLE_WAIT_MS = 1500
 
 function prepareEnv(h, baseURL) {
   writeFileSync(join(h.dir, 'cordis.patch.yml'), `${mockProviderPatch(baseURL)}\n`)
@@ -20,9 +25,10 @@ function prepareEnv(h, baseURL) {
   return env
 }
 
-const isSuggestionRequest = (request) => request.tools === undefined
-  && Array.isArray(request.messages)
-  && JSON.stringify(request.messages).includes('[user] first question')
+// Suggestion requests are the one-tool-less auxiliary call carrying our
+// system instruction; title and main requests are matched by other rules.
+const isSuggestionRequest = (request) => !Array.isArray(request.tools)
+  && JSON.stringify(request.messages ?? []).includes(SUGGESTION_SYSTEM_MARKER)
 
 async function waitForRequests(path, predicate, timeoutMs = 10000) {
   const deadline = Date.now() + timeoutMs
@@ -50,12 +56,12 @@ test('app: prompt suggestions default off and save from General Settings', { ski
       await openWorkspace(page)
       await sendMessage(page, 'first question')
       await page.waitFor('document.body.innerText.includes("E2E-FIRST-REPLY")', { what: 'the first reply' })
-      await new Promise((resolve) => setTimeout(resolve, 900))
+      await new Promise((resolve) => setTimeout(resolve, NEGATIVE_SETTLE_WAIT_MS))
       assert.equal(await page.evaluate(ghostExpr), '', 'a disabled prompt suggestion must not show a ghost')
       assert.equal(readJsonl(log).filter(isSuggestionRequest).length, 0, 'a disabled prompt suggestion must not call the model')
 
       await page.press(',', { code: 'Comma', keyCode: 188, modifiers: MODIFIERS.CTRL })
-      const toggle = `document.querySelector('[role=switch][aria-label="Prompt suggestions"]')`
+      const toggle = `document.querySelector(${JSON.stringify(PROMPT_SUGGESTION_UI.settingsSwitch)})`
       await page.waitFor(`!!${toggle}`, { what: 'the prompt suggestion settings row' })
       await page.waitFor(`${toggle} && ${toggle}.getAttribute('aria-disabled') !== 'true' && ${toggle}.disabled !== true`, { what: 'the prompt suggestion settings read to finish' })
       assert.equal(await page.evaluate(`${toggle}.getAttribute('aria-checked')`), 'false')
@@ -77,7 +83,7 @@ test('app: enabled prompt suggestion appears after a turn, Tab accepts it withou
   writeFileSync(settingsPath(h), JSON.stringify({ setupDone: true, promptSuggestion: { enabled: true } }))
   const log = join(h.home, 'mock-requests.jsonl')
   const llm = await startMockLlm({ log, rules: [
-    { when: (_text, parsed) => !Array.isArray(parsed.tools) && JSON.stringify(parsed.messages ?? []).includes('[user] first question'), reply: { text: 'check the next step' } },
+    { when: (_text, parsed) => isSuggestionRequest(parsed), reply: { text: 'check the next step' } },
     { when: 'first question', reply: { text: 'E2E-FIRST-REPLY' } },
   ] })
   const env = prepareEnv(h, llm.url)
@@ -101,7 +107,7 @@ test('app: enabled prompt suggestion appears after a turn, Tab accepts it withou
       await page.press('Tab', { code: 'Tab', keyCode: 9 })
       await page.waitFor(`document.querySelector('[contenteditable=true]')?.textContent?.includes('check the next step')`, { what: 'Tab to fill the draft' })
       await page.waitFor(`${ghostExpr} === ''`, { what: 'the ghost to close after accepting' })
-      await new Promise((resolve) => setTimeout(resolve, 400))
+      await new Promise((resolve) => setTimeout(resolve, NEGATIVE_SETTLE_WAIT_MS))
       assert.equal(readJsonl(log).some((request) => Array.isArray(request.tools) && JSON.stringify(request.messages).includes('check the next step')), false, 'accepting must not submit the suggestion')
       assert.equal(readJsonl(log).filter(isSuggestionRequest).length, 1, 'accepting must not request another suggestion')
     } finally {

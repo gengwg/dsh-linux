@@ -285,6 +285,8 @@ function validatePromptSuggestionSettings(value) {
 }
 
 function promptSuggestionSettingsStatus(env = process.env, { onInvalid } = {}) {
+  // Only invalid stored content fails closed; other filesystem errors propagate,
+  // matching compactionSettingsStatus.
   try {
     const stored = readSettingsStrict(env).promptSuggestion
     const valid = validatePromptSuggestionSettings(stored === undefined ? DEFAULT_PROMPT_SUGGESTION_SETTINGS : stored)

@@ -34,6 +34,11 @@ export const COMPACTION_UI = {
   compactedPrefix: 'Compacted ',
 }
 
+export const PROMPT_SUGGESTION_UI = {
+  ghost: '[data-dsh-linux-prompt-suggestion="ghost"]',
+  settingsSwitch: '[data-dsh-linux-prompt-suggestion="settings"] [role=switch]',
+}
+
 // dsh shows a one-time preview notice; it can appear before or after the
 // workspace opens, and it sits over the composer until dismissed.
 export async function dismissNotice(page, ui = UI.en) {
@@ -69,5 +74,19 @@ export function assertPortalRequest(request, url) {
 }
 
 export function readJsonl(path) {
-  return existsSync(path) ? readFileSync(path, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line)) : []
+  if (!existsSync(path)) return []
+  const lines = readFileSync(path, 'utf8').split('\n')
+  const entries = []
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index].trim()
+    if (!line) continue
+    try {
+      entries.push(JSON.parse(line))
+    } catch (error) {
+      // A writer can be halfway through the final line while a poll reads it.
+      if (index === lines.length - 1) break
+      throw error
+    }
+  }
+  return entries
 }
