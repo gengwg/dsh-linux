@@ -331,7 +331,7 @@ test('label contribution renders the catalog badge and marks only favorite optio
 
 test('favorite summary shows the count and opens the pane only when selectable', () => {
   const hook = hooks()
-  return loadClient(hook).then(({ module }) => {
+  return loadClient(hook).then(async ({ module }) => {
     const favorites = store({ favorites: [{ provider: 'p', model: 'm' }, { provider: 'q', model: 'n' }], loaded: true, loading: false, error: null })
     const opened = []
     const props = {
@@ -341,15 +341,22 @@ test('favorite summary shows the count and opens the pane only when selectable',
     assert.equal(tree.type, 'button')
     assert.equal(tree.props.role, 'menuitem')
     assert.equal(tree.props['data-model-menu-pane'], module._MODEL_FAVORITES_PANE_KEY)
+    assert.equal(tree.props['data-dsh-linux-favorites-count'], '2')
     assert.equal(tree.props.disabled, false)
     assert.match(text(tree), /option\.label/)
-    assert.match(text(tree), /option\.value\(\{"count":2\}\)/)
+    assert.match(text(tree), /option\.value\.other\(\{"count":2\}\)/)
     tree.props.onClick()
     assert.equal(opened.length, 1)
     assert.equal(opened[0].key, module._MODEL_FAVORITES_PANE_KEY)
     assert.equal(opened[0].title, 'pane.title')
     assert.equal(module._ModelFavoritesSummary({ ...props, locked: true }).props.disabled, true)
     assert.equal(module._ModelFavoritesSummary({ ...props, selectable: false }), null)
+    const singleHook = hooks()
+    const { module: singleModule } = await loadClient(singleHook)
+    const single = store({ favorites: [{ provider: 'p', model: 'm' }], loaded: true, loading: false, error: null })
+    const singleTree = singleModule._ModelFavoritesSummary({ ...props, favorites: single })
+    assert.equal(singleTree.props['data-dsh-linux-favorites-count'], '1')
+    assert.match(text(singleTree), /option\.value\.one/)
   })
 })
 

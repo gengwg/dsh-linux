@@ -11,7 +11,7 @@ const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const settingsPath = (h) => join(h.home, '.config/dsh-linux/settings.json')
-const summaryRow = `[...document.querySelectorAll('[data-model-menu] [role=menuitem]')].find((row) => row.innerText.includes('Favorite models'))`
+const summaryRow = `document.querySelector('[data-model-menu] [data-dsh-linux-favorites-count]')`
 const paneOpen = `document.querySelector('[data-model-menu]')?.getAttribute('aria-label') === 'Favorite models'`
 
 async function waitForSaved(h, predicate, timeoutMs = 15_000) {
@@ -61,7 +61,7 @@ test('app: favorite a model, see its star and reopen the pinned favorites list',
     assert.deepEqual(saved.modelFavorites, { favorites: [{ provider: 'mock', model: 'mock-model' }] })
 
     await page.press('Escape')
-    await page.waitFor(`(${summaryRow})?.innerText.includes('1 favorites')`, { what: 'the saved favorite count in the root menu' })
+    await page.waitFor(`(${summaryRow})?.getAttribute('data-dsh-linux-favorites-count') === '1'`, { what: 'the saved favorite count in the root menu' })
     const modelCell = `[...document.querySelectorAll('[data-model-menu] [role=menuitem]')].find((row) => row.innerText.trim().startsWith('Model'))`
     await page.waitFor(`!!(${modelCell})`, { what: 'the Model menu cell' })
     await page.evaluate(`(${modelCell}).click()`)
@@ -108,7 +108,7 @@ test('app: saved favorites load with the menu and mark the model list', { skip }
     const trigger = `[...document.querySelectorAll('button')].find((button) => (button.getAttribute('aria-label') || '').includes('Select model'))`
     await page.waitFor(`!!(${trigger})`, { what: 'the model trigger', timeoutMs: 30_000 })
     await page.evaluate(`(${trigger}).click()`)
-    await page.waitFor(`(${summaryRow})?.innerText.includes('1 favorites') === true`, { what: 'the loaded favorite count before opening the pane' })
+    await page.waitFor(`(${summaryRow})?.getAttribute('data-dsh-linux-favorites-count') === '1'`, { what: 'the loaded favorite count before opening the pane' })
     const modelCell = `[...document.querySelectorAll('[data-model-menu] [role=menuitem]')].find((row) => row.innerText.trim().startsWith('Model'))`
     await page.waitFor(`!!(${modelCell})`, { what: 'the Model menu cell' })
     await page.evaluate(`(${modelCell}).click()`)

@@ -166,7 +166,8 @@ window.__ModuleLoader__.load({
 
     const modelFavoritesEn = {
       'option.label': 'Favorite models',
-      'option.value': '{count} favorites',
+      'option.value.one': '1 favorite',
+      'option.value.other': '{count} favorites',
       'pane.title': 'Favorite models',
       'pane.loadingFavorites': 'Loading favorites…',
       'pane.loadFavoritesError': 'Could not load favorites: {message}',
@@ -191,7 +192,8 @@ window.__ModuleLoader__.load({
     }
     const modelFavoritesZh = {
       'option.label': '收藏的模型',
-      'option.value': '{count} 个收藏',
+      'option.value.one': '{count} 个收藏',
+      'option.value.other': '{count} 个收藏',
       'pane.title': '收藏的模型',
       'pane.loadingFavorites': '正在加载收藏…',
       'pane.loadFavoritesError': '无法加载收藏：{message}',
@@ -804,8 +806,10 @@ window.__ModuleLoader__.load({
       }
       return favorites
     }
+    const MODEL_PROVIDER_RANK = new Map([['deepseek-account', 0], ['deepseek-official', 1]])
     const orderModelProviders = (groups) => {
-      const rank = (id) => id === 'deepseek-account' ? 0 : id === 'deepseek-official' ? 1 : 2
+      // Mirrors upstream provider-order.ts so favorites follow the shipped picker order.
+      const rank = (id) => MODEL_PROVIDER_RANK.get(id) ?? MODEL_PROVIDER_RANK.size
       return groups.slice().sort((left, right) => rank(left.id) - rank(right.id))
     }
 
@@ -916,14 +920,16 @@ window.__ModuleLoader__.load({
         if (!current.loaded && !current.loading) void favorites.load()
       }, [])
       if (!selectable) return null
+      const count = snapshot.favorites.length
       return h('button', {
         type: 'button', role: 'menuitem', className: 'dsh-linux-fav-summary',
         'data-model-menu-pane': MODEL_FAVORITES_PANE_KEY,
+        'data-dsh-linux-favorites-count': String(count),
         disabled: locked,
         onClick: () => { openPane({ key: MODEL_FAVORITES_PANE_KEY, title: t('pane.title') }) },
       },
         h('span', { className: 'dsh-linux-fav-summary-label' }, t('option.label')),
-        h('span', { className: 'dsh-linux-fav-summary-state' }, t('option.value', { count: snapshot.favorites.length })),
+        h('span', { className: 'dsh-linux-fav-summary-state' }, t(count === 1 ? 'option.value.one' : 'option.value.other', { count })),
         h(IconChevronRightOutlineRegular, { className: 'dsh-linux-fav-chevron', 'aria-hidden': true }))
     }
 
@@ -1139,7 +1145,8 @@ window.__ModuleLoader__.load({
             const directories = typeof ctx.get === 'function' ? ctx.get('modelDirectories') : ctx.modelDirectories
             const directory = directories?.directoryFor?.(sessionId) ?? null
             return { selectable: directory !== null, directory }
-          } catch {
+          } catch (error) {
+            console.warn('dsh-linux: model directory lookup failed', error)
             return { selectable: false, directory: null }
           }
         }
