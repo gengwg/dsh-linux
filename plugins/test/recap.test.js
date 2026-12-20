@@ -256,6 +256,65 @@ test('the automatic recap route dedupes markers, caches reads, and validates inp
   assert.equal((await fetch(jsonRequest({ sessionId: 'one' }, 'POST', '/other'))).status, 404)
 })
 
+test('a newer marker waits for an in-flight recap and then refreshes', async () => {
+  let events = [
+    userEvent(0, 'one'), assistantEvent(1, [{ type: 'text', text: 'ok' }]), turnEnd(2),
+  ]
+  const session = {
+    id: 'one',
+    get seq() { return events.reduce((max, event) => Math.max(max, event.seq ?? -1), -1) + 1 },
+    async readEvents() { return [...events] },
+    requestContext: () => ({ provider: 'mock', model: 'mock-model' }),
+  }
+  const gates = []
+  const started = []
+  let calls = 0
+  const fetch = createRecapFetch({
+    sessions: { get: () => session },
+    llm: {
+      async prepareCall(config) {
+        const index = calls++
+        const gate = new Promise((resolve) => { gates.push({ release: resolve }) })
+        return {
+          config,
+          async *stream() {
+            started[index]?.()
+            await gate
+            yield { type: 'text-delta', index: 0, text: index === 0 ? 'First recap.' : 'Second recap.' }
+            yield { type: 'finish', reason: { kind: 'stop' } }
+          },
+        }
+      },
+    },
+    logger: { warn() {} },
+  })
+  const firstStarted = new Promise((resolve) => { started[0] = resolve })
+  let secondStartedResolve
+  const secondStarted = new Promise((resolve) => { secondStartedResolve = resolve })
+  started[1] = secondStartedResolve
+
+  const first = fetch(jsonRequest({ sessionId: 'one', auto: true }))
+  await firstStarted
+  events = [
+    ...events,
+    userEvent(3, 'two'),
+    assistantEvent(4, [{ type: 'text', text: 'ok' }]),
+    turnEnd(5, 2),
+  ]
+  const second = fetch(jsonRequest({ sessionId: 'one', auto: true }))
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  gates[0].release()
+  const firstResponse = await first
+  assert.equal(firstResponse.status, 200)
+  assert.deepEqual(await firstResponse.json(), { recap: 'First recap.', marker: 2 })
+  await secondStarted
+  gates[1].release()
+  const secondResponse = await second
+  assert.equal(secondResponse.status, 200)
+  assert.deepEqual(await secondResponse.json(), { recap: 'Second recap.', marker: 5 })
+  assert.equal(calls, 2)
+})
+
 test('concurrent automatic requests share one model call', async () => {
   const session = sessionWith([
     userEvent(0, 'one'), assistantEvent(1, [{ type: 'text', text: 'ok' }]), turnEnd(2),

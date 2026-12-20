@@ -244,53 +244,60 @@ export function createRecapFetch({ sessions, llm, logger, limits = RECAP_LIMITS 
       }
       const session = sessions.get(body.sessionId)
       if (session === undefined) return json({ error: 'session not found' }, 404)
-      const sessionSeq = Number(session.seq)
-      const prior = cached.get(session.id)
-      if (prior !== undefined && Number.isSafeInteger(sessionSeq) && prior.sessionSeq === sessionSeq) {
-        if (Number.isInteger(body.lastMarker) && body.lastMarker === prior.marker) {
-          return new Response(null, { status: 204 })
-        }
-        return json({ recap: prior.recap, marker: prior.marker })
-      }
-      const context = await readRecapContext(session, limits)
-      if (context.marker === null) return new Response(null, { status: 204 })
-      if (body.auto === true && Number.isInteger(body.lastMarker) && body.lastMarker === context.marker) {
-        return new Response(null, { status: 204 })
-      }
-      if (prior?.marker === context.marker) {
-        remember(session.id, context.marker, prior.recap, sessionSeq)
-        return json({ recap: prior.recap, marker: context.marker })
-      }
-      if (context.transcript === '') return new Response(null, { status: 204 })
-      const route = resolveRecapRoute(session)
-      if (route === undefined) return new Response(null, { status: 204 })
-      const active = inflight.get(session.id)
-      if (active !== undefined) {
-        if (active.marker !== context.marker) return new Response(null, { status: 204 })
-        const result = await active.promise
-        if (!result.ok) return new Response(null, { status: 204 })
-        return json({ recap: result.recap, marker: context.marker })
-      }
-      const promise = generateRecap({ llm }, {
-        route,
-        transcript: context.transcript,
-        sessionId: session.id,
-        signal: request.signal,
-        limits,
-      })
-      inflight.set(session.id, { marker: context.marker, promise })
-      try {
-        const result = await promise
-        if (!result.ok) {
-          if (result.reason !== 'aborted' && result.reason !== 'RECAP_TIMEOUT') {
-            logger?.warn?.(`dsh-linux recap skipped: ${result.reason}`)
+      for (;;) {
+        const beforeSeq = Number(session.seq)
+        const prior = cached.get(session.id)
+        if (prior !== undefined && Number.isSafeInteger(beforeSeq) && prior.sessionSeq === beforeSeq) {
+          if (Number.isInteger(body.lastMarker) && body.lastMarker === prior.marker) {
+            return new Response(null, { status: 204 })
           }
+          return json({ recap: prior.recap, marker: prior.marker })
+        }
+        const context = await readRecapContext(session, limits)
+        if (context.marker === null) return new Response(null, { status: 204 })
+        if (body.auto === true && Number.isInteger(body.lastMarker) && body.lastMarker === context.marker) {
           return new Response(null, { status: 204 })
         }
-        remember(session.id, context.marker, result.recap, sessionSeq)
-        return json({ recap: result.recap, marker: context.marker })
-      } finally {
-        if (inflight.get(session.id)?.promise === promise) inflight.delete(session.id)
+        const afterSeq = Number(session.seq)
+        const stableSeq = Number.isSafeInteger(beforeSeq) && beforeSeq === afterSeq ? beforeSeq : null
+        if (prior?.marker === context.marker) {
+          if (stableSeq !== null) remember(session.id, context.marker, prior.recap, stableSeq)
+          return json({ recap: prior.recap, marker: context.marker })
+        }
+        if (context.transcript === '') return new Response(null, { status: 204 })
+        const route = resolveRecapRoute(session)
+        if (route === undefined) return new Response(null, { status: 204 })
+        const active = inflight.get(session.id)
+        if (active !== undefined) {
+          if (active.marker === context.marker) {
+            const result = await active.promise
+            if (!result.ok) return new Response(null, { status: 204 })
+            return json({ recap: result.recap, marker: context.marker })
+          }
+          await active.promise
+          continue
+        }
+        const promise = generateRecap({ llm }, {
+          route,
+          transcript: context.transcript,
+          sessionId: session.id,
+          signal: request.signal,
+          limits,
+        })
+        inflight.set(session.id, { marker: context.marker, promise })
+        try {
+          const result = await promise
+          if (!result.ok) {
+            if (result.reason !== 'aborted' && result.reason !== 'RECAP_TIMEOUT') {
+              logger?.warn?.(`dsh-linux recap skipped: ${result.reason}`)
+            }
+            return new Response(null, { status: 204 })
+          }
+          if (stableSeq !== null) remember(session.id, context.marker, result.recap, stableSeq)
+          return json({ recap: result.recap, marker: context.marker })
+        } finally {
+          if (inflight.get(session.id)?.promise === promise) inflight.delete(session.id)
+        }
       }
     } catch (error) {
       if (error instanceof HttpError) return json({ error: error.message }, error.status)
