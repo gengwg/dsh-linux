@@ -61,7 +61,7 @@ test('patched forge host rewrites HEAD and the checked-out branch to the configu
   let tree = { checkout: { root: '/repo', branch: 'feature' } }
   let failure = null
   controller.home = {
-    get: (key) => key === 'dshLinuxWorktreeBase' ? { refFor: () => 'refs/heads/main' } : undefined,
+    get: (key) => key === 'dshLinuxWorktreeBase' ? { refFor: async () => 'refs/heads/main' } : undefined,
     logger: { warn: (message) => warnings.push(message) },
   }
   controller.checkoutOf = async (...args) => {
@@ -91,7 +91,7 @@ test('patched forge host rewrites HEAD and the checked-out branch to the configu
   assert.equal(inspections, 0)
 
   controller.home = {
-    get: () => ({ refFor: () => null }),
+    get: () => ({ refFor: async () => null }),
     logger: { warn: (message) => warnings.push(message) },
   }
   failure = null

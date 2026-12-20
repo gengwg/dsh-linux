@@ -8,13 +8,6 @@ import { Context } from '@deepseek-ai/cordis'
 import * as worktreeBasePlugin from '../src/worktree-base.js'
 import { createWorktreeBaseService, name, worktreeBaseRef } from '../src/worktree-base.js'
 
-function captureWarnings(run) {
-  const warnings = []
-  const original = console.warn
-  console.warn = (message) => { warnings.push(message) }
-  try { return { result: run(), warnings } } finally { console.warn = original }
-}
-
 function tempHome(t) {
   const home = mkdtempSync(join(tmpdir(), 'worktree-base-'))
   t.after(() => { rmSync(home, { recursive: true, force: true }) })
@@ -65,31 +58,30 @@ test('worktreeBase maps a repository path, including ~ and symlinks, to a branch
   assert.equal(worktreeBaseRef({ worktreeBase: { [link]: 'main' } }, realpathSync(repo), env), 'refs/heads/main')
 })
 
-test('the service reads settings on every request and checks local base branches', (t) => {
+test('the service reads settings on every request and checks local base branches', async (t) => {
   const { home, env } = tempHome(t)
   const repo = initRepo(t, home)
-  const service = createWorktreeBaseService(env)
+  const warnings = []
+  const service = createWorktreeBaseService(env, { warn: (message) => warnings.push(message) })
 
   writeSettings(env, { worktreeBase: { [repo]: 'main' }, providers: ['openrouter'] })
-  assert.equal(service.refFor(repo), 'refs/heads/main')
+  assert.equal(await service.refFor(repo), 'refs/heads/main')
 
   writeSettings(env, { worktreeBase: { [repo]: 'dev' } })
-  assert.equal(service.refFor(repo), 'refs/heads/dev')
+  assert.equal(await service.refFor(repo), 'refs/heads/dev')
 
   writeSettings(env, { worktreeBase: { [repo]: 'missing' } })
-  const first = captureWarnings(() => service.refFor(repo))
-  assert.equal(first.result, null)
-  assert.equal(first.warnings.length, 1)
-  assert.match(first.warnings[0], /worktreeBase entry "refs\/heads\/missing"/)
-  const second = captureWarnings(() => service.refFor(repo))
-  assert.equal(second.result, null)
-  assert.deepEqual(second.warnings, [])
+  assert.equal(await service.refFor(repo), null)
+  assert.equal(warnings.length, 1)
+  assert.match(warnings[0], /worktreeBase entry "refs\/heads\/missing"/)
+  assert.equal(await service.refFor(repo), null)
+  assert.equal(warnings.length, 1)
 
   writeSettings(env, { worktreeBase: { [repo]: 'refs/remotes/origin/main' } })
-  assert.equal(service.refFor(repo), 'refs/remotes/origin/main')
+  assert.equal(await service.refFor(repo), 'refs/remotes/origin/main')
 
   writeFileSync(join(env.XDG_CONFIG_HOME, 'dsh-linux', 'settings.json'), '{not json')
-  assert.equal(service.refFor(repo), null)
+  assert.equal(await service.refFor(repo), null)
 })
 
 test('the plugin provides the worktree base service to a Cordis context', async () => {

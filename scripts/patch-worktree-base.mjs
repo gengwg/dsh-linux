@@ -25,7 +25,7 @@ export class ForgePanelController extends TypertRemoteService {`
 const SOURCE_METHOD = `  /** Replace an implicit worktree base with the repository's configured default, when one is configured. */
   private async applyDefaultWorktreeBase(session: Session, from: string | null, signal: AbortSignal): Promise<string | null> {
     const service = (this.home as unknown as {
-      get(name: string): { refFor?(root: string): string | null } | undefined
+      get(name: string): { refFor?(root: string): Promise<string | null> } | undefined
     }).get('dshLinuxWorktreeBase')
     if (typeof service?.refFor !== 'function') return from
     if (from !== null && !from.startsWith(LOCAL_REF_PREFIX)) return from
@@ -37,7 +37,7 @@ const SOURCE_METHOD = `  /** Replace an implicit worktree base with the reposito
       this.home.logger.warn(\`forge-panel: worktree base lookup failed; keeping the requested base: \${error instanceof Error ? error.message : String(error)}\`)
       return from
     }
-    const configured = service.refFor(inspection.checkout.root)
+    const configured = await service.refFor(inspection.checkout.root)
     if (typeof configured !== 'string' || configured.length === 0) return from
     return defaultWorktreeBase(from, inspection.checkout.branch, configured)
   }
@@ -74,7 +74,7 @@ const LIB_METHOD = `\t\t/** Replace an implicit worktree base with the repositor
 \t\t\t\tthis.home.logger.warn(\`forge-panel: worktree base lookup failed; keeping the requested base: \${error instanceof Error ? error.message : String(error)}\`);
 \t\t\t\treturn from;
 \t\t\t}
-\t\t\tconst configured = service.refFor(inspection.checkout.root);
+\t\t\tconst configured = await service.refFor(inspection.checkout.root);
 \t\t\tif (typeof configured !== "string" || configured.length === 0) return from;
 \t\t\treturn defaultWorktreeBase(from, inspection.checkout.branch, configured);
 \t\t}

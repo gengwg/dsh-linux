@@ -4,15 +4,17 @@
 // names HEAD or the checked-out branch; an explicit other base is left alone.
 // Remove this plugin and scripts/patch-worktree-base.mjs when upstream dsh
 // lets a repository store its default worktree base.
-import { execFileSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import { realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
+import { promisify } from 'node:util'
 import settings from './settings.cjs'
 
 export const name = 'dsh-linux-worktree-base'
 
 const { readSettings } = settings
+const execFileAsync = promisify(execFile)
 const LOCAL_REF_PREFIX = 'refs/heads/'
 const REMOTE_REF_PREFIX = 'refs/remotes/'
 
@@ -65,9 +67,9 @@ export function worktreeBaseRef(settings, root, env = process.env) {
   return null
 }
 
-function localBranchExists(root, ref) {
+async function localBranchExists(root, ref) {
   try {
-    execFileSync('git', ['-C', root, 'show-ref', '--verify', '--quiet', ref], { stdio: 'ignore', timeout: 5000 })
+    await execFileAsync('git', ['-C', root, 'show-ref', '--verify', '--quiet', ref], { timeout: 5000 })
     return true
   } catch {
     return false
@@ -77,19 +79,20 @@ function localBranchExists(root, ref) {
 /**
  * Build the service the forge panel Host reads.
  * @param env - environment for settings lookup.
- * @returns `{ refFor(root) }`, returning a configured existing base ref or null.
+ * @param logger - logger for warnings, defaulting to the console.
+ * @returns `{ refFor(root) }`, resolving to a configured existing base ref or null.
  */
-export function createWorktreeBaseService(env = process.env) {
+export function createWorktreeBaseService(env = process.env, logger = console) {
   const warned = new Set()
   return {
-    refFor(root) {
+    async refFor(root) {
       const ref = worktreeBaseRef(readSettings(env), root, env)
       if (ref === null || ref.startsWith(REMOTE_REF_PREFIX)) return ref
-      if (localBranchExists(root, ref)) return ref
+      if (await localBranchExists(root, ref)) return ref
       const warning = `dsh-linux: worktreeBase entry "${ref}" for ${root} is not a local branch; keeping the requested base`
       if (!warned.has(warning)) {
         warned.add(warning)
-        console.warn(warning)
+        logger.warn(warning)
       }
       return null
     },
@@ -97,5 +100,5 @@ export function createWorktreeBaseService(env = process.env) {
 }
 
 export function apply(ctx) {
-  ctx.provide('dshLinuxWorktreeBase', createWorktreeBaseService())
+  ctx.provide('dshLinuxWorktreeBase', createWorktreeBaseService(process.env, ctx.logger ?? console))
 }
