@@ -53,7 +53,7 @@ function tailWithinBytes(text, maxBytes) {
   return points.slice(start).join('')
 }
 
-function textOf(message) {
+export function textOf(message) {
   if (typeof message?.content === 'string') return message.content
   if (!Array.isArray(message?.content)) return ''
   return message.content

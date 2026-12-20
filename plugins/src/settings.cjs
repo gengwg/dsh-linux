@@ -252,12 +252,15 @@ function storedSettingsStatus({
   } catch (error) {
     const invalid = error instanceof ValidationError || error?.code === 'ERR_SETTINGS_INVALID'
     if (!invalid) throw error
-    if (onInvalid) onInvalid(warning)
-    else if (warningMap.get(settingsPath(env)) !== warning) {
-      warningMap.set(settingsPath(env), warning)
-      console.warn(warning)
+    const fileLevel = error?.code === 'ERR_SETTINGS_INVALID'
+    const actualWarning = fileLevel ? 'dsh-linux: unreadable settings.json, saved settings were not applied' : warning
+    const actualWarningText = fileLevel ? 'Unable to read dsh-linux settings.json; saved settings were not applied.' : warningText
+    if (onInvalid) onInvalid(actualWarning)
+    else if (warningMap.get(settingsPath(env)) !== actualWarning) {
+      warningMap.set(settingsPath(env), actualWarning)
+      console.warn(actualWarning)
     }
-    return { ...invalidValue, invalid: true, warning: warningText }
+    return { ...invalidValue, invalid: true, warning: actualWarningText }
   }
 }
 

@@ -7,10 +7,11 @@ import { launchApp, MODIFIERS } from '../support/cdp.mjs'
 import { startMockLlm } from '../support/mock-llm.mjs'
 import { skip, appCommand, makeHome, mockProviderPatch } from '../support/dsh-env.mjs'
 import { PROMPT_SUGGESTION_UI, fakeZenity, openWorkspace, readJsonl, sendMessage } from '../support/app-ui.mjs'
-import { PROMPT_SUGGESTION_LIMITS, PROMPT_SUGGESTION_MIN_INTERVAL_MS, PROMPT_SUGGESTION_SYSTEM_MARKER, systemInstruction } from '../../plugins/src/prompt-suggestion.js'
+import { PROMPT_SUGGESTION_LIMITS, PROMPT_SUGGESTION_MIN_INTERVAL_MS, PROMPT_SUGGESTION_SYSTEM_MARKER, systemInstruction, textOf } from '../../plugins/src/prompt-suggestion.js'
 
 const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux-bundle']
 const NEXT_STEP_HINT = 'check the next step'
+const SUGGESTION_STABILITY_WINDOW_MS = Math.max(4000, PROMPT_SUGGESTION_MIN_INTERVAL_MS * 2)
 const settingsPath = (h) => join(h.home, '.config/dsh-linux/settings.json')
 const ghostExpr = `document.querySelector(${JSON.stringify(PROMPT_SUGGESTION_UI.ghost)})?.textContent ?? ''`
 const anchorStateExpr = (state) => `document.querySelector(${JSON.stringify(PROMPT_SUGGESTION_UI.anchor)})?.dataset.dshLinuxPromptSuggestionState === ${JSON.stringify(state)}`
@@ -29,21 +30,18 @@ function prepareEnv(h, baseURL) {
 // Suggestion requests are the one-tool-less auxiliary call whose system message
 // equals the builder's output for this workspace; title and main requests are
 // matched by other rules.
-const systemTextOf = (message) => typeof message?.content === 'string'
-  ? message.content
-  : (message?.content ?? []).filter((block) => block?.type === 'text' && typeof block.text === 'string').map((block) => block.text).join(' ')
 const lastUserText = (request) => {
   const messages = request.messages ?? []
   for (let index = messages.length - 1; index >= 0; index -= 1) {
-    if (messages[index].role === 'user') return systemTextOf(messages[index])
+    if (messages[index].role === 'user') return textOf(messages[index])
   }
   return ''
 }
 const isSuggestionRequest = (request, expectedSystem) => !Array.isArray(request.tools)
   && request.max_completion_tokens === PROMPT_SUGGESTION_LIMITS.maxOutputTokens
   && (request.messages ?? []).some((message) => message.role === 'system'
-    && systemTextOf(message).includes(PROMPT_SUGGESTION_SYSTEM_MARKER)
-    && systemTextOf(message).includes(expectedSystem))
+    && textOf(message).includes(PROMPT_SUGGESTION_SYSTEM_MARKER)
+    && textOf(message).includes(expectedSystem))
 const submittedHint = (request, expectedSystem) => !isSuggestionRequest(request, expectedSystem)
   && lastUserText(request).includes(NEXT_STEP_HINT)
 
@@ -66,8 +64,9 @@ async function waitForRequests(path, predicate, timeoutMs = PROMPT_SUGGESTION_LI
 }
 
 async function assertSuggestionCountStays(path, expectedSystem, expected) {
-  // Poll for two full cooldown windows so a slow CI scheduler cannot hide a late duplicate.
-  const deadline = Date.now() + PROMPT_SUGGESTION_MIN_INTERVAL_MS * 2
+  // Poll for a fixed window long enough to cover two cooldown intervals so a
+  // slow CI scheduler cannot hide a late duplicate.
+  const deadline = Date.now() + SUGGESTION_STABILITY_WINDOW_MS
   for (;;) {
     const count = readJsonl(path).filter((request) => isSuggestionRequest(request, expectedSystem)).length
     if (count !== expected) assert.fail(`expected ${expected} suggestion requests, saw ${count}`)

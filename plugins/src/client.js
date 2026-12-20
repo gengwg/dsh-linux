@@ -343,6 +343,7 @@ window.__ModuleLoader__.load({
       visible: new Map(),
       listeners: new Set(),
       reelect: null,
+      revision: 0,
     }
     const promptListenerHubs = new WeakMap()
 
@@ -385,6 +386,7 @@ window.__ModuleLoader__.load({
 
     function setPromptSuggestionEnabled(enabled) {
       const next = enabled === true
+      promptSuggestionState.revision += 1
       if (promptSuggestionState.enabled === next) return
       promptSuggestionState.enabled = next
       for (const listener of [...promptSuggestionState.listeners]) {
@@ -1079,6 +1081,7 @@ window.__ModuleLoader__.load({
         const readSource = createDocumentSourceReader(ctx.remote)
         // Fail closed until the initial settings read resolves; the settings row
         // updates the live state immediately when toggled.
+        const initialRevision = promptSuggestionState.revision
         promptSuggestionState.visible.clear()
         promptSuggestionState.enabled = false
         promptSuggestionState.reelect = null
@@ -1138,7 +1141,9 @@ window.__ModuleLoader__.load({
         document.head.append(messageActions)
         let disposed = false
         void promptSuggestionApi.get().then((policy) => {
-          if (!disposed) setPromptSuggestionEnabled(policy?.enabled === true)
+          if (!disposed && promptSuggestionState.revision === initialRevision) {
+            setPromptSuggestionEnabled(policy?.enabled === true)
+          }
         }).catch(() => {})
         return () => {
           disposed = true
