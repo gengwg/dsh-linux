@@ -115,7 +115,8 @@ test('the workflow uses trusted base code with read-only credentials', () => {
   assert.ok(checkoutIndex >= 0 && checkoutIndex < runIndex)
   assert.equal(gate['timeout-minutes'], 10)
   assert.deepEqual(workflow.permissions, { contents: 'read', 'pull-requests': 'read' })
-  assert.equal(gate.steps[checkoutIndex].with.ref, '${{ github.event.pull_request.base.sha }}')
+  // A dispatched run has no pull_request base, so it falls back to the default branch, never the dispatched ref.
+  assert.equal(gate.steps[checkoutIndex].with.ref, '${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}')
   assert.equal(gate.steps[checkoutIndex].with['persist-credentials'], false)
   const runStep = gate.steps.find((step) => step.run)
   assert.equal(runStep.run, 'node .github/scripts/check-review-severity.mjs')
