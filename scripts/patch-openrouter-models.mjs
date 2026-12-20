@@ -1,4 +1,4 @@
-import { readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
+import { closeSync, fsyncSync, openSync, readFileSync, renameSync, unlinkSync, writeSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
@@ -44,11 +44,17 @@ export function patchOpenRouterModels(runtimeRoot) {
   // Rename so a failed write cannot leave the shared catalog truncated.
   const tmp = `${path}.${process.pid}.tmp`
   try {
-    writeFileSync(tmp, JSON.stringify(catalog))
+    const fd = openSync(tmp, 'w')
+    try {
+      writeSync(fd, JSON.stringify(catalog))
+      fsyncSync(fd)
+    } finally {
+      closeSync(fd)
+    }
     renameSync(tmp, path)
   } catch (error) {
     try { unlinkSync(tmp) } catch {}
-    throw error
+    throw new Error(`${path}: cannot write the patched catalog (${error.code ?? error.message}); reinstall the runtime`)
   }
 }
 

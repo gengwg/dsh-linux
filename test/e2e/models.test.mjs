@@ -89,6 +89,7 @@ test('app: OpenRouter 1214 is available and model edits Apply', { skip }, async 
       saved = existsSync(join(h.dir, 'cordis.patch.yml')) ? readFileSync(join(h.dir, 'cordis.patch.yml'), 'utf8') : ''
       if (!saved.includes('(pinned)')) await new Promise((r) => setTimeout(r, 100))
     }
+    assert.ok(saved.includes('(pinned)'), `cordis.patch.yml never received the saved model within 15s:\n${saved.slice(-1000)}`)
     assert.match(saved, /deepseek\/deepseek-v4\.1-flash-1214/)
     assert.match(saved, /DeepSeek: DeepSeek V4\.1 Flash 1214 \(pinned\)/)
     assert.match(saved, /~deepseek\/deepseek-flash-latest/)
