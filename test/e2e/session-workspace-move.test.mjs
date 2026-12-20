@@ -99,7 +99,8 @@ test('app: drag reorders a Session and moves it plus future tool access to anoth
     await openWorkspace(page)
     await page.evaluate(`(() => { const row = ${workspaceRow('proj')}; if (row.getAttribute('aria-expanded') === 'false') row.click() })()`)
     await send('first activity', 'FIRST-ACTIVITY-DONE')
-    const firstSessionId = await page.evaluate(`document.querySelector('[data-row-key^="session:"]').getAttribute('data-row-key')`)
+    const firstSessionId = JSON.parse(await page.evaluate(sessionRows('proj')))[0]
+    assert.ok(firstSessionId, 'proj must have a Session before the drag')
     assert.ok(await page.evaluate(clickExpr('New Session')))
     await page.evaluate(`[...document.querySelectorAll('[data-row-key^="session:"]')].at(-1).click()`)
     await send('second activity', 'SECOND-ACTIVITY-DONE')
@@ -117,7 +118,7 @@ test('app: drag reorders a Session and moves it plus future tool access to anoth
 
     writeFileSync(chooser, `${join(h.home, 'other')}\n`)
     assert.ok(await page.evaluate(clickExpr('Add workspace')))
-    await page.waitFor(`[...document.querySelectorAll('[data-row-key^="workspace:"]')].some(row => row.innerText.trim() === 'other')`, { what: 'the other Workspace row' })
+    await page.waitFor(`(${workspaceRow('other')}) !== undefined`, { what: 'the other Workspace row' })
     await page.waitFor(`!${visible('SECOND-ACTIVITY-DONE')}`, { what: 'a blank Session in other' })
     const older = firstSessionId
 
