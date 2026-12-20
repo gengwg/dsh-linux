@@ -25,6 +25,12 @@ async function shoot(page, name) {
   console.log(`wrote docs/screenshots/${name}`)
 }
 
+function screenshotEnv(h, extra = {}) {
+  const env = { ...h.env(), PATH: fakeZenity(h), ...extra }
+  delete env.DISPLAY
+  return env
+}
+
 const keyringTools = ['dbus-run-session', 'gnome-keyring-daemon', 'secret-tool', 'xvfb-run']
 if (!keyringTools.every(have)) {
   throw new Error(`screenshots need ${keyringTools.join(', ')}; install xvfb dbus-x11 gnome-keyring libsecret-tools`)
@@ -46,11 +52,11 @@ const files = {
   const h = makeHome({ bundles: BUNDLES, files })
   const runDir = join(h.home, 'run')
   mkdirSync(runDir, { mode: 0o700 })
-  const env = {
-    ...h.env(), PATH: fakeZenity(h), XDG_RUNTIME_DIR: runDir, MOCK_API_KEY: '',
+  const env = screenshotEnv(h, {
+    XDG_RUNTIME_DIR: runDir, MOCK_API_KEY: '',
     GIO_USE_VFS: 'local', GVFS_DISABLE_FUSE: '1', NO_AT_BRIDGE: '1',
-  }
-  for (const k of ['DISPLAY', 'DBUS_SESSION_BUS_ADDRESS', 'OPENROUTER_API_KEY', 'DEEPSEEK_API_KEY', 'ANTHROPIC_API_KEY']) delete env[k]
+  })
+  for (const k of ['DBUS_SESSION_BUS_ADDRESS', 'OPENROUTER_API_KEY', 'DEEPSEEK_API_KEY', 'ANTHROPIC_API_KEY']) delete env[k]
   const app = await launchApp({
     env,
     wrap: ['dbus-run-session', '--', 'sh', '-c', keyringSetup, 'sh', 'xvfb-run', '-a', '-s', '-screen 0 1440x920x24'],
@@ -75,11 +81,9 @@ const files = {
     { when: 'hello', reply: { tool: 'mcp__chat__send_message', args: { to: '#team', text: 'Added hello.sh; run ./hello.sh to try it.' } } },
   ] })
   const h = makeHome({ bundles: BUNDLES, patch: mockProviderPatch(llm.url), files })
-  const env = {
-    ...h.env(), PATH: fakeZenity(h), FIXTURE_LOG: join(h.home, 'fixture.jsonl'),
-    DSH_LINUX_CREDENTIALS_OVERRIDE: 'file', ...ENGLISH,
-  }
-  delete env.DISPLAY
+  const env = screenshotEnv(h, {
+    FIXTURE_LOG: join(h.home, 'fixture.jsonl'), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file', ...ENGLISH,
+  })
   settings.writeSettings({ setupDone: true, mcpImports: await approveImports(h, ['chat']) }, env)
   const app = await launchApp({ env })
   try {
@@ -136,11 +140,7 @@ const files = {
             name: Claude Haiku 4.5
 `
   const h = makeHome({ bundles: BUNDLES, patch, files: { 'proj/README.md': 'hello\n' } })
-  const env = {
-    ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file',
-    ...ENGLISH,
-  }
-  delete env.DISPLAY
+  const env = screenshotEnv(h, { DSH_LINUX_CREDENTIALS_OVERRIDE: 'file', ...ENGLISH })
   settings.writeSettings({ setupDone: true }, env)
   settings.writeModelFavoritesSettings({
     favorites: [
