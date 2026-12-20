@@ -61,6 +61,8 @@ window.__ModuleLoader__.load({
 
     // Apple platforms bind Option+Arrow to word movement in editable fields,
     // so Alt+Arrow must yield there; Linux and Windows have no such default.
+    // Evaluated once at load: UA-CH uses "macOS" / "Windows" / "Linux"; the UA
+    // fallback looks for Macintosh / OS X / iOS markers. Both paths are tested.
     const isAppleOS = (() => {
       if (typeof navigator === 'undefined') return false
       const platform = navigator.userAgentData?.platform
@@ -367,8 +369,9 @@ window.__ModuleLoader__.load({
         const { handled, error } = step(direction)
         if (error) {
           console.warn(`dsh-history-nav: navigation failed (${event.key})`, error)
-          // Keep the existing stack; clear transient failure state and record
-          // the current location so an unexpected throw does not erase history.
+          // Keep the existing stack; clear all retry counters so stale
+          // transient state from the failed step cannot affect the next
+          // navigation, and record the current location so history survives.
           lookupFailures.clear()
           scheduleRecord()
         }

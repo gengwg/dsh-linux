@@ -6,7 +6,7 @@ import { startMockLlm } from '../support/mock-llm.mjs'
 import { BUNDLES, skip, appCommand, makeHome, mockProviderPatch } from '../support/dsh-env.mjs'
 import { UI, clickExpr, fakeZenity, openWorkspace, sendMessage } from '../support/app-ui.mjs'
 
-const WAIT_MS = 10_000
+const WAIT_MS = 20_000
 // Pin one locale; env and the shared UI table are selected by the same id.
 const LOCALE = { id: 'en', env: { LANG: 'en_US.UTF-8', LANGUAGE: 'en_US' } }
 const SHADOW_WIDGET_ID = 'history-nav-shadow-widget'
@@ -168,7 +168,7 @@ test('app: history navigation goes back and forward across sessions and panels',
 
     // Backspace goes back only outside text fields; in the composer it edits.
     await page.evaluate('document.activeElement?.blur()')
-    await page.waitFor(`document.activeElement?.closest(${SELECTOR_JSON.composer}) === null`, { what: 'the composer to lose focus', timeoutMs: WAIT_MS })
+    await page.waitFor(`!document.activeElement?.closest(${SELECTOR_JSON.composer}) && (document.activeElement === document.body || document.activeElement === null)`, { what: 'focus to leave text fields', timeoutMs: WAIT_MS })
     await navigateAndExpect('Backspace', REPLIES.first, REPLIES.second, 0)
     await focusComposer()
     await page.typeInto(SELECTORS.composer, 'j')

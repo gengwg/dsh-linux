@@ -145,6 +145,16 @@ test('Alt+Arrows work from the composer on Linux and yield to word movement on A
     assert.equal(modern.press('ArrowLeft', { editing: true }), false)
     assert.equal(modern.opened.length, 0)
   } finally { modern.dispose() }
+
+  // UA-CH Windows wins even if the UA string would look Apple.
+  const windows = setup({ sessions: ['a', 'b'], current: 'a', platform: 'MacIntel', userAgentDataPlatform: 'Windows' })
+  try {
+    await windows.flush()
+    windows.openSession('b')
+    await windows.flush()
+    assert.equal(windows.press('ArrowLeft', { editing: true }), true)
+    assert.deepEqual(windows.opened.at(-1), ['session', 'a'])
+  } finally { windows.dispose() }
 })
 
 test('dialogs, menus, and terminals suppress navigation', async () => {
