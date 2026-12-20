@@ -211,6 +211,10 @@ test('app: a legacy settings.yaml model pin is migrated before the catalog loads
         lastError = response.result?.error ?? response
         return undefined
       }
+      if (!Array.isArray(response.result.value)) {
+        lastError = response.result.value
+        return undefined
+      }
       const ids = new Set(response.result.value.map((model) => model.id))
       missing = migratedIds.filter((id) => !ids.has(id))
       return missing.length ? undefined : response
