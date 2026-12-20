@@ -255,11 +255,11 @@ test('persistent lookup failures drop the entry after bounded retries', async ()
     await s.flush()
 
     s.setSlotsError(true)
-    assert.equal(s.press('ArrowRight'), false)
-    assert.equal(s.press('ArrowRight'), false)
-    assert.equal(s.press('ArrowRight'), false)
+    for (let attempt = 0; attempt < s.constants.MAX_LOOKUP_FAILURES; attempt += 1) {
+      assert.equal(s.press('ArrowRight'), false)
+    }
     s.setSlotsError(false)
-    // The panel entry was dropped after the third failed lookup and is not
+    // The panel entry was dropped after the bounded failures and is not
     // silently restored once the registry recovers.
     assert.equal(s.press('ArrowRight'), false)
   } finally { s.dispose() }

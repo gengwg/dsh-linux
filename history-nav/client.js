@@ -321,6 +321,7 @@ window.__ModuleLoader__.load({
       inject: ['sessions', 'workspaces', 'uiWorkspace', 'layout', 'slots'],
       apply,
       selectors: { OVERLAY, MENU, EDITING, TERMINAL, INTERACTIVE },
+      constants: { MAX_ENTRIES, MAX_LOOKUP_FAILURES },
     }
   },
 })

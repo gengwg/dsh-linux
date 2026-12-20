@@ -84,6 +84,7 @@ export function setup({
   const previousDocument = globalThis.document
   const disposers = []
   let selectors
+  let constants
   let openCalls = 0
   try {
     globalThis.document = {
@@ -102,6 +103,7 @@ export function setup({
       removeEventListener(type, fn) { if (listeners.get(type) === fn) listeners.delete(type) },
     }, { navigator: userAgentDataPlatform === undefined ? { platform } : { platform, userAgentData: { platform: userAgentDataPlatform } } })
     selectors = exports.selectors
+    constants = exports.constants
     const ctx = {
       effect(fn) {
         const dispose = fn()
@@ -218,6 +220,7 @@ export function setup({
     opened,
     panelCalls,
     listeners,
+    constants,
     dispose() {
       const errors = []
       try {
