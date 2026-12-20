@@ -135,6 +135,17 @@ test('a regular legacy settings.yaml loses only its OpenRouter pin before import
   assert.equal(migrateImportedModelList({ dshHome, runtimeDir }), false)
 })
 
+test('a malformed profile patch is left untouched and not re-checked', (t) => {
+  const broken = '- id: llm-pi-ai\n  config: [\n'
+  const dshHome = stage(t, {
+    'profiles/linux/cordis.patch.yml': broken,
+    'settings.yaml.imported': LEGACY,
+  })
+  assert.equal(migrateImportedModelList({ dshHome, runtimeDir }), false)
+  assert.equal(readFileSync(join(dshHome, 'profiles/linux/cordis.patch.yml'), 'utf8'), broken)
+  assert.equal(existsSync(join(dshHome, 'profiles/linux', marker)), true)
+})
+
 test('symlinked settings files are not rewritten', (t) => {
   const dshHome = stage(t, { 'profiles/linux/cordis.patch.yml': PROFILE })
   const target = join(dshHome, 'dotfiles/settings.yaml')

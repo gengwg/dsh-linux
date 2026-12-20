@@ -132,8 +132,10 @@ export function migrateImportedModelList({ dshHome, runtimeDir }) {
               writeAtomic(patchPath, String(doc), patchStat.mode & 0o777)
               changed = true
             }
-            markMigrated(markerPath)
           }
+          // Rewrite first, then mark: a crash between them only replays a no-op
+          // comparison next launch. A malformed patch is not ours to fix or re-parse.
+          markMigrated(markerPath)
         }
       }
     }
