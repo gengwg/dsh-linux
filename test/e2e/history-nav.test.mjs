@@ -10,6 +10,11 @@ const WAIT_MS = 10_000
 // Pin one locale; env and the shared UI table are selected by the same id.
 const LOCALE = { id: 'en', env: { LANG: 'en_US.UTF-8', LANGUAGE: 'en_US' } }
 const SHADOW_WIDGET_ID = 'history-nav-shadow-widget'
+const REPLIES = Object.freeze({
+  first: "HISTORY-FIRST-REPLY",
+  second: "HISTORY-SECOND-REPLY",
+  third: "HISTORY-THIRD-REPLY",
+})
 const SELECTORS = Object.freeze({
   composer: '[data-composer-input]',
   flow: '[data-conversation-content] [data-chat-flow]',
@@ -27,9 +32,9 @@ test('app: history navigation goes back and forward across sessions and panels',
   let app
   try {
     llm = await startMockLlm({ rules: [
-      { when: 'first history message', reply: { text: 'HISTORY-FIRST-REPLY' } },
-      { when: 'second history message', reply: { text: 'HISTORY-SECOND-REPLY' } },
-      { when: 'third history message', reply: { text: 'HISTORY-THIRD-REPLY' } },
+      { when: 'first history message', reply: { text: REPLIES.first } },
+      { when: 'second history message', reply: { text: REPLIES.second } },
+      { when: 'third history message', reply: { text: REPLIES.third } },
     ] })
     h = makeHome({ bundles: BUNDLES, patch: mockProviderPatch(llm.url), files: { 'proj/README.md': 'hello\n' } })
     h.markSetupDone()
@@ -47,7 +52,7 @@ test('app: history navigation goes back and forward across sessions and panels',
       await page.waitFor(`${visible(present)} && !${visible(absent)}`, { what: `${present} to be the current conversation`, timeoutMs: WAIT_MS })
     }
     const blankSession = async (what) => {
-      await page.waitFor(`${composer} !== null && ${composer}.innerText.trim() === '' && !${visible('HISTORY-FIRST-REPLY')} && !${visible('HISTORY-SECOND-REPLY')} && !${visible('HISTORY-THIRD-REPLY')}`, { what, timeoutMs: WAIT_MS })
+      await page.waitFor(`${composer} !== null && ${composer}.innerText.trim() === '' && !${visible(REPLIES.first)} && !${visible(REPLIES.second)} && !${visible(REPLIES.third)}`, { what, timeoutMs: WAIT_MS })
     }
     const pressKey = (key, modifiers = 0) => {
       const { key: name, code, keyCode } = KEYS[key]
@@ -57,7 +62,7 @@ test('app: history navigation goes back and forward across sessions and panels',
       await pressKey(key, modifiers)
       await expectCurrent(present, absent)
     }
-    const pressIgnored = async (key, present, absent) => {
+    const pressIgnored = async (key, present, absent, modifiers = MODIFIERS.ALT) => {
       let primaryError
       try {
         await page.evaluate(`(() => {
@@ -91,7 +96,7 @@ test('app: history navigation goes back and forward across sessions and panels',
             throw error
           }
         }
-        await pressKey(key, MODIFIERS.ALT)
+        await pressKey(key, modifiers)
         await waitForState('window.__historyNavKey.seen === true', `${key} to reach the window (not swallowed upstream)`)
         await waitForState('window.__historyNavKey.settled === true', `${key} to settle at the window (a handler may have stopped propagation)`)
         // The bubble listener runs after the plugin's bubble-phase handler and
@@ -140,37 +145,37 @@ test('app: history navigation goes back and forward across sessions and panels',
     const settingsOpen = `document.querySelector(${SELECTOR_JSON.settings}) !== null`
 
     await sendMessage(page, 'first history message')
-    await page.waitFor(visible('HISTORY-FIRST-REPLY'), { what: 'the first reply', timeoutMs: WAIT_MS })
+    await page.waitFor(visible(REPLIES.first), { what: 'the first reply', timeoutMs: WAIT_MS })
     await focusComposer()
     await pressKey('KeyN', MODIFIERS.CTRL)
     await blankSession('a second blank session')
     await sendMessage(page, 'second history message')
-    await page.waitFor(visible('HISTORY-SECOND-REPLY'), { what: 'the second reply', timeoutMs: WAIT_MS })
+    await page.waitFor(visible(REPLIES.second), { what: 'the second reply', timeoutMs: WAIT_MS })
 
     // A dialog owns its keys: Alt+Left must not navigate behind Settings.
     await focusComposer()
     await pressKey('Comma', MODIFIERS.CTRL)
     await page.waitFor(settingsOpen, { what: 'Ctrl+, to open Settings', timeoutMs: WAIT_MS })
     await page.waitFor(`document.activeElement?.closest(${SELECTOR_JSON.settings}) !== null`, { what: 'focus inside Settings', timeoutMs: WAIT_MS })
-    await pressIgnored('ArrowLeft', 'HISTORY-SECOND-REPLY', 'HISTORY-FIRST-REPLY')
+    await pressIgnored('ArrowLeft', REPLIES.second, REPLIES.first)
     await pressKey('Escape')
     await page.waitFor(`!(${settingsOpen})`, { what: 'Settings to close', timeoutMs: WAIT_MS })
 
     // Alt+Left from the focused composer goes back; Alt+Right returns.
     await focusComposer()
-    await navigateAndExpect('ArrowLeft', 'HISTORY-FIRST-REPLY', 'HISTORY-SECOND-REPLY')
-    await navigateAndExpect('ArrowRight', 'HISTORY-SECOND-REPLY', 'HISTORY-FIRST-REPLY')
+    await navigateAndExpect('ArrowLeft', REPLIES.first, REPLIES.second)
+    await navigateAndExpect('ArrowRight', REPLIES.second, REPLIES.first)
 
     // Backspace goes back only outside text fields; in the composer it edits.
     await page.evaluate('document.activeElement?.blur()')
     await page.waitFor(`document.activeElement?.closest(${SELECTOR_JSON.composer}) === null`, { what: 'the composer to lose focus', timeoutMs: WAIT_MS })
-    await navigateAndExpect('Backspace', 'HISTORY-FIRST-REPLY', 'HISTORY-SECOND-REPLY', 0)
+    await navigateAndExpect('Backspace', REPLIES.first, REPLIES.second, 0)
     await focusComposer()
     await page.typeInto(SELECTORS.composer, 'j')
     await page.waitFor(`${composer}.innerText.trim() === 'j'`, { what: 'a sentinel draft', timeoutMs: WAIT_MS })
     await pressKey('Backspace')
     await page.waitFor(`${composer}.innerText.trim() === ''`, { what: 'Backspace to clear the draft', timeoutMs: WAIT_MS })
-    await expectCurrent('HISTORY-FIRST-REPLY', 'HISTORY-SECOND-REPLY')
+    await expectCurrent(REPLIES.first, REPLIES.second)
 
     // Backspace inside a focused shadow-DOM widget yields to the widget.
     let shadowError
@@ -187,8 +192,7 @@ test('app: history navigation goes back and forward across sessions and panels',
         button.focus()
       })()`)
       await page.waitFor(`document.getElementById(${SHADOW_WIDGET_JSON})?.shadowRoot?.activeElement?.textContent === 'shadow widget'`, { what: 'focus on the button inside the shadow widget', timeoutMs: WAIT_MS })
-      await pressKey('Backspace')
-      await expectCurrent('HISTORY-FIRST-REPLY', 'HISTORY-SECOND-REPLY')
+      await pressIgnored('Backspace', REPLIES.first, REPLIES.second, 0)
     } catch (error) {
       shadowError = error
     }
@@ -213,22 +217,22 @@ test('app: history navigation goes back and forward across sessions and panels',
     await page.waitFor(panelOpen, { what: 'the Plugins panel', timeoutMs: WAIT_MS })
     await pressKey('ArrowLeft', MODIFIERS.ALT)
     await page.waitFor(`!(${panelOpen})`, { what: 'Alt+Left to leave the Plugins panel', timeoutMs: WAIT_MS })
-    await expectCurrent('HISTORY-FIRST-REPLY', 'HISTORY-SECOND-REPLY')
+    await expectCurrent(REPLIES.first, REPLIES.second)
     await pressKey('ArrowRight', MODIFIERS.ALT)
     await page.waitFor(panelOpen, { what: 'Alt+Right to return to the Plugins panel', timeoutMs: WAIT_MS })
     await pressKey('ArrowLeft', MODIFIERS.ALT)
     await page.waitFor(`!(${panelOpen})`, { what: 'Alt+Left to leave the panel again', timeoutMs: WAIT_MS })
-    await expectCurrent('HISTORY-FIRST-REPLY', 'HISTORY-SECOND-REPLY')
+    await expectCurrent(REPLIES.first, REPLIES.second)
 
     // At the oldest entry Alt+Left is a no-op; a new session truncates forward history.
     await focusComposer()
-    await pressIgnored('ArrowLeft', 'HISTORY-FIRST-REPLY', 'HISTORY-SECOND-REPLY')
+    await pressIgnored('ArrowLeft', REPLIES.first, REPLIES.second)
     await pressKey('KeyN', MODIFIERS.CTRL)
     await blankSession('a third blank session')
     await sendMessage(page, 'third history message')
-    await page.waitFor(visible('HISTORY-THIRD-REPLY'), { what: 'the third reply', timeoutMs: WAIT_MS })
-    await pressIgnored('ArrowRight', 'HISTORY-THIRD-REPLY', 'HISTORY-FIRST-REPLY')
-    await navigateAndExpect('ArrowLeft', 'HISTORY-FIRST-REPLY', 'HISTORY-THIRD-REPLY')
+    await page.waitFor(visible(REPLIES.third), { what: 'the third reply', timeoutMs: WAIT_MS })
+    await pressIgnored('ArrowRight', REPLIES.third, REPLIES.first)
+    await navigateAndExpect('ArrowLeft', REPLIES.first, REPLIES.third)
   } finally {
     try {
       await app?.kill()

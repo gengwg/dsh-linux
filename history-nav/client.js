@@ -27,6 +27,7 @@ window.__ModuleLoader__.load({
       '[role="menu"]', '[data-menu-popup]',
     ])
     const VISIBLE_MENU = `${MENU}:not([hidden]):not([aria-hidden="true"])`
+    const TERMINAL = '.xterm'
     const EDITING = joinSelectors([
       // native text entry
       'input', 'textarea', 'select',
@@ -35,9 +36,8 @@ window.__ModuleLoader__.load({
       // rich text editors
       '[contenteditable="true"]', '[contenteditable=""]', '[contenteditable="plaintext-only"]',
       // terminal
-      '.xterm',
+      TERMINAL,
     ])
-    const TERMINAL = '.xterm'
     // Backspace is only ours on plain surfaces; buttons, links, ARIA widgets,
     // drawn controls and custom tab stops may use it for their own actions.
     const INTERACTIVE = joinSelectors([
@@ -404,6 +404,8 @@ window.__ModuleLoader__.load({
       name: 'dsh-history-nav',
       inject: ['sessions', 'workspaces', 'uiWorkspace', 'layout', 'slots'],
       apply,
+      // Consumed by history-nav/test/harness.mjs so selector/constant
+      // contracts are not duplicated in tests.
       selectors: { OVERLAY, MENU, VISIBLE_MENU, EDITING, TERMINAL, INTERACTIVE },
       constants: { MAX_ENTRIES, MAX_LOOKUP_FAILURES },
     }

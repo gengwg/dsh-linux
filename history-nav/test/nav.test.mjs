@@ -578,11 +578,21 @@ test('a lookup-delete throw is tolerated and navigation still completes', async 
 })
 
 test('disposal cancels a pending record microtask', async () => {
-  const s = setup({ sessions: ['a'], current: 'a' })
+  const s = setup({ sessions: ['a', 'b'], current: 'a' })
+  s.openSession('b')
   const snapshotsBefore = s.snapshotCalls.length
   s.dispose()
   await s.flush()
   assert.equal(s.snapshotCalls.length, snapshotsBefore)
+
+  // Control: the same queued change records a snapshot when not disposed.
+  const live = setup({ sessions: ['a', 'b'], current: 'a' })
+  try {
+    live.openSession('b')
+    const before = live.snapshotCalls.length
+    await live.flush()
+    assert.equal(live.snapshotCalls.length, before + 1)
+  } finally { live.dispose() }
 })
 
 test('disposal still removes the listener when a disposer throws', async () => {
