@@ -11,18 +11,12 @@ import { launchApp, appMainPid, MODIFIERS, ARROW_KEY_CODES } from '../support/cd
 import { startMockLlm, mainAgentRequests } from '../support/mock-llm.mjs'
 import { BUNDLES, skip, appCommand, have, makeHome, mockProviderPatch, runtimeDir } from '../support/dsh-env.mjs'
 import { fakeZenity, clickExpr, dismissNotice, openWorkspace, UI, assertPortalRequest, readJsonl } from '../support/app-ui.mjs'
+import { keyringSeed as makeKeyringSeed } from '../support/keyring.mjs'
 import { PORTAL_TIMEOUT_MESSAGE, PORTAL_TIMEOUT_MS } from '../../shell/src/external-link.js'
 import { startPortalFixture } from '../support/desktop-portal.mjs'
 import { assertProcessStopped } from '../support/process.mjs'
 
-const keyringSeed = [
-  'mkdir -p "$XDG_DATA_HOME/keyrings"',
-  'printf "[keyring]\\ndisplay-name=Login\\nctime=0\\nmtime=0\\nlock-on-idle=false\\nlock-after=false\\n" > "$XDG_DATA_HOME/keyrings/login.keyring"',
-  'echo login > "$XDG_DATA_HOME/keyrings/default"',
-  'printf "" | gnome-keyring-daemon --unlock --components=secrets >/dev/null 2>&1',
-  'echo "$DBUS_SESSION_BUS_ADDRESS" > "$HOME/bus-address"',
-  'exec "$@"',
-].join('; ')
+const keyringSeed = makeKeyringSeed('echo "$DBUS_SESSION_BUS_ADDRESS" > "$HOME/bus-address"')
 
 test('app: Ctrl+N starts a new session, also from the message box', { skip }, async () => {
   const llm = await startMockLlm({ rules: [

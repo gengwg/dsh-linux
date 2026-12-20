@@ -8,11 +8,14 @@ import { launchApp } from '../test/support/cdp.mjs'
 import { startMockLlm } from '../test/support/mock-llm.mjs'
 import { approveImports, have, makeHome, mockProviderPatch } from '../test/support/dsh-env.mjs'
 import { clickExpr, fakeZenity, openWorkspace, sendMessage } from '../test/support/app-ui.mjs'
+import { keyringSeed } from '../test/support/keyring.mjs'
+import settings from '../plugins/src/settings.cjs'
 
 const repo = resolve(import.meta.dirname, '..')
 const out = join(repo, 'docs/screenshots')
 const fixture = join(repo, 'test/support/mcp-fixture.mjs')
 const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux-bundle']
+const ENGLISH = { LANG: 'en_US.UTF-8', LANGUAGE: 'en_US' }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 mkdirSync(out, { recursive: true })
 
@@ -24,17 +27,13 @@ async function shoot(page, name) {
 }
 
 const keyringTools = ['dbus-run-session', 'gnome-keyring-daemon', 'secret-tool', 'xvfb-run']
-if (!keyringTools.every(have)) throw new Error(`screenshots need ${keyringTools.join(', ')}`)
+if (!keyringTools.every(have)) {
+  throw new Error(`screenshots need ${keyringTools.join(', ')}; install xvfb dbus-x11 gnome-keyring libsecret-tools`)
+}
 
-// A private keyring, so the first-run page is the same on a desktop and in CI.
-const keyringSeed = [
-  'mkdir -p "$XDG_DATA_HOME/keyrings"',
-  'printf "[keyring]\\ndisplay-name=Login\\nctime=0\\nmtime=0\\nlock-on-idle=false\\nlock-after=false\\n" > "$XDG_DATA_HOME/keyrings/login.keyring"',
-  'echo login > "$XDG_DATA_HOME/keyrings/default"',
-  'printf "" | gnome-keyring-daemon --unlock --components=secrets >/dev/null || { echo "gnome-keyring-daemon failed to start" >&2; exit 1; }',
+const keyringSetup = keyringSeed(
   'printf probe | secret-tool store --label=dsh-screenshot-probe app dsh-linux-screenshot kind probe >/dev/null && [ "$(secret-tool lookup app dsh-linux-screenshot kind probe)" = probe ] || { echo "keyring probe failed" >&2; exit 1; }',
-  'exec "$@"',
-].join('; ')
+)
 
 const files = {
   'proj/.git/HEAD': 'ref: refs/heads/main\n',
@@ -56,7 +55,7 @@ const files = {
   for (const k of ['DISPLAY', 'DBUS_SESSION_BUS_ADDRESS', 'OPENROUTER_API_KEY', 'DEEPSEEK_API_KEY', 'ANTHROPIC_API_KEY']) delete env[k]
   const app = await launchApp({
     env,
-    wrap: ['dbus-run-session', '--', 'sh', '-c', keyringSeed, 'sh', 'xvfb-run', '-a', '-s', '-screen 0 1440x920x24'],
+    wrap: ['dbus-run-session', '--', 'sh', '-c', keyringSetup, 'sh', 'xvfb-run', '-a', '-s', '-screen 0 1440x920x24'],
   })
   try {
     const setup = await app.attach((u) => u.endsWith('/ui/setup.html'))
@@ -82,7 +81,7 @@ const files = {
   writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true, mcpImports: await approveImports(h, ['chat']) }))
   const env = {
     ...h.env(), PATH: fakeZenity(h), FIXTURE_LOG: join(h.home, 'fixture.jsonl'),
-    DSH_LINUX_CREDENTIALS_OVERRIDE: 'file', LANG: 'en_US.UTF-8', LANGUAGE: 'en_US',
+    DSH_LINUX_CREDENTIALS_OVERRIDE: 'file', ...ENGLISH,
   }
   delete env.DISPLAY
   const app = await launchApp({ env })
@@ -141,18 +140,19 @@ const files = {
 `
   const h = makeHome({ bundles: BUNDLES, patch, files: { 'proj/README.md': 'hello\n' } })
   mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
+  const favorites = settings.validateModelFavoritesSettings({
+    favorites: [
+      { provider: 'demo-openrouter', model: 'deepseek-v4.1-flash' },
+      { provider: 'demo-anthropic', model: 'claude-sonnet-4.5' },
+    ],
+  })
   writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({
     setupDone: true,
-    modelFavorites: {
-      favorites: [
-        { provider: 'demo-openrouter', model: 'deepseek-v4.1-flash' },
-        { provider: 'demo-anthropic', model: 'claude-sonnet-4.5' },
-      ],
-    },
+    modelFavorites: favorites,
   }))
   const env = {
     ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file',
-    LANG: 'en_US.UTF-8', LANGUAGE: 'en_US',
+    ...ENGLISH,
   }
   delete env.DISPLAY
   const app = await launchApp({ env })
@@ -164,11 +164,11 @@ const files = {
     const trigger = `[...document.querySelectorAll('button')].find((button) => (button.getAttribute('aria-label') || '').includes('Select model'))`
     await page.evaluate(`(${trigger}).click()`)
     await page.waitFor('!!document.querySelector("[data-model-menu]")', { what: 'the model menu' })
-    const favoritesRow = `[...document.querySelectorAll('[data-model-menu] [role=menuitem]')].find((row) => row.innerText.includes('Favorite models'))`
-    await page.waitFor(`!!(${favoritesRow})`, { what: 'the Favorite models entry' })
-    await page.evaluate(`(${favoritesRow}).click()`)
-    await page.waitFor('document.querySelector("[data-model-menu]")?.getAttribute("aria-label") === "Favorite models"', { what: 'the Favorite models pane' })
-    await page.waitFor('document.querySelectorAll("[data-model-menu] [role=menuitemradio]").length === 2', { what: 'the favorite models' })
+    const favoritesEntry = '[data-model-menu] [data-dsh-linux-favorites-count]'
+    await page.waitFor(`!!document.querySelector(${JSON.stringify(favoritesEntry)})`, { what: 'the Favorite models entry' })
+    await page.evaluate(`document.querySelector(${JSON.stringify(favoritesEntry)}).click()`)
+    await page.waitFor('!!document.querySelector("[data-model-menu] [data-dsh-linux-favorites-view=favorites]")', { what: 'the Favorite models pane' })
+    await page.waitFor('document.querySelectorAll("[data-model-menu] button[role=menuitemradio][data-dsh-linux-favorite-model]").length === 2', { what: 'the favorite models' })
     await shoot(page, 'model-favorites.png')
   } finally {
     await app.kill()
