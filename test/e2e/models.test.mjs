@@ -17,6 +17,11 @@ const appCommand = process.env.DSH_LINUX_APP ? [process.env.DSH_LINUX_APP] : und
 // Only the built-in catalog is under test: scripts/patch-openrouter-models.mjs adds this model
 // (display name 'DeepSeek: DeepSeek V4.1 Flash 1214'); without the patch the picker never lists it.
 const modelId = 'deepseek/deepseek-v4.1-flash-1214'
+// Shipped pi-ai catalog ids that the migration must expose again; 1214 comes from the app patch.
+const migratedIds = ['moonshotai/kimi-k3.1-pro', '~moonshotai/kimi-pro-latest', modelId]
+// File names owned by dsh's one-time legacy import and shell/src/model-migration.js.
+const IMPORTED = 'settings.yaml.imported'
+const BACKUP = 'settings.yaml.bak'
 
 // Add the page text to a failure so a missing control is diagnosable.
 async function withVisibleText(page, run) {
@@ -36,6 +41,34 @@ function clickDialogButton(label) {
     button.click()
     return true
   })()`
+}
+
+async function waitForText(path, includes, what, timeoutMs = 15_000) {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    if (existsSync(path)) {
+      const text = readFileSync(path, 'utf8')
+      if (text.includes(includes)) return text
+    }
+    await new Promise((r) => setTimeout(r, 100))
+  }
+  throw new Error(`timed out waiting for ${what} in ${path}`)
+}
+
+async function discoverModels(page) {
+  return page.evaluate(`(async () => {
+    const response = await fetch('api/llm/discoverModels', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        type: 'client-request',
+        rpcId: crypto.randomUUID(),
+        method: 'llm/discoverModels',
+        payload: { args: { settingsNs: 'llm-pi-ai', request: { provider: 'openrouter' } } },
+      }),
+    })
+    return await response.json()
+  })()`)
 }
 
 test('app: OpenRouter 1214 is available and model edits Apply', { skip }, async () => {
@@ -127,46 +160,24 @@ test('app: a legacy settings.yaml model pin is migrated before the catalog loads
   try {
     const page = await app.attach((url) => url.startsWith('http://127.0.0.1'))
     await openWorkspace(page)
-    let imported = ''
-    for (let i = 0; i < 100 && !imported; i++) {
-      const path = join(h.dshHome, 'settings.yaml.imported')
-      if (existsSync(path)) imported = readFileSync(path, 'utf8')
-      else await new Promise((r) => setTimeout(r, 100))
-    }
-    assert.ok(imported, 'dsh never imported the legacy settings.yaml')
+    const imported = await waitForText(join(h.dshHome, IMPORTED), 'llm-pi-ai', 'the one-time legacy import')
     assert.doesNotMatch(imported, /models:/)
-    assert.match(readFileSync(join(h.dshHome, 'settings.yaml.bak'), 'utf8'), /models:/)
-    let saved = ''
-    for (let i = 0; i < 100 && !saved.includes('llm-pi-ai'); i++) {
-      saved = readFileSync(join(h.dir, 'cordis.patch.yml'), 'utf8')
-      if (!saved.includes('llm-pi-ai')) await new Promise((r) => setTimeout(r, 100))
-    }
+    assert.match(readFileSync(join(h.dshHome, BACKUP), 'utf8'), /models:/)
+    const saved = await waitForText(join(h.dir, 'cordis.patch.yml'), 'llm-pi-ai', 'the imported profile row')
     assert.match(saved, /llm-pi-ai/)
     assert.doesNotMatch(saved, /models:/)
-    let response
-    let ids = new Set()
-    for (let i = 0; i < 50; i++) {
-      response = await page.evaluate(`(async () => {
-        const response = await fetch('api/llm/discoverModels', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({
-            type: 'client-request',
-            rpcId: 'legacy-model-check',
-            method: 'llm/discoverModels',
-            payload: { args: { settingsNs: 'llm-pi-ai', request: { provider: 'openrouter' } } },
-          }),
-        })
-        return await response.json()
-      })()`)
-      ids = new Set(response.result?.ok ? response.result.value.map((model) => model.id) : [])
-      if (ids.has('moonshotai/kimi-k3.1-pro') && ids.has('deepseek/deepseek-v4.1-flash-1214')) break
+    const deadline = Date.now() + 10_000
+    let discovery
+    let missing = migratedIds
+    while (Date.now() < deadline) {
+      discovery = await discoverModels(page)
+      const ids = new Set(discovery.result?.ok ? discovery.result.value.map((model) => model.id) : [])
+      missing = migratedIds.filter((id) => !ids.has(id))
+      if (!missing.length) break
       await new Promise((r) => setTimeout(r, 200))
     }
-    assert.equal(response.result?.ok, true, JSON.stringify(response).slice(0, 500))
-    for (const id of ['moonshotai/kimi-k3.1-pro', '~moonshotai/kimi-pro-latest', 'deepseek/deepseek-v4.1-flash-1214']) {
-      assert.ok(ids.has(id), `${id} missing from the migrated OpenRouter catalog`)
-    }
+    assert.equal(discovery.result?.ok, true, JSON.stringify(discovery).slice(0, 500))
+    assert.deepEqual(missing, [], 'models missing from the migrated OpenRouter catalog')
   } finally {
     await app.kill()
     h.cleanup()
