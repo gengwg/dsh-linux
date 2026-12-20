@@ -157,6 +157,21 @@ test('a file credential still counts when the keyring is selected', async () => 
   } finally { rmSync(home, { recursive: true, force: true }) }
 })
 
+test('a keyring helper closing stdin early rejects without crashing', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'setup-keyring-early-exit-'))
+  const bin = join(home, 'bin')
+  const path = process.env.PATH
+  mkdirSync(bin)
+  writeFileSync(join(bin, 'secret-tool'), '#!/bin/sh\nhead -c 1 >/dev/null\nexit 1\n', { mode: 0o755 })
+  process.env.PATH = `${bin}:${path}`
+  try {
+    await assert.rejects(setup.keyringStore('ref', 'DSH_LINUX_TEST_EARLY_EXIT', 'x'.repeat(1024 * 1024)), /could not save to the keyring/)
+  } finally {
+    process.env.PATH = path
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
 test('an unusable glab rejects setup before settings or other credentials are written', async () => {
   const home = mkdtempSync(join(tmpdir(), 'setup-glab-missing-'))
   const env = { HOME: home, XDG_CONFIG_HOME: join(home, '.config') }
