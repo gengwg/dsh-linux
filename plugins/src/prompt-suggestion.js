@@ -27,6 +27,7 @@ export const PROMPT_SUGGESTION_LIMITS = Object.freeze({
 export const PROMPT_SUGGESTION_MIN_INTERVAL_MS = 2000
 
 const DEFAULT_SEAMS = { BlockAssembler, createUserMessage, extractTextContent, deadline }
+export const PROMPT_SUGGESTION_SYSTEM_MARKER = 'coding-assistant conversation'
 const MAX_REQUEST_BODY_BYTES = 4096
 const MAX_HINT_SOURCE_CODE_POINTS = 400
 const LAST_REQUEST_PRUNE_THRESHOLD = 512
@@ -105,7 +106,7 @@ export function cleanHint(raw, maxChars = PROMPT_SUGGESTION_LIMITS.maxHintChars)
 
 export function systemInstruction(workspace, maxChars) {
   const lines = [
-    'You suggest what the user might type next in a coding-assistant conversation.',
+    `You suggest what the user might type next in a ${PROMPT_SUGGESTION_SYSTEM_MARKER}.`,
     `Write one concrete ready-to-send next message from the user, in the language of the conversation, under ${maxChars} characters.`,
     'Return exactly one line of plain text with no quotes, markdown, list markers or explanation.',
     'Prefer continuing the work in progress (verify a change, run its test, fix a failure, commit) over inventing new work.',
@@ -138,6 +139,11 @@ export async function generatePromptSuggestion(deps, options) {
   let budget
   try {
     budget = seams.deadline(options.signal, limits.timeoutMs, 'PROMPT_SUGGESTION_TIMEOUT')
+    if (typeof budget?.[Symbol.dispose] !== 'function') {
+      const error = new TypeError('prompt suggestion deadline seam returned a non-disposable deadline')
+      error.code = 'INVALID_DEADLINE_SEAM'
+      throw error
+    }
     const call = await deps.llm.prepareCall({
       ...options.route,
       maxTokens: limits.maxOutputTokens,
@@ -169,14 +175,12 @@ export async function generatePromptSuggestion(deps, options) {
     if (hint === '') return { ok: false, reason: finish.kind === 'stop' ? 'empty' : `finish-${finish.kind}` }
     return { ok: true, hint }
   } catch (error) {
+    if (error?.code === 'INVALID_DEADLINE_SEAM') throw error
     if (typeof error?.code === 'string' && error.code !== '') return { ok: false, reason: error.code }
     return { ok: false, reason: error?.name === 'AbortError' ? 'aborted' : 'error' }
   } finally {
-    if (budget !== undefined) {
-      const dispose = budget[Symbol.dispose]
-      if (typeof dispose !== 'function') throw new TypeError('prompt suggestion deadline seam returned a non-disposable deadline')
-      dispose.call(budget)
-    }
+    const dispose = budget?.[Symbol.dispose]
+    if (typeof dispose === 'function') dispose.call(budget)
   }
 }
 

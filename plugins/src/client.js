@@ -369,7 +369,7 @@ window.__ModuleLoader__.load({
       }
     }
 
-    const promptSuggestionErrorText = () => ({ key: 'promptSuggestion.error' })
+    const promptSuggestionErrorKey = 'promptSuggestion.error'
 
     function PromptSuggestionSettingsRow({ api, t }) {
       const [enabled, setEnabled] = React.useState(false)
@@ -395,9 +395,9 @@ window.__ModuleLoader__.load({
           setPromptSuggestionEnabled(next)
           setInitialized(true)
           setInvalidStored(policy?.invalid === true)
-        }).catch((cause) => {
+        }).catch(() => {
           if (!mounted.current || requestId !== requestSeq.current) return
-          setError(promptSuggestionErrorText(cause))
+          setError(promptSuggestionErrorKey)
           setInitialized(false)
         }).finally(() => {
           if (mounted.current) setLoading(false)
@@ -423,9 +423,9 @@ window.__ModuleLoader__.load({
           setPromptSuggestionEnabled(policy.enabled)
           setInvalidStored(false)
           setSaved(true)
-        }).catch((cause) => {
+        }).catch(() => {
           if (!mounted.current || requestId !== requestSeq.current) return
-          setError(promptSuggestionErrorText(cause))
+          setError(promptSuggestionErrorKey)
         }).finally(() => {
           pending.current = false
           if (mounted.current) setSaving(false)
@@ -436,12 +436,15 @@ window.__ModuleLoader__.load({
           h(CompactionText, { title: t('promptSuggestion.title'), description: t('promptSuggestion.description') }),
           h(Switch, { checked: enabled, disabled: loading || saving || !initialized, label: t('promptSuggestion.title'), onChange: update })),
         invalidStored ? h('div', { role: 'alert', style: compactionStyles.error }, t('promptSuggestion.invalidStored')) : null,
-        error ? h('div', { role: 'alert', style: compactionStyles.error }, t(error.key)) : null,
+        error ? h('div', { role: 'alert', style: compactionStyles.error }, t(error)) : null,
         !initialized && error ? h(Button, { variant: 'outline', disabled: loading || saving, onClick: load }, t('promptSuggestion.retry')) : null,
         saved ? h('div', { role: 'status', style: compactionStyles.status }, t('promptSuggestion.saved')) : null,
         loading ? h('div', { style: compactionStyles.status }, t('promptSuggestion.loading')) : null)
     }
 
+    // Upstream dsh-client-ui-conversation composer DOM contract: the dock anchors
+    // inside the composer root, the overlay contains the candidate menu, and the
+    // editor marks active IME composition. Unit tests assert these upstream markers.
     function promptComposerOf(anchor) {
       const root = anchor?.closest?.('[data-composer-dock]')?.parentElement ?? null
       return root === null ? null : { root, composing: root.querySelector?.('[data-composer-composing]') !== null }
@@ -483,6 +486,11 @@ window.__ModuleLoader__.load({
         try { return { ...input.state.getSnapshot(), composing: promptComposerOf(anchor())?.composing === true } }
         catch { return { draft: '', draftRev: -1, phase: 'inert', attachmentIds: [] } }
       }
+      const mark = (state) => {
+        const element = anchor()
+        if (element?.dataset) element.dataset.dshLinuxPromptSuggestionState = state
+      }
+      mark('idle')
       const clearTimer = () => {
         if (timer !== null) { clearTimeoutImpl(timer); timer = null }
       }
@@ -490,23 +498,26 @@ window.__ModuleLoader__.load({
         abort?.abort()
         abort = null
       }
-      function hide() {
-        if (current === null) return
-        current = null
-        show(sessionId, null)
+      function hide(state = 'hidden') {
+        if (current !== null) {
+          current = null
+          show(sessionId, null)
+        }
+        mark(state)
       }
       function display(text) {
         if (!text || stopped || dismissed || !isEnabled()) return
         if (current === text) return
         current = text
         show(sessionId, text)
+        mark('shown')
       }
       function accept() {
         if (current === null) return false
         if (!promptRequestable(snapshot())) { hide(); return false }
         const span = input.actions?.captureInsertion?.()
         if (span === undefined || input.actions?.insertText?.(current, span) !== true) { hide(); return false }
-        hide()
+        hide('accepted')
         cachedText = null
         dismissed = true
         input.focus?.()
@@ -515,6 +526,7 @@ window.__ModuleLoader__.load({
       async function request() {
         if (stopped || !isEnabled() || running !== false || dismissed) return
         if (!promptRequestable(snapshot())) return
+        mark('requesting')
         const controller = new AbortController()
         abort = controller
         try {
@@ -523,14 +535,15 @@ window.__ModuleLoader__.load({
             body: JSON.stringify({ sessionId }), signal: controller.signal,
           })
           if (controller.signal.aborted || stopped || !isEnabled()) return
-          if (!response || response.status !== 200) return
+          if (!response || response.status !== 200) { mark('request-failed'); return }
           const data = await response.json().catch(() => null)
           const text = data && typeof data.hint === 'string' ? data.hint.trim() : ''
-          if (!text || controller.signal.aborted || stopped || !isEnabled()) return
+          if (!text || controller.signal.aborted || stopped || !isEnabled()) { mark('request-failed'); return }
           cachedText = text
           if (running === false && !dismissed && promptRequestable(snapshot())) display(text)
         } catch {
           // Silent by design: a failed suggestion never interrupts the conversation.
+          mark('request-failed')
         } finally {
           if (abort === controller) abort = null
         }
@@ -541,6 +554,7 @@ window.__ModuleLoader__.load({
         if (cachedText !== null) { display(cachedText); return }
         if (requestedEpoch === epoch) return
         requestedEpoch = epoch
+        mark('pending')
         timer = setTimeoutImpl(() => {
           timer = null
           if (stopped || !isEnabled() || running !== false || dismissed || !promptRequestable(snapshot())) return
@@ -571,18 +585,22 @@ window.__ModuleLoader__.load({
           requestedEpoch = -1
           clearTimer()
           abortRequest()
-          hide()
+          hide('running')
         }
         if (previous === true && next === false) {
           observedSettle = true
-          maybeRequest()
+          if (!isEnabled()) mark('disabled')
+          else {
+            mark('settling')
+            maybeRequest()
+          }
         }
       }
       function onEnabled(next) {
         if (next) return
         clearTimer()
         abortRequest()
-        hide()
+        hide('hidden')
       }
       function onKeyDown(event) {
         if (current === null || event.isComposing || event.keyCode === 229) return
@@ -596,7 +614,7 @@ window.__ModuleLoader__.load({
         if (key === 'Escape') {
           dismissed = true
           cachedText = null
-          hide()
+          hide('dismissed')
           return
         }
         if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return
@@ -607,7 +625,7 @@ window.__ModuleLoader__.load({
       }
       function onCompositionStart() {
         if (timer !== null) { clearTimer(); requestedEpoch = -1 }
-        hide()
+        hide('hidden')
       }
       doc.addEventListener('keydown', onKeyDown, true)
       doc.addEventListener('compositionstart', onCompositionStart, true)
@@ -624,7 +642,7 @@ window.__ModuleLoader__.load({
           offState?.()
           offList?.()
           offEnabled?.()
-          hide()
+          hide('idle')
         },
         accept, hide, onRunning, onState,
       }
@@ -946,16 +964,10 @@ window.__ModuleLoader__.load({
       _compactionEn: compactionEn,
       _compactionZh: compactionZh,
       _PromptSuggestionSettingsRow: PromptSuggestionSettingsRow,
-      _PromptSuggestionHost: PromptSuggestionHost,
       _PromptSuggestionGhost: PromptSuggestionGhost,
-      _createPromptSuggestionSettingsApi: createPromptSuggestionSettingsApi,
       _createPromptSuggestionEngine: createPromptSuggestionEngine,
-      _promptRequestable: promptRequestable,
       _promptSuggestionState: promptSuggestionState,
-      _setPromptSuggestionEnabled: setPromptSuggestionEnabled,
       _showPromptHint: showPromptHint,
-      _promptEn: promptEn,
-      _promptZh: promptZh,
       _selectRecent: selectRecent,
       _copyDocumentText: copyDocumentText,
       _createDocumentSourceReader: createDocumentSourceReader,

@@ -163,6 +163,15 @@ function makeEngine(module, fixture) {
   })
 }
 
+test('composer DOM contract attributes exist in the installed upstream client', () => {
+  const bundle = readFileSync(new URL(import.meta.resolve('@deepseek-ai/dsh-client-ui-conversation/client')), 'utf8')
+  for (const attribute of ['data-composer-dock', 'data-composer-overlay', 'data-composer-composing']) {
+    assert.ok(bundle.includes(attribute), `upstream composer must keep ${attribute}`)
+  }
+  const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+  assert.ok(manifest.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-conversation'))
+})
+
 test('apply registers prompt settings, dock anchor and placeholder chain, then disposes', async () => {
   const document = fakeDocument()
   const requests = []

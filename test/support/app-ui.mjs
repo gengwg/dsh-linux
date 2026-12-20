@@ -35,6 +35,7 @@ export const COMPACTION_UI = {
 }
 
 export const PROMPT_SUGGESTION_UI = {
+  anchor: '[data-dsh-linux-prompt-suggestion-anchor]',
   ghost: '[data-dsh-linux-prompt-suggestion="ghost"]',
   settingsSwitch: '[data-dsh-linux-prompt-suggestion="settings"] [role=switch]',
 }

@@ -7,20 +7,18 @@ import { launchApp, MODIFIERS } from '../support/cdp.mjs'
 import { startMockLlm } from '../support/mock-llm.mjs'
 import { skip, appCommand, makeHome, mockProviderPatch } from '../support/dsh-env.mjs'
 import { PROMPT_SUGGESTION_UI, fakeZenity, openWorkspace, readJsonl, sendMessage } from '../support/app-ui.mjs'
+import { PROMPT_SUGGESTION_SYSTEM_MARKER } from '../../plugins/src/prompt-suggestion.js'
 
 const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux-bundle']
 const settingsPath = (h) => join(h.home, '.config/dsh-linux/settings.json')
 const ghostExpr = `document.querySelector(${JSON.stringify(PROMPT_SUGGESTION_UI.ghost)})?.textContent ?? ''`
-const SUGGESTION_SYSTEM_MARKER = 'coding-assistant conversation'
-// The client waits 350ms after a settled turn before requesting, and repeats
-// for one session are blocked for the 2000ms minimum interval. Negative
-// assertions wait past both windows because they have no positive signal.
-const NEGATIVE_SETTLE_WAIT_MS = 2500
+const anchorStateExpr = (state) => `document.querySelector(${JSON.stringify(PROMPT_SUGGESTION_UI.anchor)})?.dataset.dshLinuxPromptSuggestionState === ${JSON.stringify(state)}`
 
 function prepareEnv(h, baseURL) {
   writeFileSync(join(h.dir, 'cordis.patch.yml'), `${mockProviderPatch(baseURL)}\n`)
   mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
   const env = { ...h.env(), LANG: 'en_US.UTF-8', LANGUAGE: 'en_US', PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+  // Run headless with file-backed credentials; no X display is needed under Xvfb.
   delete env.DISPLAY
   return env
 }
@@ -28,7 +26,7 @@ function prepareEnv(h, baseURL) {
 // Suggestion requests are the one-tool-less auxiliary call carrying our
 // system instruction; title and main requests are matched by other rules.
 const isSuggestionRequest = (request) => !Array.isArray(request.tools)
-  && JSON.stringify(request).includes(SUGGESTION_SYSTEM_MARKER)
+  && JSON.stringify(request).includes(PROMPT_SUGGESTION_SYSTEM_MARKER)
 
 async function waitForRequests(path, predicate, timeoutMs = 10000) {
   const deadline = Date.now() + timeoutMs
@@ -56,7 +54,7 @@ test('app: prompt suggestions default off and save from General Settings', { ski
       await openWorkspace(page)
       await sendMessage(page, 'first question')
       await page.waitFor('document.body.innerText.includes("E2E-FIRST-REPLY")', { what: 'the first reply' })
-      await new Promise((resolve) => setTimeout(resolve, NEGATIVE_SETTLE_WAIT_MS))
+      await page.waitFor(anchorStateExpr('disabled'), { what: 'the settled turn to be processed with suggestions disabled' })
       assert.equal(await page.evaluate(ghostExpr), '', 'a disabled prompt suggestion must not show a ghost')
       assert.equal(readJsonl(log).filter(isSuggestionRequest).length, 0, 'a disabled prompt suggestion must not call the model')
 
@@ -106,8 +104,9 @@ test('app: enabled prompt suggestion appears after a turn, Tab accepts it withou
       await page.evaluate(`document.querySelector('[contenteditable=true]').focus()`)
       await page.press('Tab', { code: 'Tab', keyCode: 9 })
       await page.waitFor(`document.querySelector('[contenteditable=true]')?.textContent?.includes('check the next step')`, { what: 'Tab to fill the draft' })
+      await page.waitFor(anchorStateExpr('accepted'), { what: 'the accepted suggestion to settle' })
       await page.waitFor(`${ghostExpr} === ''`, { what: 'the ghost to close after accepting' })
-      await new Promise((resolve) => setTimeout(resolve, NEGATIVE_SETTLE_WAIT_MS))
+      assert.match(await page.evaluate(`document.querySelector('[contenteditable=true]')?.textContent ?? ''`), /check the next step/, 'the accepted suggestion must remain an editable draft')
       assert.equal(readJsonl(log).some((request) => Array.isArray(request.tools) && JSON.stringify(request.messages).includes('check the next step')), false, 'accepting must not submit the suggestion')
       assert.equal(readJsonl(log).filter(isSuggestionRequest).length, 1, 'accepting must not request another suggestion')
     } finally {
