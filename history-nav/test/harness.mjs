@@ -21,7 +21,8 @@ export function loadClient(window, extras = {}) {
 }
 
 export function clientConstants() {
-  return loadClient({}, { document: {} }).exports.constants
+  const noopWindow = { addEventListener() {}, removeEventListener() {} }
+  return loadClient(noopWindow, { document: {} }).exports.constants
 }
 
 function userAgentFor(platform) {

@@ -16,6 +16,10 @@ const SELECTORS = Object.freeze({
   settings: '[data-shortcut-modal="settings"]',
   panel: '[data-global-panel]',
 })
+const SELECTOR_JSON = Object.freeze(Object.fromEntries(
+  Object.entries(SELECTORS).map(([name, selector]) => [name, JSON.stringify(selector)]),
+))
+const SHADOW_WIDGET_JSON = JSON.stringify(SHADOW_WIDGET_ID)
 
 test('app: history navigation goes back and forward across sessions and panels', { skip }, async () => {
   let llm
@@ -36,9 +40,9 @@ test('app: history navigation goes back and forward across sessions and panels',
     await openWorkspace(page, UI[LOCALE.id])
     // Selectors use stable data-* attributes from pinned dsh 0.3.0-rc.4;
     // history-nav/test/upstream.test.mjs guards that upstream still renders them.
-    const composer = `document.querySelector(${JSON.stringify(SELECTORS.composer)})`
+    const composer = `document.querySelector(${SELECTOR_JSON.composer})`
     const focusComposer = () => page.evaluate(`${composer}.focus()`)
-    const visible = (marker) => `[...document.querySelectorAll(${JSON.stringify(SELECTORS.flow)})].some((root) => root.getClientRects().length > 0 && root.innerText.includes(${JSON.stringify(marker)}))`
+    const visible = (marker) => `[...document.querySelectorAll(${SELECTOR_JSON.flow})].some((root) => root.getClientRects().length > 0 && root.innerText.includes(${JSON.stringify(marker)}))`
     const expectCurrent = async (present, absent) => {
       await page.waitFor(`${visible(present)} && !${visible(absent)}`, { what: `${present} to be the current conversation`, timeoutMs: WAIT_MS })
     }
@@ -132,8 +136,8 @@ test('app: history navigation goes back and forward across sessions and panels',
       const clicked = await page.evaluate(clickExpr(label, { exact: true, report: true }))
       assert.ok(clicked.ok, `exact click for "${label}" must succeed: ${JSON.stringify(clicked)}`)
     }
-    const panelOpen = `document.querySelector(${JSON.stringify(SELECTORS.panel)}) !== null`
-    const settingsOpen = `document.querySelector(${JSON.stringify(SELECTORS.settings)}) !== null`
+    const panelOpen = `document.querySelector(${SELECTOR_JSON.panel}) !== null`
+    const settingsOpen = `document.querySelector(${SELECTOR_JSON.settings}) !== null`
 
     await sendMessage(page, 'first history message')
     await page.waitFor(visible('HISTORY-FIRST-REPLY'), { what: 'the first reply', timeoutMs: WAIT_MS })
@@ -147,7 +151,7 @@ test('app: history navigation goes back and forward across sessions and panels',
     await focusComposer()
     await pressKey('Comma', MODIFIERS.CTRL)
     await page.waitFor(settingsOpen, { what: 'Ctrl+, to open Settings', timeoutMs: WAIT_MS })
-    await page.waitFor(`document.activeElement?.closest(${JSON.stringify(SELECTORS.settings)}) !== null`, { what: 'focus inside Settings', timeoutMs: WAIT_MS })
+    await page.waitFor(`document.activeElement?.closest(${SELECTOR_JSON.settings}) !== null`, { what: 'focus inside Settings', timeoutMs: WAIT_MS })
     await pressIgnored('ArrowLeft', 'HISTORY-SECOND-REPLY', 'HISTORY-FIRST-REPLY')
     await pressKey('Escape')
     await page.waitFor(`!(${settingsOpen})`, { what: 'Settings to close', timeoutMs: WAIT_MS })
@@ -159,7 +163,7 @@ test('app: history navigation goes back and forward across sessions and panels',
 
     // Backspace goes back only outside text fields; in the composer it edits.
     await page.evaluate('document.activeElement?.blur()')
-    await page.waitFor(`document.activeElement?.closest(${JSON.stringify(SELECTORS.composer)}) === null`, { what: 'the composer to lose focus', timeoutMs: WAIT_MS })
+    await page.waitFor(`document.activeElement?.closest(${SELECTOR_JSON.composer}) === null`, { what: 'the composer to lose focus', timeoutMs: WAIT_MS })
     await navigateAndExpect('Backspace', 'HISTORY-FIRST-REPLY', 'HISTORY-SECOND-REPLY', 0)
     await focusComposer()
     await page.typeInto(SELECTORS.composer, 'j')
@@ -172,9 +176,9 @@ test('app: history navigation goes back and forward across sessions and panels',
     let shadowError
     try {
       await page.evaluate(`(() => {
-        document.getElementById(${JSON.stringify(SHADOW_WIDGET_ID)})?.remove()
+        document.getElementById(${SHADOW_WIDGET_JSON})?.remove()
         const host = document.createElement('div')
-        host.id = ${JSON.stringify(SHADOW_WIDGET_ID)}
+        host.id = ${SHADOW_WIDGET_JSON}
         const root = host.attachShadow({ mode: 'open' })
         const button = document.createElement('button')
         button.textContent = 'shadow widget'
@@ -182,7 +186,7 @@ test('app: history navigation goes back and forward across sessions and panels',
         document.body.appendChild(host)
         button.focus()
       })()`)
-      await page.waitFor(`document.getElementById(${JSON.stringify(SHADOW_WIDGET_ID)})?.shadowRoot?.activeElement?.textContent === 'shadow widget'`, { what: 'focus on the button inside the shadow widget', timeoutMs: WAIT_MS })
+      await page.waitFor(`document.getElementById(${SHADOW_WIDGET_JSON})?.shadowRoot?.activeElement?.textContent === 'shadow widget'`, { what: 'focus on the button inside the shadow widget', timeoutMs: WAIT_MS })
       await pressKey('Backspace')
       await expectCurrent('HISTORY-FIRST-REPLY', 'HISTORY-SECOND-REPLY')
     } catch (error) {
@@ -190,7 +194,7 @@ test('app: history navigation goes back and forward across sessions and panels',
     }
     try {
       await page.evaluate(`(() => {
-        const host = document.getElementById(${JSON.stringify(SHADOW_WIDGET_ID)})
+        const host = document.getElementById(${SHADOW_WIDGET_JSON})
         host?.shadowRoot?.activeElement?.blur?.()
         host?.remove()
       })()`)

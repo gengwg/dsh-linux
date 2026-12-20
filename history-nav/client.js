@@ -280,8 +280,9 @@ window.__ModuleLoader__.load({
             }
             if (applied === RESTORE_RESYNCED) {
               // The UI moved to the resynced landing even though the requested
-              // entry failed; consume the key so the default action cannot run
-              // on top of a changed location.
+              // entry failed; log it and consume the key so the default action
+              // cannot run on top of a changed location.
+              console.warn('dsh-history-nav: restore failed; stack resynced to current location', entry)
               return { handled: true, error: null }
             }
             if (applied === LOOKUP_TRANSIENT) {
