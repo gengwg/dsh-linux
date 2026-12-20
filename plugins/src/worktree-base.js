@@ -18,6 +18,7 @@ const execFileAsync = promisify(execFile)
 const LOCAL_REF_PREFIX = 'refs/heads/'
 const REMOTE_REF_PREFIX = 'refs/remotes/'
 const REF_CACHE_MS = 5000
+const MAX_CACHE_ENTRIES = 256
 
 function expandHome(value, env) {
   const home = env.HOME || homedir()
@@ -58,6 +59,7 @@ export function worktreeBaseRef(settings, root, env = process.env, onUnresolved 
   if (configured === null || typeof configured !== 'object' || Array.isArray(configured)) return null
   const target = canonicalPath(root, env)
   if (target === null) return null
+  let matched = null
   for (const [key, value] of Object.entries(configured)) {
     if (typeof value !== 'string') continue
     const branch = value.trim()
@@ -68,10 +70,11 @@ export function worktreeBaseRef(settings, root, env = process.env, onUnresolved 
       continue
     }
     if (keyPath !== target) continue
+    if (matched !== null) continue
     const ref = fullRef(branch)
-    if (ref !== null) return ref
+    if (ref !== null) matched = ref
   }
-  return null
+  return matched
 }
 
 async function refExists(root, ref) {
@@ -103,6 +106,7 @@ export function createWorktreeBaseService(env = process.env, logger = console) {
     const cached = checked.get(key)
     if (cached !== undefined && now - cached.at < REF_CACHE_MS) return cached.exists
     const found = await refExists(root, ref)
+    if (checked.size >= MAX_CACHE_ENTRIES) checked.delete(checked.keys().next().value)
     checked.set(key, { at: now, exists: found })
     return found
   }
