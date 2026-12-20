@@ -29,7 +29,7 @@ export const clickExpr = (label, { exact = false, report = false, click = true }
     return `({ ok: ${ok}, label: ${value}, matches: matched.length, visible: visible.length${clickField} })`
   }
   const miss = result(false)
-  const hit = result(true, `b.getAttribute('aria-label') || b.innerText.trim()`)
+  const hit = result(true, click ? `b.getAttribute('aria-label') || b.innerText.trim()` : undefined)
   const clickLine = click ? 'b.click()' : ''
   return `(() => {
     const matched = [...document.querySelectorAll('button,[role=menuitem],[role=option]')].filter((b) => ${match})

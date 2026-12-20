@@ -49,9 +49,16 @@ test('slots still list keyed main panels', { skip }, () => {
 // Settings, and handle the remaining keys with their bindings.
 test('the shortcuts service still reserves arrows and Backspace', { skip }, () => {
   const config = read('dsh-client-shortcuts/src/configuration.ts')
-  const arrays = [...config.matchAll(/\[([^\]]*)\]\s*\.includes\(\s*code\s*\)/g)].map(match => match[1])
-  const reserved = arrays.find(keys => /['"]Backspace['"]/.test(keys))
-  assert.ok(reserved, 'shortcut configuration has no reserved-key array with Backspace')
+  const reserved = config.match(/if\s*\(\s*\[([^\]]*)\]\s*\.includes\(\s*code\s*\)/)?.[1] ?? ''
+  assert.ok(reserved, 'shortcut configuration has no reserved-key if-array containing Backspace')
+  assert.match(reserved, /['"]Backspace['"]/)
   assert.match(reserved, /['"]ArrowLeft['"]/)
   assert.match(reserved, /['"]ArrowRight['"]/)
+})
+
+test('the E2E data attributes are still rendered by upstream', { skip }, () => {
+  assert.match(read('dsh-client-ui-conversation/src/client/input/editor/ComposerContentEditable.tsx'), /\bdata-composer-input\b/)
+  assert.match(read('dsh-client-ui-chat/src/client/chat/ChatView.tsx'), /\bdata-chat-flow\b/)
+  assert.match(read('dsh-client-ui-layout/src/client/AppFrame.tsx'), /\bdata-global-panel\b/)
+  assert.match(read('dsh-client-ui-settings-general/src/client/SettingsRoot.tsx'), /\bdata-shortcut-modal="settings"/)
 })

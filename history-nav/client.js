@@ -48,10 +48,10 @@ window.__ModuleLoader__.load({
     ])
     const MAX_ENTRIES = 100
     const MAX_LOOKUP_FAILURES = 3
-    // Restore failed mid-way and the stack was rewritten to the actual landing.
-    const RESYNCED = Symbol('resynced')
-    // Lookup was transiently unavailable; keep the entry and move past it.
-    const SKIP = Symbol('skip')
+    // Restore failed mid-way and rollback failed; stack now points at landing.
+    const RESTORE_RESYNCED = Symbol('resynced')
+    // Lookup was transiently unavailable; keep entry and move past it.
+    const LOOKUP_TRANSIENT = Symbol('skip')
 
     // Apple platforms bind Option+Arrow to word movement in editable fields,
     // so Alt+Arrow must yield there; Linux and Windows have no such default.
@@ -182,20 +182,24 @@ window.__ModuleLoader__.load({
       }
 
       function resyncAfterRollbackFailure(partial, at) {
-        const forward = at > index
+        if (index < 0 || index >= entries.length || at < 0 || at >= entries.length || at === index) {
+          throw new Error('dsh-history-nav: invalid resync position')
+        }
+        const current = at < index ? index - 1 : index
         removeEntries(at, 1)
-        if (!forward) index -= 1
         lookupFailures.delete(entryKey(partial))
-        const next = entries[index + 1]
+        const next = entries[current + 1]
         if (next === undefined || entryKey(next) !== entryKey(partial)) {
-          entries.splice(index + 1, 0, partial)
+          entries.splice(current + 1, 0, partial)
         }
-        if (entries.length > MAX_ENTRIES) index -= removeEntries(0, entries.length - MAX_ENTRIES)
-        index += 1
-        if (index < 0 || index >= entries.length) {
-          throw new Error('dsh-history-nav: resync index out of bounds')
+        // Removing the failed target and inserting at most the landing keeps
+        // the stack within MAX_ENTRIES without trimming.
+        const landing = current + 1
+        if (landing < 0 || landing >= entries.length) {
+          throw new Error('dsh-history-nav: resync landing out of bounds')
         }
-        return RESYNCED
+        index = landing
+        return RESTORE_RESYNCED
       }
 
       function restoreLocation(target) {
@@ -209,13 +213,13 @@ window.__ModuleLoader__.load({
         }
       }
 
-      // Restore one entry. Notifications fired while applying are dropped as a
-      // stale epoch; on failure the UI is rolled back to `before`, and if the
-      // rollback fails the failed target is dropped and the landing is inserted
-      // after the current entry without truncating the forward branch.
+      // Restore one entry. Notifications fired while applying are ignored by
+      // scheduleRecord; on failure the UI is rolled back to `before`, and if
+      // the rollback fails the failed target is dropped and the landing is
+      // inserted after the current entry without truncating the forward branch.
       function applyEntry(entry, at) {
         const valid = validEntry(entry)
-        if (valid !== true) return valid === null ? SKIP : false
+        if (valid !== true) return valid === null ? LOOKUP_TRANSIENT : false
         const before = readLocation()
         applying = true
         try {
@@ -261,13 +265,13 @@ window.__ModuleLoader__.load({
             lookupFailures.delete(key)
             return true
           }
-          if (applied === RESYNCED) {
+          if (applied === RESTORE_RESYNCED) {
             // The UI moved to the resynced landing even though the requested
             // entry failed; consume the key so the default action cannot run
             // on top of a changed location.
             return true
           }
-          if (applied === SKIP) {
+          if (applied === LOOKUP_TRANSIENT) {
             const failures = (lookupFailures.get(key) ?? 0) + 1
             if (failures < MAX_LOOKUP_FAILURES) {
               lookupFailures.set(key, failures)

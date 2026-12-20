@@ -64,10 +64,15 @@ export function setup({
   let archivedIds = new Set(archived)
   let failSnapshot = false
   let failSlots = false
-  const lookupFault = { on: false, count: 0 }
+  const lookupFault = { on: false, count: 0, target: null }
+  // client.js creates exactly one Map (lookupFailures); scope the fault to it.
   class FaultyMap extends Map {
+    constructor(...args) {
+      super(...args)
+      lookupFault.target ??= this
+    }
     delete(key) {
-      if (lookupFault.on) {
+      if (this === lookupFault.target && lookupFault.on) {
         lookupFault.count += 1
         throw new Error('lookup delete failed')
       }
@@ -105,6 +110,8 @@ export function setup({
   }
 
   const disposers = []
+  let selectors
+  let constants
   const mockDocument = {
     activeElement: null,
     body: {},
@@ -123,8 +130,6 @@ export function setup({
       })
     },
   }
-  let selectors
-  let constants
   let openCalls = 0
   try {
     const userAgent = /mac|ipod|iphone|ipad/i.test(platform)
@@ -244,21 +249,36 @@ export function setup({
   }
 
   return {
+    /** Dispatch one keydown through the fake window listener. */
     press,
+    /** Flush queued microtasks for notification coalescing. */
     flush,
+    /** Move the fake location without recording an openSession call. */
     setLocation,
+    /** @param {string} id */
     openSession: id => setLocation({ sessionId: id, panelId: null }),
+    /** @param {string|null} id */
     selectPanel: id => { panelId = id; notifyPanel() },
+    /** @param {string} id */
     removePanel(id) { const at = registeredPanels.indexOf(id); if (at >= 0) registeredPanels.splice(at, 1) },
+    /** @param {string} id */
     addPanel(id) { if (!registeredPanels.includes(id)) registeredPanels.push(id) },
+    /** @param {string} id */
     removeSession(id) { const at = rows.findIndex(row => row.id === id); if (at >= 0) rows.splice(at, 1); notifySessions() },
+    /** @param {string[]} ids */
     setArchived(ids) { archivedIds = new Set(ids) },
+    /** @param {boolean} value - open or close the fake visible menu popup. */
     setMenuOpen(value) { menu = value },
+    /** @param {boolean} value - make session snapshots throw. */
     setSnapshotError(value) { failSnapshot = value },
+    /** @param {boolean} value - make slots.entries throw. */
     setSlotsError(value) { failSlots = value },
+    /** @param {boolean} value - make the lookup-failure Map delete throw. */
     setLookupDeleteFailure(value) { lookupFault.on = value },
+    /** Number of injected lookup-failure delete throws observed. */
     get lookupDeleteFailures() { return lookupFault.count },
     /**
+     * Update failure toggles.
      * @param {{ failOpen?: boolean, failSelectPanel?: boolean, failOpenAfter?: number }} next
      */
     setFailures(next = {}) {
