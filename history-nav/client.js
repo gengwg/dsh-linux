@@ -26,6 +26,7 @@ window.__ModuleLoader__.load({
       // menu popups
       '[role="menu"]', '[data-menu-popup]',
     ])
+    const VISIBLE_MENU = `${MENU}:not([hidden]):not([aria-hidden="true"])`
     const EDITING = joinSelectors([
       // native text entry
       'input', 'textarea', 'select',
@@ -161,10 +162,15 @@ window.__ModuleLoader__.load({
           try {
             const list = ctx.sessions.list.getSnapshot()
             if (list?.byId?.[entry.sessionId] === undefined) return false
+          } catch (error) {
+            warnOnce('session', 'session lookup failed', error)
+            return null
+          }
+          try {
             const archived = ctx.workspaces.list.getSnapshot().archivedSessionIds
             if (Array.isArray(archived) && archived.includes(entry.sessionId)) return false
           } catch (error) {
-            warnOnce('entry', 'history entry validation failed', error)
+            warnOnce('archived', 'archived session lookup failed', error)
             return null
           }
         }
@@ -244,8 +250,8 @@ window.__ModuleLoader__.load({
           const key = entryKey(entry)
           const applied = applyEntry(entry, target)
           if (applied === true) {
-            lookupFailures.delete(key)
             index = target
+            lookupFailures.delete(key)
             return true
           }
           if (applied === RESYNCED) {
@@ -293,8 +299,7 @@ window.__ModuleLoader__.load({
 
       function inOverlay(event) {
         if (pathMatches(event, OVERLAY)) return true
-        for (const menu of document.querySelectorAll(MENU)) {
-          if (menu.hidden || menu.getAttribute?.('aria-hidden') === 'true') continue
+        for (const menu of document.querySelectorAll(VISIBLE_MENU)) {
           if (typeof menu.getClientRects === 'function' && menu.getClientRects().length === 0) continue
           return true
         }
@@ -330,11 +335,8 @@ window.__ModuleLoader__.load({
           handled = step(direction)
         } catch (error) {
           console.warn(`dsh-history-nav: navigation failed (${event.key})`, error)
-          // A throw mid-step leaves the stack state unknown; reset it and
-          // record the current location afresh. Consume the key only if the
-          // attempted navigation changed location.
-          entries.length = 0
-          index = -1
+          // Keep the existing stack; clear transient failure state and record
+          // the current location so an unexpected throw does not erase history.
           lookupFailures.clear()
           scheduleRecord()
           handled = entryKey(readLocation()) !== entryKey(before)
@@ -359,7 +361,7 @@ window.__ModuleLoader__.load({
       name: 'dsh-history-nav',
       inject: ['sessions', 'workspaces', 'uiWorkspace', 'layout', 'slots'],
       apply,
-      selectors: { OVERLAY, MENU, EDITING, TERMINAL, INTERACTIVE },
+      selectors: { OVERLAY, MENU, VISIBLE_MENU, EDITING, TERMINAL, INTERACTIVE },
       constants: { MAX_ENTRIES, MAX_LOOKUP_FAILURES },
     }
   },

@@ -12,6 +12,7 @@ export function loadClient(window, extras = {}) {
   runInNewContext(readFileSync(new URL('../client.js', import.meta.url), 'utf8'), {
     window, document: extras.document, console, queueMicrotask,
     navigator: extras.navigator ?? { userAgent: 'Mozilla/5.0 (X11; Linux x86_64)' },
+    ...(extras.globals ?? {}),
   })
   if (!registration) throw new Error('dsh-history-nav did not register with the module loader')
   const exports = registration.factory(() => { throw new Error('dsh-history-nav: unexpected require() in client.js') })
@@ -23,16 +24,16 @@ export function clientConstants() {
   return loadClient({}, { document: {} }).exports.constants
 }
 
-// Callers must dispose() in try/finally; dispose() and apply failures restore
-// the previous document.
 /**
+ * Callers must dispose() in try/finally; dispose() and apply failures restore
+ * the previous document.
  * @param {object} o
  * @param {string[]} o.sessions - session ids in the catalog.
  * @param {string} o.current - session retained by the main view.
  * @param {string[]} o.panels - registered global main panel ids.
  * @param {string|null} o.panel - active global main panel.
  * @param {string[]} o.archived - archived session ids.
- * @param {string} [o.platform] - navigator.platform inside the client module.
+ * @param {string} [o.platform] - platform hint used to derive navigator.userAgent inside the client module.
  * @param {string} [o.userAgentDataPlatform] - navigator.userAgentData.platform when set.
  * @param {boolean} [o.menuOpen] - whether a visible menu is in the document.
  * @param {boolean} [o.hiddenMenu] - whether a hidden persisted menu is in the document.
@@ -62,6 +63,16 @@ export function setup({
   let archivedIds = new Set(archived)
   let failSnapshot = false
   let failSlots = false
+  const lookupFault = { on: false, count: 0 }
+  class FaultyMap extends Map {
+    delete(key) {
+      if (lookupFault.on) {
+        lookupFault.count += 1
+        throw new Error('lookup delete failed')
+      }
+      return super.delete(key)
+    }
+  }
   let failOpenNow = failOpen
   let failSelectPanelNow = failSelectPanel
   let failOpenAfterNow = failOpenAfter
@@ -100,13 +111,17 @@ export function setup({
   try {
     globalThis.document = {
       querySelectorAll(selector) {
-        expectSelector(selector === selectors.MENU, selector)
+        expectSelector(selector === selectors.VISIBLE_MENU, selector)
         const menus = []
         if (menu) menus.push({ getClientRects: () => [{ x: 0 }] })
         if (hiddenMenu) menus.push({ hidden: true, getClientRects: () => [{ x: 0 }] })
         if (ariaHiddenMenu) menus.push({ getAttribute: name => name === 'aria-hidden' ? 'true' : null, getClientRects: () => [{ x: 0 }] })
         if (invisibleMenu) menus.push({ getClientRects: () => [] })
-        return menus
+        return menus.filter((entry) => {
+          if (entry.hidden && selector.includes(':not([hidden])')) return false
+          if (entry.getAttribute?.('aria-hidden') === 'true' && selector.includes(':not([aria-hidden="true"])')) return false
+          return true
+        })
       },
     }
     const userAgent = /mac|ipod|iphone|ipad/i.test(platform)
@@ -120,6 +135,7 @@ export function setup({
       navigator: userAgentDataPlatform === undefined
         ? { userAgent }
         : { userAgent, userAgentData: { platform: userAgentDataPlatform } },
+      globals: { Map: FaultyMap },
     })
     selectors = exports.selectors
     constants = exports.constants
@@ -240,6 +256,8 @@ export function setup({
     setMenuOpen(value) { menu = value },
     setSnapshotError(value) { failSnapshot = value },
     setSlotsError(value) { failSlots = value },
+    setLookupDeleteFailure(value) { lookupFault.on = value },
+    get lookupDeleteFailures() { return lookupFault.count },
     /**
      * @param {{ failOpen?: boolean, failSelectPanel?: boolean, failOpenAfter?: number }} next
      */

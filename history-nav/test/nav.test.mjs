@@ -470,6 +470,27 @@ test('disposal removes the keydown listener', async () => {
   assert.equal(s.listeners.has('keydown'), false)
 })
 
+test('an exception during step keeps the history stack intact', async () => {
+  const s = setup({ sessions: ['a', 'b', 'c'], current: 'a' })
+  try {
+    await s.flush()
+    s.openSession('b')
+    await s.flush()
+    s.openSession('c')
+    await s.flush()
+
+    s.setLookupDeleteFailure(true)
+    assert.equal(s.press('ArrowLeft'), true)
+    assert.deepEqual(s.opened.at(-1), ['session', 'b'])
+    assert.equal(s.lookupDeleteFailures, 1)
+
+    s.setLookupDeleteFailure(false)
+    await s.flush()
+    assert.equal(s.press('ArrowRight'), true)
+    assert.deepEqual(s.opened.at(-1), ['session', 'c'])
+  } finally { s.dispose() }
+})
+
 test('disposal cancels a pending record microtask', async () => {
   const s = setup({ sessions: ['a'], current: 'a' })
   const snapshotsBefore = s.snapshotCalls.length

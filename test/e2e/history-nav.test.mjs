@@ -7,13 +7,8 @@ import { BUNDLES, skip, appCommand, makeHome, mockProviderPatch } from '../suppo
 import { UI, clickExpr, fakeZenity, openWorkspace, sendMessage } from '../support/app-ui.mjs'
 
 const WAIT_MS = 10_000
-// Pin one locale; the env and the shared UI table are keyed by the same LANG.
-const LANGUAGES = {
-  en: { env: { LANG: 'en_US.UTF-8', LANGUAGE: 'en_US' } },
-  zh: { env: { LANG: 'zh_CN.UTF-8', LANGUAGE: 'zh_CN' } },
-}
-const LANG = 'en'
-const LOCALE_ENV = LANGUAGES[LANG].env
+// Pin one locale; env and the shared UI table are selected by the same id.
+const LOCALE = { id: 'en', env: { LANG: 'en_US.UTF-8', LANGUAGE: 'en_US' } }
 
 test('app: history navigation goes back and forward across sessions and panels', { skip }, async () => {
   let llm
@@ -27,11 +22,11 @@ test('app: history navigation goes back and forward across sessions and panels',
     ] })
     h = makeHome({ bundles: BUNDLES, patch: mockProviderPatch(llm.url), files: { 'proj/README.md': 'hello\n' } })
     h.markSetupDone()
-    const env = { ...h.env(), ...LOCALE_ENV, PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+    const env = { ...h.env(), ...LOCALE.env, PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
     delete env.DISPLAY
     app = await launchApp({ env, command: appCommand })
     const page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
-    await openWorkspace(page, UI[LANG])
+    await openWorkspace(page, UI[LOCALE.id])
     // Stable attributes from pinned dsh 0.3.0-rc.4 upstream client sources:
     // data-composer-input (dsh-client-ui-conversation ComposerContentEditable.tsx:46),
     // data-chat-flow (dsh-client-ui-chat ChatView.tsx:260),
@@ -76,7 +71,7 @@ test('app: history navigation goes back and forward across sessions and panels',
         })()`)
         await pressKey(key, MODIFIERS.ALT)
         await page.waitFor('window.__historyNavKey.seen === true', { what: `${key} to reach the window (not swallowed upstream)`, timeoutMs: WAIT_MS })
-        await page.waitFor('window.__historyNavKey.settled === true', { what: `${key} to settle at the window`, timeoutMs: WAIT_MS })
+        await page.waitFor('window.__historyNavKey.settled === true', { what: `${key} to settle at the window (a handler may have stopped propagation)`, timeoutMs: WAIT_MS })
         // The bubble listener runs after the plugin's bubble-phase handler and
         // records the final prevented state plus observable navigation state.
         assert.equal(await page.evaluate('window.__historyNavKey.prevented'), false, `${key} must not be consumed`)
@@ -90,6 +85,18 @@ test('app: history navigation goes back and forward across sessions and panels',
           delete window.__historyNavKey
         })()`)
       }
+    }
+    const clickVisible = async (label) => {
+      const probe = clickExpr(label, { exact: true, click: false })
+      try {
+        await page.waitFor(probe, { what: `the visible exact "${label}" sidebar entry`, timeoutMs: WAIT_MS })
+      } catch (error) {
+        const diagnostic = await page.evaluate(clickExpr(label, { exact: true, report: true, click: false }))
+        error.message += ` (diagnostic: ${JSON.stringify(diagnostic)})`
+        throw error
+      }
+      const clicked = await page.evaluate(clickExpr(label, { exact: true, report: true }))
+      assert.ok(clicked.ok, `exact click for "${label}" must succeed: ${JSON.stringify(clicked)}`)
     }
     const panelOpen = `document.querySelector('[data-global-panel]') !== null`
 
@@ -146,15 +153,7 @@ test('app: history navigation goes back and forward across sessions and panels',
     }
 
     // Global panels join the same stack: session -> panel -> back -> forward.
-    const pluginsLabel = UI[LANG].plugins
-    try {
-      await page.waitFor(clickExpr(pluginsLabel, { exact: true, click: false }), { what: `the visible exact "${pluginsLabel}" sidebar entry`, timeoutMs: WAIT_MS })
-    } catch {
-      const diagnostic = await page.evaluate(clickExpr(pluginsLabel, { exact: true, report: true, click: false }))
-      assert.fail(`exact click for the "${pluginsLabel}" sidebar entry must succeed: ${JSON.stringify(diagnostic)}`)
-    }
-    const pluginsClick = await page.evaluate(clickExpr(pluginsLabel, { exact: true, report: true }))
-    assert.ok(pluginsClick.ok, `exact click for the "${pluginsLabel}" sidebar entry must succeed: ${JSON.stringify(pluginsClick)}`)
+    await clickVisible(UI[LOCALE.id].plugins)
     await page.waitFor(panelOpen, { what: 'the Plugins panel' })
     await pressKey('ArrowLeft', MODIFIERS.ALT)
     await page.waitFor(`!(${panelOpen})`, { what: 'Alt+Left to leave the Plugins panel' })
