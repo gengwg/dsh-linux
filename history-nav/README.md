@@ -36,7 +36,9 @@ lookup fails transiently, the entry is skipped for that keypress without being
 dropped; repeated lookup failures drop it as unusable.
 
 Package tests under `test/` cover the client behavior and upstream source
-contracts. The real desktop end-to-end test is
+contracts; the upgrade pipeline runs those contract guards against each
+candidate DSH release before shipping, which is why the `engines.dsh` range is
+wider than one exact version. The real desktop end-to-end test is
 `test/e2e/history-nav.test.mjs` at the repository root and runs through the
 root `npm run test:e2e` suite.
 

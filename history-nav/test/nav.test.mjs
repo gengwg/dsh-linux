@@ -173,7 +173,7 @@ test('consecutive duplicates collapse and new navigation truncates the forward b
   } finally { s.dispose() }
 })
 
-test('missing, archived, or unregistered targets are dropped and skipped in the pressed direction', async () => {
+test('missing session targets are dropped and skipped in the pressed direction', async () => {
   const s = setup({ sessions: ['a', 'b', 'c'], current: 'a' })
   try {
     await s.flush()
@@ -191,15 +191,29 @@ test('missing, archived, or unregistered targets are dropped and skipped in the 
     assert.equal(s.press('ArrowRight'), true)
     assert.deepEqual(s.opened.at(-1), ['session', 'c'])
     await s.flush()
+  } finally { s.dispose() }
+})
 
+test('an unregistered panel entry is dropped and not restored', async () => {
+  const s = setup({ sessions: ['a'], current: 'a' })
+  try {
+    await s.flush()
     s.selectPanel('plugins')
     await s.flush()
     assert.equal(s.press('ArrowLeft'), true)
     assert.equal(s.panelCalls.at(-1), null)
     await s.flush()
+
     s.removePanel('plugins')
+    const callsBefore = s.panelCalls.length
     assert.equal(s.press('ArrowRight'), false)
-    assert.equal(s.panelCalls.at(-1), null)
+    assert.equal(s.panelCalls.length, callsBefore)
+    assert.equal(s.panelCalls.includes('plugins'), false)
+
+    // Re-registering the panel must not revive the dropped entry.
+    s.addPanel('plugins')
+    assert.equal(s.press('ArrowRight'), false)
+    assert.equal(s.panelCalls.length, callsBefore)
   } finally { s.dispose() }
 })
 
@@ -254,16 +268,20 @@ test('persistent lookup failures drop the entry after bounded retries', async ()
     assert.equal(s.press('ArrowLeft'), true)
     await s.flush()
 
+    const slotsBefore = s.slotCalls.length
     s.setSlotsError(true)
     for (let attempt = 0; attempt < s.constants.MAX_LOOKUP_FAILURES; attempt += 1) {
       assert.equal(s.press('ArrowRight'), false)
     }
+    assert.equal(s.slotCalls.length, slotsBefore + s.constants.MAX_LOOKUP_FAILURES)
     s.setSlotsError(false)
     // The panel entry was dropped after the bounded failures and is not
-    // silently restored once the registry recovers.
+    // silently restored or retried once the registry recovers.
     const callsBefore = s.panelCalls.length
+    const slotsAfter = s.slotCalls.length
     assert.equal(s.press('ArrowRight'), false)
     assert.equal(s.panelCalls.length, callsBefore)
+    assert.equal(s.slotCalls.length, slotsAfter)
   } finally { s.dispose() }
 })
 

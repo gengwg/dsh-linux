@@ -295,13 +295,14 @@ window.__ModuleLoader__.load({
         // keys never trigger the menu DOM scan.
         if (inOverlay(event)) return
         let handled = false
+        const before = readLocation()
         try {
           handled = step(direction)
         } catch (error) {
-          console.warn('dsh-history-nav: navigation failed', error)
-          // step may have mutated app state before throwing; consume the key
-          // so the default action does not run on top of a partial navigation.
-          handled = true
+          console.warn(`dsh-history-nav: navigation failed (${event.key})`, error)
+          // Consume the key only if the attempted navigation changed location;
+          // otherwise leave the default action available.
+          handled = entryKey(readLocation()) !== entryKey(before)
         }
         if (handled) event.preventDefault()
       }

@@ -17,9 +17,9 @@ export function loadClient(window, extras = {}) {
   return { id: registration.id, exports }
 }
 
+// Callers must dispose() in try/finally; dispose() and apply failures restore
+// the previous document.
 /**
- * Callers must dispose() in try/finally; dispose() and apply failures restore
- * the previous document.
  * @param {object} o
  * @param {string[]} o.sessions - session ids in the catalog.
  * @param {string} o.current - session retained by the main view.
@@ -47,6 +47,7 @@ export function setup({
   const panelListeners = new Set()
   const opened = []
   const panelCalls = []
+  const slotCalls = []
   const rows = sessions.map(id => ({ id, blank: false, updatedAt: 0, origin: undefined }))
   let currentId = current
   let panelId = panel
@@ -136,6 +137,7 @@ export function setup({
       slots: {
         entries(key) {
           expectSelector(key === 'main', key)
+          slotCalls.push(key)
           if (failSlots) throw new Error('slots entries failed')
           return registeredPanels.map(panelKey => ({ options: { key: panelKey } }))
         },
@@ -216,6 +218,7 @@ export function setup({
     openSession: id => setLocation({ sessionId: id, panelId: null }),
     selectPanel: id => { panelId = id; notifyPanel() },
     removePanel(id) { const at = registeredPanels.indexOf(id); if (at >= 0) registeredPanels.splice(at, 1) },
+    addPanel(id) { if (!registeredPanels.includes(id)) registeredPanels.push(id) },
     removeSession(id) { const at = rows.findIndex(row => row.id === id); if (at >= 0) rows.splice(at, 1); notifySessions() },
     setArchived(ids) { archivedIds = new Set(ids) },
     setMenuOpen(value) { menu = value },
@@ -229,6 +232,7 @@ export function setup({
     },
     opened,
     panelCalls,
+    slotCalls,
     listeners,
     constants,
     dispose() {
