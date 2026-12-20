@@ -567,6 +567,7 @@ test('pane handles a selection failure without details and a rejected toggle', a
   })
   await favorites.load()
   const failures = []
+  let selectResult = { ok: false }
   const base = {
     locked: false,
     dismiss() {},
@@ -577,7 +578,7 @@ test('pane handles a selection failure without details and a rejected toggle', a
       groups: [{ id: 'p', name: 'Provider', models: [{ id: 'm', name: 'Model' }] }],
     })),
     loadModels() {},
-    selectModel: async () => ({ ok: false }),
+    selectModel: async () => selectResult,
     resolveText, t, selectable: true,
   }
   const first = module._ModelFavoritesPaneBody(base)
@@ -588,6 +589,13 @@ test('pane handles a selection failure without details and a rejected toggle', a
   row.props.onClick()
   await flush()
   assert.deepEqual(failures, ['error.selectFailed({"message":"unknown error"})'])
+  selectResult = 'not a selection result'
+  row.props.onClick()
+  await flush()
+  assert.deepEqual(failures, [
+    'error.selectFailed({"message":"unknown error"})',
+    'error.selectFailed({"message":"unknown error"})',
+  ])
 
   const rejecting = {
     getSnapshot: favorites.getSnapshot,

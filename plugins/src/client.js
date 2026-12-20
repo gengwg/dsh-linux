@@ -1252,6 +1252,7 @@ window.__ModuleLoader__.load({
         return await loadNow()
       })
       const toggle = (provider, model) => enqueue(async () => {
+        // The store owns the loaded precondition; the pane only mirrors it for UI state.
         if (!snapshot.loaded) {
           const failure = await loadNow()
           if (!failure.ok) return failure
@@ -1388,13 +1389,16 @@ window.__ModuleLoader__.load({
               reportFailure(t('error.unavailable'))
               return
             }
+            if (result === null || typeof result !== 'object') {
+              reportFailure(t('error.selectFailed', { message: 'unknown error' }))
+              return
+            }
             if (result.ok) {
               dismiss()
               return
             }
-            const detail = result.error === undefined || result.error === null
-              ? 'unknown error'
-              : `${result.error.code}: ${result.error.message}`
+            const error = result.error !== null && typeof result.error === 'object' ? result.error : null
+            const detail = error === null ? 'unknown error' : `${error.code}: ${error.message}`
             reportFailure(t('error.selectFailed', { message: detail }))
           }, (error) => {
             const message = favoritesErrorText(error)
@@ -1402,6 +1406,7 @@ window.__ModuleLoader__.load({
           })
       }
       const toggleFavorite = (providerId, modelId) => {
+        // The store reloads before the first toggle; this UI guard keeps the pane read-only until loaded.
         if (locked || !favoritesSnapshot.loaded) return
         void favorites.toggle(providerId, modelId).then((result) => {
           if (result.ok) return
