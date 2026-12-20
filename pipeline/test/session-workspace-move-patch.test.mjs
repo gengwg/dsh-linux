@@ -15,9 +15,16 @@ const UI_PACKAGE = 'node_modules/@deepseek-ai/dsh-client-ui-workspace'
 const WORKING_DIRECTORY_PACKAGE = 'node_modules/@deepseek-ai/dsh-working-directory'
 let importSeq = 0
 let pristineRoot
-process.on('exit', () => {
+const removePristine = () => {
   if (pristineRoot !== undefined) rmSync(pristineRoot, { recursive: true, force: true })
-})
+}
+process.on('exit', removePristine)
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.on(signal, () => {
+    removePristine()
+    process.kill(process.pid, signal)
+  })
+}
 
 function preparePristine() {
   if (pristineRoot !== undefined) return pristineRoot
@@ -581,6 +588,18 @@ test('runtime update writer restores originals after a failed backup copy', asyn
   assert.equal(readFileSync(good, 'utf8'), 'before-good')
   assert.ok(existsSync(bad))
   assert.deepEqual(readdirSync(root).sort(), ['bad', `bad.session-move-${process.pid}-1.bak`, 'good.js'])
+})
+
+test('patch run sweeps interrupted-update leftovers before applying', (t) => {
+  const runtime = patched(t)
+  const paths = [
+    join(runtime, CONTROLLER_PACKAGE, 'src', 'feed.ts.session-move-999-1.bak'),
+    join(runtime, CONTROLLER_PACKAGE, 'lib', 'index.js.session-move-999-1.tmp'),
+    join(runtime, WORKING_DIRECTORY_PACKAGE, 'lib', 'index.js.session-move-999-2.bak'),
+  ]
+  for (const path of paths) writeFileSync(path, 'stale')
+  patchSessionWorkspaceMove(runtime)
+  for (const path of paths) assert.ok(!existsSync(path), `leftover ${path} must be removed`)
 })
 
 test('Workspace headers accept cross-account Session drops in source and shipped client', (t) => {

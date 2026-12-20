@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { launchApp, MODIFIERS } from '../support/cdp.mjs'
+import { launchApp } from '../support/cdp.mjs'
 import { startMockLlm } from '../support/mock-llm.mjs'
 import { makeHome, mockProviderPatch } from '../support/dsh-env.mjs'
 import { clickExpr, openWorkspace } from '../support/app-ui.mjs'
@@ -84,8 +84,8 @@ test('app: drag reorders a Session and moves it plus future tool access to anoth
     const s = source.getBoundingClientRect()
     const t = target.getBoundingClientRect()
     return JSON.stringify({
-      from: { x: s.left + 48, y: s.top + s.height / 2 },
-      to: { x: t.left + 48, y: t.top + t.height / 2 },
+      from: { x: s.left + s.width / 2, y: s.top + s.height / 2 },
+      to: { x: t.left + t.width / 2, y: t.top + t.height / 2 },
     })
   })()`))
 
@@ -120,13 +120,14 @@ test('app: drag reorders a Session and moves it plus future tool access to anoth
     const target = await page.evaluate(`${workspaceRow('other')}.getAttribute('data-row-key')`)
     await page.evaluate(`(() => {
       window.__sessionDropEvents = []
-      document.addEventListener('drop', event => {
+      window.__sessionDropHandler = event => {
         window.__sessionDropEvents.push({
           target: event.target?.closest('[data-row-key]')?.getAttribute('data-row-key') ?? event.target?.tagName,
           effect: event.dataTransfer?.dropEffect,
           types: [...(event.dataTransfer?.types ?? [])],
         })
-      }, true)
+      }
+      document.addEventListener('drop', window.__sessionDropHandler, true)
     })()`)
     assert.ok(target, 'the other Workspace row must have a data-row-key')
     const move = await pointsFor(older, target)
@@ -137,6 +138,7 @@ test('app: drag reorders a Session and moves it plus future tool access to anoth
     await page.waitFor(`!${sessionRows('proj')}.includes(${JSON.stringify(older)}) && ${sessionRows('other')}.includes(${JSON.stringify(older)})`, {
       what: 'the Session moved to the other Workspace', timeoutMs: 15_000,
     })
+    await page.evaluate(`document.removeEventListener('drop', window.__sessionDropHandler, true)`)
 
     await page.send('Page.reload', { ignoreCache: true })
     await page.waitFor(`!!document.querySelector('[data-composer-input=true]')`, { what: 'the composer after reload' })

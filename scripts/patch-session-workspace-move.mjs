@@ -1,4 +1,4 @@
-import { cpSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -18,7 +18,7 @@ const CONTROLLER_EXPECTED = {
   'package.json': { pristine: '400dcf4e3c6692f83455eff10ada3457ca1ed4fd7e10550e5b82ef9d728baafd', patched: 'cea97bee785a772156977fe35779a5ff3855ad51d4f50302ce2cdb0626673528' },
   'src/index.ts': { pristine: 'faf0685e86e52f674d33fca5e40a3367db460e692e1dffbbfe6f4f8318508b75', patched: '5d200192ad6059006e477951bf9f528ebe4a223d296feb13d15e71e6e596004b' },
   'src/commands.ts': { pristine: 'b56f3d3399008929942f77860c9fa8a0b9dee12665fe7be117f44bc6c97087dd', patched: '1678baed556bbe986b2b27c6beba5a7469b62f8c0c1ce18623e1b8f03fea9585' },
-  'lib/index.js': { pristine: '0170cd253078bc7f7e2be75b4bd07e188b939b8699113e78b778ad6c2cfa8387', previous: ['4f8c2c2e6d3e4f56f83dab0ac7b22db3082873d1d7ec230745801014ef13b391', '361e4d8f92252abc0c8d8c37b80f0666c523264f2c54f5b948f2b554adae61ff', '521f0dc1c55c1587939b3c8cb2a807fe9890f1ebaff9d9de21ef53d35d8c0609', '386046f3c4434c41271a398661e3d9106da817d3f2468ef827049569e3d68f68', '7a4942460b31f245968bb38d7894976dbab729c1fe49eda01026ef55f46ed4c4'], patched: '2fe778ffce30d8e266fdc830d6ff641940956883403970c178441c317fa11558' },
+  'lib/index.js': { pristine: '0170cd253078bc7f7e2be75b4bd07e188b939b8699113e78b778ad6c2cfa8387', previous: ['4f8c2c2e6d3e4f56f83dab0ac7b22db3082873d1d7ec230745801014ef13b391', '361e4d8f92252abc0c8d8c37b80f0666c523264f2c54f5b948f2b554adae61ff', '521f0dc1c55c1587939b3c8cb2a807fe9890f1ebaff9d9de21ef53d35d8c0609', '386046f3c4434c41271a398661e3d9106da817d3f2468ef827049569e3d68f68', '7a4942460b31f245968bb38d7894976dbab729c1fe49eda01026ef55f46ed4c4', '2fe778ffce30d8e266fdc830d6ff641940956883403970c178441c317fa11558'], patched: 'aabd0279404135e928ba09d6d41da2890f523283a390122aa9fff80c4fd57902' },
   'src/feed.ts': { pristine: 'da0ed777d64fa8996083879f09d771e0fa1d5bebc6136060efbdc73cae76f4f0', patched: 'f903c94b3db47eb6fe7f1556c9ff27ddb56c80c2922df5ef2bd1a763f14aa252' },
 }
 const UI_PACKAGE = 'node_modules/@deepseek-ai/dsh-client-ui-workspace'
@@ -37,6 +37,17 @@ const UI_EXPECTED = {
 const sha256 = text => createHash('sha256').update(text).digest('hex')
 let writeGeneration = 0
 
+/** Remove leftovers of an interrupted update; surviving files resolve forward on the next hash-checked run. */
+function sweepUpdateLeftovers(root) {
+  for (const entry of readdirSync(root)) {
+    const path = join(root, entry)
+    const stat = statSync(path, { throwIfNoEntry: false })
+    if (stat === undefined) continue
+    if (stat.isDirectory()) sweepUpdateLeftovers(path)
+    else if (/\.session-move-\d+-\d+\.(tmp|bak)$/.test(entry)) rmSync(path, { force: true })
+  }
+}
+
 /** Apply staged runtime writes as one rollback-capable transaction. */
 export function commitRuntimeUpdates(updates) {
   const generation = `${process.pid}-${++writeGeneration}`
@@ -45,7 +56,12 @@ export function commitRuntimeUpdates(updates) {
   try {
     for (const [path, text] of updates) {
       const temporary = `${path}.session-move-${generation}.tmp`
-      writeFileSync(temporary, text)
+      try {
+        writeFileSync(temporary, text)
+      } catch (error) {
+        rmSync(temporary, { force: true })
+        throw error
+      }
       staged.push([path, temporary])
     }
     for (const [path] of updates) {
@@ -190,6 +206,19 @@ export async function insertSessionIntoWorkspace(ctx, workspace, request) {
   if (ctx.get('agents') === undefined) {
     throw new RemoteError('gateway/internal', 'workspace activity provider is unavailable', { sessionId: request.sessionId })
   }
+  // Admission must cover every await below, so it is installed before the
+  // activity snapshot and released on every exit.
+  const disposeAdmission = ctx.on('working-directory/access', (access, next) => {
+    if (access.agent.session.id !== request.sessionId) return next()
+    return admitDirectoryMove(ctx, request.sessionId, next)
+  })
+  let admissionDisposed = false
+  const releaseAdmission = () => {
+    if (admissionDisposed) return
+    admissionDisposed = true
+    disposeAdmission()
+  }
+  try {
   const found = await ctx.sessionController.resolveAgent(request.sessionId)
   if ('error' in found) throw found.error
   const activity = await ctx.waterfall(
@@ -206,16 +235,6 @@ export async function insertSessionIntoWorkspace(ctx, workspace, request) {
   const previousIndex = previousOwner?.sessionIds.indexOf(request.sessionId) ?? -1
   const previousAnchor = previousIndex < 0 ? undefined : previousOwner.sessionIds[previousIndex + 1]
   const previousDirectory = ctx.workingDirectory.get(found.agent.session)
-  const disposeAdmission = ctx.on('working-directory/access', (access, next) => {
-    if (access.agent.session.id !== request.sessionId) return next()
-    return admitDirectoryMove(ctx, request.sessionId, next)
-  })
-  let admissionDisposed = false
-  const releaseAdmission = () => {
-    if (admissionDisposed) return
-    admissionDisposed = true
-    disposeAdmission()
-  }
   try {
     await ctx.workspaceRegistry.moveSession(request.sessionId, workspace.id, request.beforeSessionId, previousDirectory)
     await ctx.workingDirectory.set(found.agent, workspace.path)
@@ -240,6 +259,7 @@ export async function insertSessionIntoWorkspace(ctx, workspace, request) {
       )
     }
     throw error
+  }
   } finally {
     releaseAdmission()
   }
@@ -270,14 +290,14 @@ export declare function assignedDirectory(ctx: Context, session: Session, path: 
 
 const WORKING_DIRECTORY_PACKAGE = 'node_modules/@deepseek-ai/dsh-working-directory'
 const WORKING_DIRECTORY_EXPECTED = {
-  'src/index.ts': { pristine: '2ffb0ba4130f4af0082a623ada51f4a989924d95e3c4ec9ca7903e05fc9a1c98', previous: ['e33509be67ffe687ec823b488c35c951e8bbf70e975b17165dd8b6e1f786a193'], patched: null },
-  'lib/index.js': { pristine: '551a79b6f5c11f11e4b9a5b7c688b900b218ef399069097a8612c5ad4ad8f5f8', previous: ['dbde6c41fd17eeb261c21c5c630a7032abc8570f54000c5648efdf948caba9b1', 'fac956dc3c67354a7b1d57b95307492980211ee4fe0bed1ce4abe11a2e9d168c'], patched: null },
+  'src/index.ts': { pristine: '2ffb0ba4130f4af0082a623ada51f4a989924d95e3c4ec9ca7903e05fc9a1c98', previous: ['e33509be67ffe687ec823b488c35c951e8bbf70e975b17165dd8b6e1f786a193'], patched: 'e33509be67ffe687ec823b488c35c951e8bbf70e975b17165dd8b6e1f786a193' },
+  'lib/index.js': { pristine: '551a79b6f5c11f11e4b9a5b7c688b900b218ef399069097a8612c5ad4ad8f5f8', previous: ['dbde6c41fd17eeb261c21c5c630a7032abc8570f54000c5648efdf948caba9b1', 'fac956dc3c67354a7b1d57b95307492980211ee4fe0bed1ce4abe11a2e9d168c'], patched: 'dbde6c41fd17eeb261c21c5c630a7032abc8570f54000c5648efdf948caba9b1' },
 }
 
 function replaceOnce(text, before, after, file, name) {
   const count = text.split(before).length - 1
   if (count === 1) return text.replace(before, after)
-  if (count === 0 && text.includes(after)) return text
+  if (count === 0 && text.split(after).length - 1 === 1) return text
   throw new Error(`${file}: session workspace move ${name} anchor did not match exactly once`)
 }
 
@@ -836,17 +856,6 @@ async function insertSessionIntoWorkspace(ctx, workspace, request) {
 \t}
 \treturn queueSessionMove(request.sessionId, async () => {
 \t\tif (ctx.get("agents") === void 0) throw new RemoteError("gateway/internal", "workspace activity provider is unavailable", { sessionId: request.sessionId });
-\t\tconst found = await ctx.sessionController.resolveAgent(request.sessionId);
-\t\tif ("error" in found) throw found.error;
-\t\tconst activity = await ctx.waterfall("workspace/session-activity", { sessionId: request.sessionId }, () => Promise.resolve([]));
-\t\tif (activity.length > 0) {
-\t\t\tconst error = new WorkspaceActiveSessionError(request.sessionId, activity);
-\t\t\tthrow new RemoteError("workspace/session-active", error.message, { sessionId: request.sessionId, activity: error.activity }, { cause: error });
-\t\t}
-\t\tconst previousOwner = ctx.workspaceRegistry.list().find((candidate) => candidate.sessionIds.includes(request.sessionId));
-\t\tconst previousIndex = previousOwner?.sessionIds.indexOf(request.sessionId) ?? -1;
-\t\tconst previousAnchor = previousIndex < 0 ? void 0 : previousOwner.sessionIds[previousIndex + 1];
-\t\tconst previousDirectory = ctx.workingDirectory.get(found.agent.session);
 \t\tconst disposeAdmission = ctx.on("working-directory/access", (access, next) => {
 \t\t\tif (access.agent.session.id !== request.sessionId) return next();
 \t\t\treturn admitDirectoryMove(ctx, request.sessionId, next);
@@ -858,22 +867,35 @@ async function insertSessionIntoWorkspace(ctx, workspace, request) {
 \t\t\tdisposeAdmission();
 \t\t};
 \t\ttry {
-\t\t\tawait ctx.workspaceRegistry.moveSession(request.sessionId, workspace.id, request.beforeSessionId, previousDirectory);
-\t\t\tawait ctx.workingDirectory.set(found.agent, workspace.path);
-\t\t\tawait ctx.workspaceRegistry.clearMoveOrigin(request.sessionId);
-\t\t} catch (error) {
-\t\t\ttry {
-\t\t\t\tif (previousOwner === void 0) await workspace.detachSession(request.sessionId);
-\t\t\t\telse {
-\t\t\t\t\tconst restoreAnchor = previousAnchor !== void 0 && previousOwner.sessionIds.includes(previousAnchor) ? previousAnchor : void 0;
-\t\t\t\t\tawait ctx.workspaceRegistry.moveSession(request.sessionId, previousOwner.id, restoreAnchor, previousDirectory, restoreAnchor === void 0);
-\t\t\t\t}
-\t\t\t\tawait ctx.workingDirectory.set(found.agent, previousDirectory);
-\t\t\t\tawait ctx.workspaceRegistry.clearMoveOrigin(request.sessionId);
-\t\t\t} catch (rollbackError) {
-\t\t\t\tthrow new AggregateError([error, rollbackError], \`Session Workspace move failed and rollback failed: \${rollbackError instanceof Error ? rollbackError.message : String(rollbackError)}\`);
+\t\t\tconst found = await ctx.sessionController.resolveAgent(request.sessionId);
+\t\t\tif ("error" in found) throw found.error;
+\t\t\tconst activity = await ctx.waterfall("workspace/session-activity", { sessionId: request.sessionId }, () => Promise.resolve([]));
+\t\t\tif (activity.length > 0) {
+\t\t\t\tconst error = new WorkspaceActiveSessionError(request.sessionId, activity);
+\t\t\t\tthrow new RemoteError("workspace/session-active", error.message, { sessionId: request.sessionId, activity: error.activity }, { cause: error });
 \t\t\t}
-\t\t\tthrow error;
+\t\t\tconst previousOwner = ctx.workspaceRegistry.list().find((candidate) => candidate.sessionIds.includes(request.sessionId));
+\t\t\tconst previousIndex = previousOwner?.sessionIds.indexOf(request.sessionId) ?? -1;
+\t\t\tconst previousAnchor = previousIndex < 0 ? void 0 : previousOwner.sessionIds[previousIndex + 1];
+\t\t\tconst previousDirectory = ctx.workingDirectory.get(found.agent.session);
+\t\t\ttry {
+\t\t\t\tawait ctx.workspaceRegistry.moveSession(request.sessionId, workspace.id, request.beforeSessionId, previousDirectory);
+\t\t\t\tawait ctx.workingDirectory.set(found.agent, workspace.path);
+\t\t\t\tawait ctx.workspaceRegistry.clearMoveOrigin(request.sessionId);
+\t\t\t} catch (error) {
+\t\t\t\ttry {
+\t\t\t\t\tif (previousOwner === void 0) await workspace.detachSession(request.sessionId);
+\t\t\t\t\telse {
+\t\t\t\t\t\tconst restoreAnchor = previousAnchor !== void 0 && previousOwner.sessionIds.includes(previousAnchor) ? previousAnchor : void 0;
+\t\t\t\t\t\tawait ctx.workspaceRegistry.moveSession(request.sessionId, previousOwner.id, restoreAnchor, previousDirectory, restoreAnchor === void 0);
+\t\t\t\t\t}
+\t\t\t\t\tawait ctx.workingDirectory.set(found.agent, previousDirectory);
+\t\t\t\t\tawait ctx.workspaceRegistry.clearMoveOrigin(request.sessionId);
+\t\t\t\t} catch (rollbackError) {
+\t\t\t\t\tthrow new AggregateError([error, rollbackError], \`Session Workspace move failed and rollback failed: \${rollbackError instanceof Error ? rollbackError.message : String(rollbackError)}\`);
+\t\t\t\t}
+\t\t\t\tthrow error;
+\t\t\t}
 \t\t} finally {
 \t\t\treleaseAdmission();
 \t\t}
@@ -1589,6 +1611,7 @@ export function patchSessionWorkspaceMove(runtimeRoot) {
   const controllerRoot = join(runtimeRoot, CONTROLLER_PACKAGE)
   const uiRoot = join(runtimeRoot, UI_PACKAGE)
   const workingRoot = join(runtimeRoot, WORKING_DIRECTORY_PACKAGE)
+  for (const root of [packageRoot, controllerRoot, uiRoot, workingRoot]) sweepUpdateLeftovers(root)
   const updates = new Map()
   const edit = (relative, transform) => {
     const path = join(packageRoot, relative)
