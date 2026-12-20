@@ -59,7 +59,9 @@ function textOf(message) {
     .join(' ')
 }
 
-/** Human prompts and assistant text only; injected context, tool calls and tool results stay out. */
+// Human and assistant text only; injected context, tool calls and tool results stay out.
+// No redaction pass is applied: these are the same model-visible messages the main
+// turn already sends to the session's provider, and the feature is explicitly opt-in.
 export function suggestionSamples(messages) {
   if (!Array.isArray(messages)) return []
   const samples = []

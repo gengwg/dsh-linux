@@ -86,7 +86,8 @@ export function readJsonl(path) {
       entries.push(JSON.parse(line))
     } catch (error) {
       // Only a trailing unterminated line can be a partial write; a complete
-      // line that fails to parse is real corruption and must surface.
+      // line that fails to parse is real corruption and must surface. Callers
+      // that need a just-written record poll until it appears complete.
       if (index === lines.length - 1 && !text.endsWith('\n')) break
       throw error
     }

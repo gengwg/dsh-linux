@@ -607,7 +607,7 @@ window.__ModuleLoader__.load({
         const key = event.key
         if (key !== 'Tab' && key !== 'Escape') return
         const parts = promptComposerOf(anchor())
-        if (parts === null || !parts.root.contains(doc.activeElement)) return
+        if (parts === null || !parts.root.contains(anchor()) || !parts.root.contains(doc.activeElement)) return
         const active = doc.activeElement
         if (active?.getAttribute?.('contenteditable') !== 'true' && active?.isContentEditable !== true) return
         if (promptMenuOpen(parts.root)) return

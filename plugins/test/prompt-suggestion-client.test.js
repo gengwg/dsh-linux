@@ -124,11 +124,11 @@ function engineFixture({ enabled = true } = {}) {
   const inputState = store({ draft: '', attachmentIds: [], draftRev: 1, phase: 'plain' })
   const listState = store({ byId: { s1: { running: false } } })
   const doc = fakeDocument()
+  const anchor = { closest: (selector) => (selector === '[data-composer-dock]' ? { parentElement: root } : null) }
   const root = {
-    contains: (element) => element === doc.activeElement,
+    contains: (element) => element === doc.activeElement || element === anchor,
     querySelector: () => null,
   }
-  const anchor = { closest: (selector) => (selector === '[data-composer-dock]' ? { parentElement: root } : null) }
   const actions = []
   const input = {
     state: inputState,
