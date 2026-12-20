@@ -102,6 +102,7 @@ window.__ModuleLoader__.load({
         let panelId = null
         try {
           const active = ctx.layout.panelInfo.getSnapshot().activePanelId
+          warned.delete('layout')
           if (typeof active === 'string' && active !== '') panelId = active
         } catch (error) {
           warnOnce('layout', 'layout panel state unavailable', error)
@@ -111,11 +112,15 @@ window.__ModuleLoader__.load({
         try {
           // DSH retains one session as mainView; skip ambiguous switches.
           const list = ctx.sessions.list.getSnapshot()
+          warned.delete('sessions')
           const current = Object.values(list.byId).filter(s => (s?.retainedBy?.mainView ?? 0) > 0)
           if (current.length > 1) {
             warnOnce('ambiguous', 'multiple mainView sessions; ignoring session location')
-          } else if (current.length === 1 && typeof current[0].id === 'string' && current[0].id !== '') {
-            sessionId = current[0].id
+          } else {
+            warned.delete('ambiguous')
+            if (current.length === 1 && typeof current[0].id === 'string' && current[0].id !== '') {
+              sessionId = current[0].id
+            }
           }
         } catch (error) {
           warnOnce('sessions', 'session list unavailable', error)
@@ -172,6 +177,7 @@ window.__ModuleLoader__.load({
         try {
           const mainPanels = ctx.slots.entries('main')
           if (!Array.isArray(mainPanels)) return CHECK_TRANSIENT
+          warned.delete('slots')
           return mainPanels.some(entry => entry?.options?.key === panelId) ? CHECK_OK : CHECK_INVALID
         } catch (error) {
           warnOnce('slots', 'main panel registry unavailable', error)
@@ -183,6 +189,7 @@ window.__ModuleLoader__.load({
         if (entry.sessionId !== null) {
           try {
             const list = ctx.sessions.list.getSnapshot()
+            warned.delete('session')
             if (list?.byId?.[entry.sessionId] === undefined) return CHECK_INVALID
           } catch (error) {
             warnOnce('session', 'session lookup failed', error)
@@ -190,6 +197,7 @@ window.__ModuleLoader__.load({
           }
           try {
             const archived = ctx.workspaces.list.getSnapshot().archivedSessionIds
+            warned.delete('archived')
             if (Array.isArray(archived) && archived.includes(entry.sessionId)) return CHECK_INVALID
           } catch (error) {
             warnOnce('archived', 'archived session lookup failed', error)

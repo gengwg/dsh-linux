@@ -25,26 +25,26 @@ test('DSH_NODE_MODULES is set for upstream contract checks', () => {
 
 test('uiWorkspace opens sessions and clears a global panel', { skip }, () => {
   const nav = read('dsh-client-ui-workspace/src/client/navigation.ts')
-  assert.match(nav, /openSession\s*\(/)
-  assert.match(nav, /selectPanel\s*\(\s*null\s*\)/)
+  assert.match(nav, /^\s*openSession\(target: SessionTarget\): void$/m)
+  assert.match(nav, /this\.ctx\.layout\.selectPanel\(null\)/)
 })
 
 test('layout exposes kept global-panel state and selection', { skip }, () => {
   const service = read('dsh-client-ui-layout/src/client/service.ts')
-  assert.match(service, /\bpanelInfo\s*:/)
-  assert.match(service, /\bselectPanel\s*\(/)
+  assert.match(service, /^\s*readonly panelInfo: HostObservable<PanelInfo>$/m)
+  assert.match(service, /^\s*selectPanel\(panelId: MainPanelId \| null\): void$/m)
 })
 
 test('the session list still reports the main view rank and notifies subscribers', { skip }, () => {
   const contract = read('dsh-api-session-controller/src/client/contract/sessions.ts')
-  assert.match(contract, /\blist\s*:\s*ObservableSnapshot\s*</)
+  assert.match(contract, /^\s*readonly list: ObservableSnapshot<SessionListState>$/m)
   const service = read('dsh-api-session-controller/src/client/sessions/service.ts')
-  assert.match(service, /\bretainedBy\s*:/)
+  assert.match(service, /^\s*readonly retainedBy: SessionRetainInfo\['retainedBy'\]$/m)
 })
 
 test('slots still list keyed main panels', { skip }, () => {
   const client = read('dsh-client-ui-slots/src/client/index.ts')
-  assert.match(client, /\bentries\s*\(/)
+  assert.match(client, /^\s*entries\(key: string\): readonly StoredEntry\[\]\s*\{$/m)
 })
 
 // When this fails, upstream lets shortcuts use arrows and Backspace on Linux:

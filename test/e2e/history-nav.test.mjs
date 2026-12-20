@@ -86,7 +86,6 @@ test('app: history navigation goes back and forward across sessions and panels',
     const waitForKeyState = async (key, expression, what) => {
       try {
         await page.waitFor(expression, { what, timeoutMs: WAIT_MS })
-        return null
       } catch (waitError) {
         let state = null
         let probeError = null
@@ -96,10 +95,10 @@ test('app: history navigation goes back and forward across sessions and panels',
           probeError = probeFailure
         }
         if (probeError) {
-          return new AggregateError([waitError, probeError], `history-nav: waiting for ${key} failed and state probe also failed`)
+          throw new AggregateError([waitError, probeError], `history-nav: waiting for ${key} failed and state probe also failed`)
         }
-        if (!state) return new Error(`history-nav: listener state missing while waiting for ${key}; page may have navigated`, { cause: waitError })
-        return waitError
+        if (!state) throw new Error(`history-nav: listener state missing while waiting for ${key}; page may have navigated`, { cause: waitError })
+        throw waitError
       }
     }
     const pressIgnored = (key, present, absent, modifiers = MODIFIERS.ALT) => withCleanup(async () => {
@@ -127,13 +126,11 @@ test('app: history navigation goes back and forward across sessions and panels',
         window.addEventListener('keydown', settle, false)
       })()`)
       await pressKey(key, modifiers)
-      const seenError = await waitForKeyState(key, 'window.__historyNavKey.seen === true', `${key} to reach the window (not swallowed upstream)`)
-      if (seenError) throw seenError
-      const settleError = await waitForKeyState(key, 'window.__historyNavKey.settled === true', `${key} to settle at the window (a handler may have stopped propagation)`)
-      if (settleError) throw settleError
-      // The bubble listener runs after the plugin's bubble-phase handler and
-      // records the final prevented state plus observable navigation state.
-      assert.equal(await page.evaluate('window.__historyNavKey.prevented'), false, `${key} must not be consumed`)
+      await waitForKeyState(key, 'window.__historyNavKey.seen === true', `${key} to reach the window (not swallowed upstream)`)
+      await waitForKeyState(key, 'window.__historyNavKey.settled === true', `${key} to settle at the window (a handler may have stopped propagation)`)
+      // The bubble listener's prevented flag is supporting evidence only;
+      // expectCurrent below is the authoritative observable navigation check.
+      assert.equal(await page.evaluate('window.__historyNavKey.prevented'), false, `${key} must not be default-prevented`)
       await expectCurrent(present, absent)
     }, async () => page.evaluate(`(() => {
       if (!window.__historyNavKey && !window.__historyNavKeySeen && !window.__historyNavKeySettle) return false

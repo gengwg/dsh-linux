@@ -399,6 +399,8 @@ test('a navigation notification queued before a restore still settles', async ()
     assert.deepEqual(s.opened.at(-1), ['session', 'b'])
     assert.equal(s.press('ArrowRight'), true)
     assert.deepEqual(s.opened.at(-1), ['session', 'c'])
+    // No extra entry was recorded for the queued d notification.
+    assert.equal(s.press('ArrowRight'), false)
   } finally { s.dispose() }
 })
 
@@ -606,22 +608,8 @@ test('disposal cancels a pending record microtask', async () => {
 
 test('disposal still removes the listener when a disposer throws', async () => {
   const s = setup({ sessions: ['a', 'b'], current: 'a', failDispose: true })
-  let disposed = false
-  try {
-    await s.flush()
-    assert.equal(s.listeners.has('keydown'), true)
-    assert.throws(() => {
-      disposed = true
-      s.dispose()
-    }, /dispose failed/)
-  } finally {
-    if (!disposed) {
-      try {
-        s.dispose()
-      } catch (error) {
-        if (!/dispose failed/.test(error.message)) throw error
-      }
-    }
-  }
+  await s.flush()
+  assert.equal(s.listeners.has('keydown'), true)
+  assert.throws(() => s.dispose(), /dispose failed/)
   assert.equal(s.listeners.has('keydown'), false)
 })
