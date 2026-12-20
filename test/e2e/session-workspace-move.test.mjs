@@ -55,6 +55,10 @@ test('app: drag reorders a Session and moves it plus future tool access to anoth
     return rows[0]
   })()`
   const section = title => `(${workspaceRow(title)}).closest('[style*="--dsh-workspace-indent"]')`
+  const workspaceRowExists = title => `[...document.querySelectorAll('[data-row-key^="workspace:"]')].some(row => {
+    const text = row.innerText.trim()
+    return text === ${JSON.stringify(title)} || text.startsWith(${JSON.stringify(title)} + ' ')
+  })`
   const sessionRows = title => `JSON.stringify((() => { const section = ${section(title)}; return section ? [...section.querySelectorAll('[data-row-key^="session:"]')].map(row => row.getAttribute('data-row-key')) : [] })())`
   const send = async (text, marker) => {
     await page.typeInto('[data-composer-input=true]', text)
@@ -113,14 +117,14 @@ test('app: drag reorders a Session and moves it plus future tool access to anoth
     page = await app.attach(url => url.startsWith('http://127.0.0.1'))
     await page.send('Runtime.enable')
     await page.waitFor('!!document.body', { what: 'the restarted page body' })
-    await page.waitFor(`document.querySelectorAll('[data-row-key^="session:"]').length >= ${beforeRestart.length}`, { what: 'all restored Session rows' })
+    await page.waitFor(`(() => { const keys = [...document.querySelectorAll('[data-row-key^="session:"]')].map(row => row.getAttribute('data-row-key')); return ${JSON.stringify(beforeRestart)}.every(id => keys.includes(id)) })()`, { what: 'all restored Session rows' })
     const afterRestart = await page.evaluate(`[...document.querySelectorAll('[data-row-key^="session:"]')].map(row => row.getAttribute('data-row-key'))`)
     for (const id of beforeRestart) assert.ok(afterRestart.includes(id), `Session ${id} must remain after restart`)
     await page.waitFor(`JSON.parse(${sessionRows('proj')}).length === 2`, { what: 'two Sessions in proj after restart' })
 
     writeFileSync(chooser, `${join(h.home, 'other')}\n`)
     assert.ok(await page.evaluate(clickExpr('Add workspace')))
-    await page.waitFor(`(${workspaceRow('other')}) !== undefined`, { what: 'the other Workspace row' })
+    await page.waitFor(workspaceRowExists('other'), { what: 'the other Workspace row' })
     await page.waitFor(`!${visible('SECOND-ACTIVITY-DONE')}`, { what: 'a blank Session in other' })
     const older = firstSessionId
 
@@ -136,16 +140,19 @@ test('app: drag reorders a Session and moves it plus future tool access to anoth
       }
       document.addEventListener('drop', window.__sessionDropHandler, true)
     })()`)
-    assert.ok(target, 'the other Workspace row must have a data-row-key')
-    const move = await pointsFor(older, target)
-    assert.ok(move, 'the moved Session row and the target Workspace row must both be present')
-    await drag(move.from, move.to, async () => {
-      await page.waitFor(`!!document.querySelector('[data-session-move-target="true"]')`, { what: 'the Workspace drop highlight', timeoutMs: 5_000 })
-    })
-    await page.waitFor(`!${sessionRows('proj')}.includes(${JSON.stringify(older)}) && ${sessionRows('other')}.includes(${JSON.stringify(older)})`, {
-      what: 'the Session moved to the other Workspace', timeoutMs: 15_000,
-    })
-    await page.evaluate(`document.removeEventListener('drop', window.__sessionDropHandler, true)`).catch(() => {})
+    try {
+      assert.ok(target, 'the other Workspace row must have a data-row-key')
+      const move = await pointsFor(older, target)
+      assert.ok(move, 'the moved Session row and the target Workspace row must both be present')
+      await drag(move.from, move.to, async () => {
+        await page.waitFor(`!!document.querySelector('[data-session-move-target="true"]')`, { what: 'the Workspace drop highlight', timeoutMs: 5_000 })
+      })
+      await page.waitFor(`!${sessionRows('proj')}.includes(${JSON.stringify(older)}) && ${sessionRows('other')}.includes(${JSON.stringify(older)})`, {
+        what: 'the Session moved to the other Workspace', timeoutMs: 15_000,
+      })
+    } finally {
+      await page.evaluate(`document.removeEventListener('drop', window.__sessionDropHandler, true)`).catch(() => {})
+    }
 
     await page.send('Page.reload', { ignoreCache: true })
     await page.waitFor(`!!document.querySelector('[data-composer-input=true]')`, { what: 'the composer after reload' })

@@ -18,7 +18,7 @@ const CONTROLLER_EXPECTED = {
   'package.json': { pristine: '400dcf4e3c6692f83455eff10ada3457ca1ed4fd7e10550e5b82ef9d728baafd', patched: 'cea97bee785a772156977fe35779a5ff3855ad51d4f50302ce2cdb0626673528' },
   'src/index.ts': { pristine: 'faf0685e86e52f674d33fca5e40a3367db460e692e1dffbbfe6f4f8318508b75', patched: '5d200192ad6059006e477951bf9f528ebe4a223d296feb13d15e71e6e596004b' },
   'src/commands.ts': { pristine: 'b56f3d3399008929942f77860c9fa8a0b9dee12665fe7be117f44bc6c97087dd', patched: '1678baed556bbe986b2b27c6beba5a7469b62f8c0c1ce18623e1b8f03fea9585' },
-  'lib/index.js': { pristine: '0170cd253078bc7f7e2be75b4bd07e188b939b8699113e78b778ad6c2cfa8387', previous: ['4f8c2c2e6d3e4f56f83dab0ac7b22db3082873d1d7ec230745801014ef13b391', '361e4d8f92252abc0c8d8c37b80f0666c523264f2c54f5b948f2b554adae61ff', '521f0dc1c55c1587939b3c8cb2a807fe9890f1ebaff9d9de21ef53d35d8c0609', '386046f3c4434c41271a398661e3d9106da817d3f2468ef827049569e3d68f68', '7a4942460b31f245968bb38d7894976dbab729c1fe49eda01026ef55f46ed4c4', '2fe778ffce30d8e266fdc830d6ff641940956883403970c178441c317fa11558', 'aabd0279404135e928ba09d6d41da2890f523283a390122aa9fff80c4fd57902', 'a1c5494fc9a62605bc7f6ad645d493b651bdd8003f16fe38709a4ba76c29a420', 'c6b800c36098d2902bfe9fe3a23276bf0a22f6fd662519dcd39d41cd901aecad'], patched: 'f17d3818817d3bff4a8b4da5bf9e296293b53f949e0d7843af021ed425cbbc85' },
+  'lib/index.js': { pristine: '0170cd253078bc7f7e2be75b4bd07e188b939b8699113e78b778ad6c2cfa8387', previous: ['4f8c2c2e6d3e4f56f83dab0ac7b22db3082873d1d7ec230745801014ef13b391', '361e4d8f92252abc0c8d8c37b80f0666c523264f2c54f5b948f2b554adae61ff', '521f0dc1c55c1587939b3c8cb2a807fe9890f1ebaff9d9de21ef53d35d8c0609', '386046f3c4434c41271a398661e3d9106da817d3f2468ef827049569e3d68f68', '7a4942460b31f245968bb38d7894976dbab729c1fe49eda01026ef55f46ed4c4', '2fe778ffce30d8e266fdc830d6ff641940956883403970c178441c317fa11558', 'aabd0279404135e928ba09d6d41da2890f523283a390122aa9fff80c4fd57902', 'a1c5494fc9a62605bc7f6ad645d493b651bdd8003f16fe38709a4ba76c29a420', 'c6b800c36098d2902bfe9fe3a23276bf0a22f6fd662519dcd39d41cd901aecad', 'f17d3818817d3bff4a8b4da5bf9e296293b53f949e0d7843af021ed425cbbc85'], patched: 'd2d77e1e64b96c632396f7808411380605a5c6a09dd01b2b275bb0c901123576' },
   'src/feed.ts': { pristine: 'da0ed777d64fa8996083879f09d771e0fa1d5bebc6136060efbdc73cae76f4f0', patched: 'f903c94b3db47eb6fe7f1556c9ff27ddb56c80c2922df5ef2bd1a763f14aa252' },
 }
 const UI_PACKAGE = 'node_modules/@deepseek-ai/dsh-client-ui-workspace'
@@ -299,19 +299,22 @@ export async function insertSessionIntoWorkspace(ctx, workspace, request) {
   // Admission must cover every await below, so it is installed first and
   // released on every exit; installation itself sits inside the try so a
   // registration failure cannot leave a hook behind.
+  let admissionActive = true
   let admissionDisposed = false
   let disposeAdmission = () => {}
   const releaseAdmission = () => {
     if (admissionDisposed) return
     admissionDisposed = true
+    admissionActive = false
     disposeAdmission()
   }
   try {
   const registeredAdmission = ctx.on('working-directory/access', (access, next) => {
-    if (access.agent.session.id !== request.sessionId) return next()
+    if (!admissionActive || access.agent.session.id !== request.sessionId) return next()
     return admitDirectoryMove(ctx, request.sessionId, next)
   })
   if (typeof registeredAdmission !== 'function') {
+    // The registration cannot be disposed; releaseAdmission makes it inert.
     throw new Error('working-directory admission disposer is not a function')
   }
   disposeAdmission = registeredAdmission
@@ -396,7 +399,7 @@ export declare function assignedDirectory(ctx: Context, session: Session, path: 
 const WORKING_DIRECTORY_PACKAGE = 'node_modules/@deepseek-ai/dsh-working-directory'
 const WORKING_DIRECTORY_EXPECTED = {
   'src/index.ts': { pristine: '2ffb0ba4130f4af0082a623ada51f4a989924d95e3c4ec9ca7903e05fc9a1c98', previous: ['e33509be67ffe687ec823b488c35c951e8bbf70e975b17165dd8b6e1f786a193'], patched: 'e33509be67ffe687ec823b488c35c951e8bbf70e975b17165dd8b6e1f786a193' },
-  'lib/index.js': { pristine: '551a79b6f5c11f11e4b9a5b7c688b900b218ef399069097a8612c5ad4ad8f5f8', previous: ['dbde6c41fd17eeb261c21c5c630a7032abc8570f54000c5648efdf948caba9b1', 'fac956dc3c67354a7b1d57b95307492980211ee4fe0bed1ce4abe11a2e9d168c'], patched: 'dbde6c41fd17eeb261c21c5c630a7032abc8570f54000c5648efdf948caba9b1' },
+  'lib/index.js': { pristine: '551a79b6f5c11f11e4b9a5b7c688b900b218ef399069097a8612c5ad4ad8f5f8', previous: ['dbde6c41fd17eeb261c21c5c630a7032abc8570f54000c5648efdf948caba9b1', 'fac956dc3c67354a7b1d57b95307492980211ee4fe0bed1ce4abe11a2e9d168c'], patched: '2369a43c84b501c07a9127b966bcb65c9df7d41f67e0c6cada60be6e31add794' },
 }
 
 function replaceOnce(text, before, after, file, name) {
@@ -445,7 +448,7 @@ var WorkingDirectoryService = class extends Service {`,
     file, 'assignment helper')
   return replaceOnce(text,
     '\t\t\tconst current = this.get(agent.session);\n\t\t\tconst target = await this.ctx.fs.resolve(current, { signal: control });',
-    '      const current = assignedDirectory(this.ctx, agent.session, void 0, this.get(agent.session)) ?? this.get(agent.session);\n      const target = await this.ctx.fs.resolve(current, { signal: control });',
+    '\t\t\tconst current = assignedDirectory(this.ctx, agent.session, void 0, this.get(agent.session)) ?? this.get(agent.session);\n\t\t\tconst target = await this.ctx.fs.resolve(current, { signal: control });',
     file, 'assignment recovery')
 }
 
@@ -993,16 +996,18 @@ async function insertSessionIntoWorkspace(ctx, workspace, request) {
 \t}
 \treturn queueSessionMove(request.sessionId, async () => {
 \t\tif (ctx.get("agents") === void 0) throw new RemoteError("gateway/internal", "workspace activity provider is unavailable", { sessionId: request.sessionId });
+\t\tlet admissionActive = true;
 \t\tlet admissionDisposed = false;
 \t\tlet disposeAdmission = () => {};
 \t\tconst releaseAdmission = () => {
 \t\t\tif (admissionDisposed) return;
 \t\t\tadmissionDisposed = true;
+\t\t\tadmissionActive = false;
 \t\t\tdisposeAdmission();
 \t\t};
 \t\ttry {
 \t\t\tconst registeredAdmission = ctx.on("working-directory/access", (access, next) => {
-\t\t\t\tif (access.agent.session.id !== request.sessionId) return next();
+\t\t\t\tif (!admissionActive || access.agent.session.id !== request.sessionId) return next();
 \t\t\t\treturn admitDirectoryMove(ctx, request.sessionId, next);
 \t\t\t});
 \t\t\tif (typeof registeredAdmission !== "function") throw new Error("working-directory admission disposer is not a function");
@@ -1889,7 +1894,7 @@ function patchUpdates(runtimeRoot, packageRoot, controllerRoot, uiRoot, workingR
   edit('lib/types/spec.d.ts', patchSpecTypes)
   edit('lib/types/entity.d.ts', patchEntityTypes)
   edit('lib/types/index.d.ts', patchRegistryTypes)
-  controllerHelper('src/session-move.js', SESSION_MOVE, ['d4c50f359e8109972b0d943da73f1e6b7c509d50b02aa57da55fc7b5bbcacf22', 'f7fad1ce14c8cdb0746fdc3dd93a7413528d4401aa9caf53f824eb7f3ded9682', 'dc14c6b8f2f04b5138ad8971a7e0934952ec7cfe36cdd1275fe6c63fb0af1a6a', '9af99a60158272242e275dddc5b19345ef905c5b1f13bbe9a82cc38e6dcfd925', '3a3a2bb5316d42bf555b3bde8bb3b1d2d29cc0a96dec76a9461bff97d6b3e69a'])
+  controllerHelper('src/session-move.js', SESSION_MOVE, ['d4c50f359e8109972b0d943da73f1e6b7c509d50b02aa57da55fc7b5bbcacf22', 'f7fad1ce14c8cdb0746fdc3dd93a7413528d4401aa9caf53f824eb7f3ded9682', 'dc14c6b8f2f04b5138ad8971a7e0934952ec7cfe36cdd1275fe6c63fb0af1a6a', '9af99a60158272242e275dddc5b19345ef905c5b1f13bbe9a82cc38e6dcfd925', '3a3a2bb5316d42bf555b3bde8bb3b1d2d29cc0a96dec76a9461bff97d6b3e69a', '82cd0ae74287b0256c2198adab4846abf1f184efe65dc6326daab8b012fe8c6d'])
   controllerHelper('lib/types/session-move.d.ts', SESSION_MOVE_TYPES, ['1d07f5f307972d3e94a03f3283847bf3683a53fbbd550f513cc2b71fc22bd18f', 'b0ff6c8d6c8ddc287705468f98aea4e2fc49941f7eed525729c477eddbab1bec'])
   controllerEdit('package.json', patchControllerPackage)
   controllerEdit('src/index.ts', patchControllerIndex)
