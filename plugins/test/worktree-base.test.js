@@ -90,6 +90,20 @@ test('the service reads settings on every request and checks local base branches
   assert.equal(warnings.length, 2)
   assert.match(warnings[1], /refs\/remotes\/origin\/missing/)
 
+  writeSettings(env, { worktreeBase: { [join(home, 'missing-repo')]: 'main', [repo]: 'dev' } })
+  assert.equal(await service.refFor(repo), 'refs/heads/dev')
+  assert.equal(warnings.length, 3)
+  assert.match(warnings[2], /is not an existing repository path/)
+  assert.equal(await service.refFor(repo), 'refs/heads/dev')
+  assert.equal(warnings.length, 3)
+
+  writeSettings(env, { worktreeBase: { [repo]: 'dev', [join(home, 'missing-repo-2')]: 'main' } })
+  assert.equal(await service.refFor(repo), 'refs/heads/dev')
+  assert.equal(warnings.length, 4)
+  assert.match(warnings[3], /missing-repo-2/)
+  assert.equal(await service.refFor(repo), 'refs/heads/dev')
+  assert.equal(warnings.length, 4)
+
   writeFileSync(join(env.XDG_CONFIG_HOME, 'dsh-linux', 'settings.json'), '{not json')
   assert.equal(await service.refFor(repo), null)
 })
