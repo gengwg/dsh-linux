@@ -17,6 +17,8 @@ export class SecretTool {
         if (error && typeof error.code !== 'number') reject(new Error(`secret-tool failed: ${stderr || error.message}`))
         else resolve({ code: error ? error.code : 0, stdout, stderr })
       })
+      // execFile reports the child's exit; EPIPE only means it stopped reading first.
+      child.stdin.on('error', (error) => { if (error.code !== 'EPIPE') reject(error) })
       child.stdin.end(input ?? '')
     })
   }
