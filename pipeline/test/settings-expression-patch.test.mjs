@@ -10,6 +10,8 @@ const repo = resolve(import.meta.dirname, '../..')
 const PACKAGE = 'node_modules/@deepseek-ai/dsh-settings'
 let importSeq = 0
 
+// The installed runtime may already carry the patch, so strip it first: the patch then
+// runs against upstream-shaped source, and the tests prove it adds the secret guard.
 async function patchedSettings(t) {
   const runtime = mkdtempSync(join(repo, 'runtime', '.settings-expression-'))
   t.after(() => { rmSync(runtime, { recursive: true, force: true }) })
@@ -83,7 +85,7 @@ test('an expression at a nonvolatile ancestor rejects the edit', async (t) => {
     scope: { wholeConfig: { providers: { openrouter: { apiKeyEnv: 'OPENROUTER_API_KEY' } } } },
     path: ['providers', 'openrouter', 'models'],
     value: [{ id: 'deepseek/deepseek-v4.1-flash-1214' }],
-  }), /non-volatile.*expression|expression.*non-volatile/)
+  }), /Cannot edit beneath a non-volatile !!js expression/)
 })
 
 test('settings edits preserve secret expressions instead of persisting literal keys', async (t) => {
@@ -114,5 +116,5 @@ test('a parent expression with secret descendants rejects the edit', async (t) =
     scope: { wholeConfig: { apiKey: 'sk-must-not-be-written', maxUses: 5 } },
     path: ['maxUses'],
     value: 7,
-  }), /secret.*expression|expression.*secret/)
+  }), /Cannot edit beneath a !!js expression with secret fields/)
 })

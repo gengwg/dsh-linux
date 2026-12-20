@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -141,7 +141,11 @@ export function patchSettingsExpressions(runtimeRoot) {
       file)
   })
 
-  for (const [path, text] of updates) writeFileSync(path, text)
+  for (const [path, text] of updates) {
+    const tmp = `${path}.${process.pid}.tmp`
+    writeFileSync(tmp, text)
+    renameSync(tmp, path)
+  }
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

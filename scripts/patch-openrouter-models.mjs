@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
@@ -7,10 +7,18 @@ const CATALOG = 'node_modules/@earendil-works/pi-ai/dist/providers/data/openrout
 const SOURCE = 'chat:deepseek/deepseek-v4.1-flash-1017'
 const TARGET = 'chat:deepseek/deepseek-v4.1-flash-1214'
 
-/** Add DeepSeek 1214 with its OpenRouter base rates; pi-ai cannot represent time-of-day pricing. */
+/**
+ * Add DeepSeek 1214 with its OpenRouter base rates; pi-ai cannot represent time-of-day pricing.
+ * Rates are the openrouter.ai listing for deepseek/deepseek-v4.1-flash-1214 (USD per million
+ * tokens), taken on 2026-12-18; refresh them here when OpenRouter reprices.
+ */
 export function patchOpenRouterModels(runtimeRoot) {
   const path = join(runtimeRoot, CATALOG)
-  const catalog = JSON.parse(readFileSync(path, 'utf8'))
+  let raw
+  try { raw = readFileSync(path, 'utf8') } catch (error) {
+    throw new Error(`${path}: cannot read the pi-ai OpenRouter catalog (${error.code ?? error.message}); reinstall the runtime`)
+  }
+  const catalog = JSON.parse(raw)
   const models = catalog['openai-completions']
   if (!models || typeof models !== 'object' || Array.isArray(models)) throw new Error(`${CATALOG}: openai-completions catalog is missing`)
   const source = models[SOURCE]
@@ -30,7 +38,10 @@ export function patchOpenRouterModels(runtimeRoot) {
     return
   }
   models[TARGET] = expected
-  writeFileSync(path, JSON.stringify(catalog))
+  // Rename so a failed write cannot leave the shared catalog truncated.
+  const tmp = `${path}.${process.pid}.tmp`
+  writeFileSync(tmp, JSON.stringify(catalog))
+  renameSync(tmp, path)
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

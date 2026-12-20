@@ -14,6 +14,9 @@ const canRun = have('xvfb-run') && (!!process.env.DSH_LINUX_APP || existsSync(re
 const skip = canRun ? false : 'needs xvfb-run and the Electron binary (npm run setup)'
 const appCommand = process.env.DSH_LINUX_APP ? [process.env.DSH_LINUX_APP] : undefined
 
+// Added to the built-in catalog by scripts/patch-openrouter-models.mjs.
+const modelId = 'deepseek/deepseek-v4.1-flash-1214'
+
 function clickDialogButton(label) {
   return `(() => {
     const dialogs = [...document.querySelectorAll('[role=dialog]')].filter((d) => d.getClientRects().length)
@@ -32,8 +35,9 @@ test('app: OpenRouter 1214 is available and model edits Apply', { skip }, async 
     ...h.env(),
     PATH: fakeZenity(h),
     DSH_LINUX_CREDENTIALS_OVERRIDE: 'file',
-    OPENROUTER_API_KEY: 'sk-or-v1-test-only',
+    OPENROUTER_API_KEY: 'mock',
   }
+  // xvfb-run's DISPLAY would be inherited via h.env(); let launchApp's wrapper own it.
   delete env.DISPLAY
   const app = await launchApp({ env, command: appCommand })
   try {
@@ -52,7 +56,6 @@ test('app: OpenRouter 1214 is available and model edits Apply', { skip }, async 
       const visible = await page.evaluate('document.body.innerText')
       throw new Error(`${error.message}\nvisible:\n${visible.slice(-4000)}`)
     }
-    const modelId = 'deepseek/deepseek-v4.1-flash-1214'
     try {
       await page.waitFor(clickDialogButton('Fetch available models'), { what: 'the model catalog fetch button' })
       await page.waitFor(`!!document.querySelector('input[aria-label="Search models"]')`, { what: 'the model catalog picker', timeoutMs: 15_000 })
