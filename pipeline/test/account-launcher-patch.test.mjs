@@ -196,6 +196,7 @@ test('development install patches only after its runtime install finishes', (t) 
     'node scripts/patch-provider-error-classification.mjs runtime',
     'node scripts/patch-settings-expressions.mjs runtime',
     'node scripts/patch-openrouter-models.mjs runtime',
+    'node scripts/patch-worktree-base.mjs runtime',
   ])
 })
 

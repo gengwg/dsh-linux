@@ -43,6 +43,12 @@
     - id: dsh-linux-model-favorites
       name: dsh-linux-plugins/model-favorites
 
+    # Per-repository default worktree base branch (settings.worktreeBase).
+    # scripts/patch-worktree-base.mjs makes the forge panel Host read this
+    # service when a worktree starts from HEAD or the checked-out branch.
+    - id: dsh-linux-worktree-base
+      name: dsh-linux-plugins/worktree-base
+
     # Connector writes (send, post, create, delete) ask first; reads never do.
     - id: dsh-linux-connector-approvals
       name: dsh-linux-plugins/connector-approvals

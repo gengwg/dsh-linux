@@ -27,6 +27,7 @@
     "./model-favorites": "./src/model-favorites.js",
     "./slack-thread-fallback": "./src/slack-thread-fallback.js",
     "./prompt-suggestion": "./src/prompt-suggestion.js",
+    "./worktree-base": "./src/worktree-base.js",
     "./cursor-ask-acp": "./src/cursor-ask-acp.cjs",
     "./agent-session-import": "./src/agent-session-import/index.js",
     "./client": "./src/client.js",
