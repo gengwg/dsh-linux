@@ -181,7 +181,15 @@ test('app: a legacy settings.yaml model pin is migrated before the catalog loads
       }
     }, { what: 'the migrated one-time legacy import', detail: () => `last error: ${importedError?.message ?? '<none>'}; imported content: ${(importedText ?? '<unreadable>').slice(0, 500)}` })
     assert.equal(imported['llm-pi-ai']?.providers?.openrouter?.models, undefined)
-    assert.ok(YAML.parse(readFileSync(join(h.dshHome, BACKUP), 'utf8'))?.['llm-pi-ai']?.providers?.openrouter?.models?.length > 0)
+    const backup = await waitUntil(() => {
+      const path = join(h.dshHome, BACKUP)
+      if (!existsSync(path)) return undefined
+      try {
+        const doc = YAML.parse(readFileSync(path, 'utf8'))
+        return doc?.['llm-pi-ai']?.providers?.openrouter?.models?.length > 0 ? doc : undefined
+      } catch { return undefined }
+    }, { what: 'the settings.yaml backup' })
+    assert.ok(backup['llm-pi-ai']?.providers?.openrouter?.models?.length > 0)
     let savedText
     let savedError
     const profileRow = await waitUntil(() => {
