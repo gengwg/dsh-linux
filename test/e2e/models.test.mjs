@@ -23,7 +23,8 @@ const migratedIds = ['moonshotai/kimi-k3.1-pro', '~moonshotai/kimi-pro-latest', 
 // File names owned by dsh's one-time legacy import and shell/src/model-migration.js.
 const IMPORTED = 'settings.yaml.imported'
 const BACKUP = 'settings.yaml.bak'
-// RPC contract used by the Models page; keep in one place so a gateway rename fails clearly.
+// Same RPC contract as the Models page (@deepseek-ai/dsh-llm typert host):
+// POST /api/<endpoint> with { type: 'client-request', rpcId, method, payload: { args } }.
 const DISCOVER_ENDPOINT = 'api/llm/discoverModels'
 const DISCOVER_METHOD = 'llm/discoverModels'
 
@@ -55,14 +56,6 @@ async function waitUntil(check, { what, timeoutMs = 15_000, intervalMs = 100, de
     await new Promise((r) => setTimeout(r, intervalMs))
   }
   throw new Error(`timed out waiting for ${what}${detail ? ` (${detail()})` : ''}`)
-}
-
-async function waitForText(path, includes, what, timeoutMs = 15_000) {
-  return waitUntil(() => {
-    if (!existsSync(path)) return undefined
-    const text = readFileSync(path, 'utf8')
-    return text.includes(includes) ? text : undefined
-  }, { what: `${what} in ${path}`, timeoutMs })
 }
 
 async function discoverModels(page) {
@@ -173,25 +166,42 @@ test('app: a legacy settings.yaml model pin is migrated before the catalog loads
     const page = await app.attach((url) => url.startsWith('http://127.0.0.1'))
     await openWorkspace(page)
     let importedText
+    let importedError
     const imported = await waitUntil(() => {
       const path = join(h.dshHome, IMPORTED)
       if (!existsSync(path)) return undefined
       try {
         importedText = readFileSync(path, 'utf8')
         const doc = YAML.parse(importedText)
-        return doc?.['llm-pi-ai']?.providers?.openrouter && doc['llm-pi-ai'].providers.openrouter.models === undefined ? doc : undefined
-      } catch { return undefined }
-    }, { what: 'the migrated one-time legacy import', detail: () => `imported content: ${(importedText ?? '<unreadable>').slice(0, 500)}` })
+        const route = doc?.['llm-pi-ai']?.providers?.openrouter
+        return route && route.models === undefined ? doc : undefined
+      } catch (error) {
+        importedError = error
+        return undefined
+      }
+    }, { what: 'the migrated one-time legacy import', detail: () => `last error: ${importedError?.message ?? '<none>'}; imported content: ${(importedText ?? '<unreadable>').slice(0, 500)}` })
     assert.equal(imported['llm-pi-ai']?.providers?.openrouter?.models, undefined)
     assert.ok(YAML.parse(readFileSync(join(h.dshHome, BACKUP), 'utf8'))?.['llm-pi-ai']?.providers?.openrouter?.models?.length > 0)
-    const saved = await waitForText(join(h.dir, 'cordis.patch.yml'), 'llm-pi-ai', 'the imported profile row')
-    const profileRow = YAML.parse(saved).find((row) => row?.id === 'llm-pi-ai')
+    let savedText
+    let savedError
+    const profileRow = await waitUntil(() => {
+      const path = join(h.dir, 'cordis.patch.yml')
+      if (!existsSync(path)) return undefined
+      try {
+        savedText = readFileSync(path, 'utf8')
+        const row = YAML.parse(savedText).find((candidate) => candidate?.id === 'llm-pi-ai')
+        const route = row?.config?.providers?.openrouter
+        return route && route.models === undefined ? row : undefined
+      } catch (error) {
+        savedError = error
+        return undefined
+      }
+    }, { what: 'the migrated profile row', detail: () => `last error: ${savedError?.message ?? '<none>'}; profile content: ${(savedText ?? '<unreadable>').slice(0, 500)}` })
     assert.ok(profileRow, 'the imported profile patch has no llm-pi-ai row')
     assert.equal(profileRow.config?.providers?.openrouter?.models, undefined)
-    let discovery
     let lastError
     let missing = migratedIds
-    discovery = await waitUntil(async () => {
+    const discovery = await waitUntil(async () => {
       let response
       try { response = await discoverModels(page) } catch (error) {
         lastError = error.message
