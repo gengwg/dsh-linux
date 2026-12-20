@@ -2,8 +2,6 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { loadClient, setup } from './harness.mjs'
 
-const MAX_ENTRIES = loadClient({}).exports.constants.MAX_ENTRIES
-
 test('Alt+Left and Alt+Right walk session history and update the focused session', async () => {
   const s = setup({ sessions: ['a', 'b', 'c'], current: 'a' })
   try {
@@ -263,7 +261,9 @@ test('persistent lookup failures drop the entry after bounded retries', async ()
     s.setSlotsError(false)
     // The panel entry was dropped after the bounded failures and is not
     // silently restored once the registry recovers.
+    const callsBefore = s.panelCalls.length
     assert.equal(s.press('ArrowRight'), false)
+    assert.equal(s.panelCalls.length, callsBefore)
   } finally { s.dispose() }
 })
 
@@ -337,6 +337,7 @@ test('rollback failure keeps the forward branch reachable', async () => {
 })
 
 test('a rollback-failure insert at the history cap keeps the cursor on the landing', async () => {
+  const { MAX_ENTRIES } = loadClient({}).exports.constants
   const sessions = Array.from({ length: MAX_ENTRIES }, (_, index) => `s${index}`)
   const panelSession = `s${MAX_ENTRIES - 3}`
   const currentSession = `s${MAX_ENTRIES - 2}`

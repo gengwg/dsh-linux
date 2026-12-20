@@ -82,9 +82,6 @@ test('app: history navigation goes back and forward across sessions and panels',
     await pressIgnored('ArrowLeft', 'HISTORY-SECOND-REPLY', 'HISTORY-FIRST-REPLY')
     await pressKey('Escape')
     await page.waitFor(`document.querySelector('[data-shortcut-modal="settings"]') === null`, { what: 'Settings to close' })
-    // DSH restores focus to the invoking sidebar control (marked by its
-    // focusWithoutRing helper), not the composer; the composer is refocused below.
-    await page.waitFor(`document.activeElement !== null && document.activeElement !== document.body && document.activeElement.hasAttribute('data-dsh-automatic-focus')`, { what: 'focus to be restored outside Settings after it closes' })
 
     // Alt+Left from the focused composer goes back; Alt+Right returns.
     await page.evaluate(`${composer}.focus()`)

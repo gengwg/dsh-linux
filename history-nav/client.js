@@ -299,6 +299,9 @@ window.__ModuleLoader__.load({
           handled = step(direction)
         } catch (error) {
           console.warn('dsh-history-nav: navigation failed', error)
+          // step may have mutated app state before throwing; consume the key
+          // so the default action does not run on top of a partial navigation.
+          handled = true
         }
         if (handled) event.preventDefault()
       }

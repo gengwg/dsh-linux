@@ -151,7 +151,13 @@ export function setup({
     }
     exports.apply(ctx)
   } catch (error) {
-    globalThis.document = previousDocument
+    const cleanupErrors = []
+    try {
+      while (disposers.length) {
+        try { disposers.pop()() } catch (cleanupError) { cleanupErrors.push(cleanupError) }
+      }
+    } finally { globalThis.document = previousDocument }
+    if (cleanupErrors.length) throw new AggregateError([error, ...cleanupErrors], 'apply and disposers failed')
     throw error
   }
 

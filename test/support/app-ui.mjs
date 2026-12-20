@@ -14,22 +14,24 @@ export function fakeZenity(h) {
   return `${join(h.home, 'bin')}:${process.env.PATH}`
 }
 
-// exact compares aria-label or trimmed visible text directly and clicks only a
-// visible match; substring matching can hit another control such as "About
-// plugins" for "Plugins". Pass report: true for { ok, matches, visible } details.
+// Both modes click only a visible match. exact compares aria-label or trimmed
+// visible text directly; substring matching can hit another control such as
+// "About plugins" for "Plugins". Pass report: true for diagnostic details.
 export const clickExpr = (label, { exact = false, report = false } = {}) => {
   const value = JSON.stringify(label)
   const match = exact
     ? `(b.getAttribute('aria-label') === ${value} || b.innerText.trim() === ${value})`
     : `((b.getAttribute('aria-label') || '') + ' ' + b.innerText).includes(${value})`
-  const visible = exact ? 'matched.filter((b) => b.getClientRects().length > 0)' : 'matched'
-  const miss = report ? `{ ok: false, label: ${value}, matches: matched.length, visible: visible.length }` : 'false'
-  const hit = report
-    ? `{ ok: true, label: ${value}, matches: matched.length, visible: visible.length, clicked: b.getAttribute('aria-label') || b.innerText.trim() }`
-    : 'true'
+  const result = (ok, clicked) => {
+    if (!report) return String(ok)
+    const clickField = clicked === undefined ? '' : `, clicked: ${clicked}`
+    return `({ ok: ${ok}, label: ${value}, matches: matched.length, visible: visible.length${clickField} })`
+  }
+  const miss = result(false)
+  const hit = result(true, `b.getAttribute('aria-label') || b.innerText.trim()`)
   return `(() => {
     const matched = [...document.querySelectorAll('button,[role=menuitem],[role=option]')].filter((b) => ${match})
-    const visible = ${visible}
+    const visible = matched.filter((b) => b.getClientRects().length > 0)
     const b = visible[0]
     if (!b) return ${miss}
     b.click()
