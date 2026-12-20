@@ -23,12 +23,18 @@ test('app: history navigation goes back and forward across sessions and panels',
     app = await launchApp({ env, command: appCommand })
     const page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
     await openWorkspace(page)
-    // Stable upstream attributes from runtime @deepseek-ai client sources:
-    // data-composer-input, data-chat-flow, data-global-panel, data-shortcut-modal.
+    // Stable attributes from pinned dsh 0.3.0-rc.4 upstream client sources:
+    // data-composer-input (dsh-client-ui-conversation ComposerContentEditable.tsx:46),
+    // data-chat-flow (dsh-client-ui-chat ChatView.tsx:260),
+    // data-global-panel (dsh-client-ui-layout AppFrame.tsx:61),
+    // data-shortcut-modal (dsh-client-ui-settings-general SettingsRoot.tsx:77).
     const composer = `document.querySelector('[data-composer-input]')`
     const visible = (marker) => `[...document.querySelectorAll('[data-conversation-content] [data-chat-flow]')].some((root) => root.getClientRects().length > 0 && root.innerText.includes(${JSON.stringify(marker)}))`
     const current = async (present, absent) => {
       await page.waitFor(`${visible(present)} && !${visible(absent)}`, { what: `${present} to be the current conversation`, timeoutMs: 10_000 })
+    }
+    const blankSession = async (what) => {
+      await page.waitFor(`${composer} !== null && ${composer}.innerText.trim() === '' && !${visible('HISTORY-FIRST-REPLY')} && !${visible('HISTORY-SECOND-REPLY')} && !${visible('HISTORY-THIRD-REPLY')}`, { what, timeoutMs: 10_000 })
     }
     const pressKey = (key, modifiers = 0) => {
       const { key: name, code, keyCode } = KEYS[key]
@@ -70,7 +76,7 @@ test('app: history navigation goes back and forward across sessions and panels',
     await page.waitFor(visible('HISTORY-FIRST-REPLY'), { what: 'the first reply' })
     await page.evaluate(`${composer}.focus()`)
     await pressKey('KeyN', MODIFIERS.CTRL)
-    await page.waitFor(`!${visible('HISTORY-FIRST-REPLY')}`, { what: 'a second blank session' })
+    await blankSession('a second blank session')
     await sendMessage(page, 'second history message')
     await page.waitFor(visible('HISTORY-SECOND-REPLY'), { what: 'the second reply' })
 
@@ -118,8 +124,13 @@ test('app: history navigation goes back and forward across sessions and panels',
     }
 
     // Global panels join the same stack: session -> panel -> back -> forward.
-    const pluginsClick = await page.evaluate(clickExpr('Plugins', { exact: true, report: true }))
-    assert.ok(pluginsClick.ok, `exact click for the "Plugins" sidebar entry must succeed: ${JSON.stringify(pluginsClick)}`)
+    let pluginsClick
+    for (let attempt = 0; attempt < 40; attempt += 1) {
+      pluginsClick = await page.evaluate(clickExpr('Plugins', { exact: true, report: true }))
+      if (pluginsClick.ok) break
+      await new Promise((resolve) => setTimeout(resolve, 250))
+    }
+    assert.ok(pluginsClick?.ok, `exact click for the "Plugins" sidebar entry must succeed: ${JSON.stringify(pluginsClick)}`)
     await page.waitFor(panelOpen, { what: 'the Plugins panel' })
     await pressKey('ArrowLeft', MODIFIERS.ALT)
     await page.waitFor(`!(${panelOpen})`, { what: 'Alt+Left to leave the Plugins panel' })
@@ -134,7 +145,7 @@ test('app: history navigation goes back and forward across sessions and panels',
     await page.evaluate(`${composer}.focus()`)
     await pressIgnored('ArrowLeft', 'HISTORY-FIRST-REPLY', 'HISTORY-SECOND-REPLY')
     await pressKey('KeyN', MODIFIERS.CTRL)
-    await page.waitFor(`!${visible('HISTORY-FIRST-REPLY')}`, { what: 'a third blank session' })
+    await blankSession('a third blank session')
     await sendMessage(page, 'third history message')
     await page.waitFor(visible('HISTORY-THIRD-REPLY'), { what: 'the third reply' })
     await pressIgnored('ArrowRight', 'HISTORY-THIRD-REPLY', 'HISTORY-FIRST-REPLY')

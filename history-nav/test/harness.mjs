@@ -4,17 +4,22 @@ import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 
 // Test-only: evaluates the local client.js source as DSH's loader does.
-// Never used in production code.
+// Never used in production code. The document mock is an explicit dependency.
 export function loadClient(window, extras = {}) {
+  if (extras.document === undefined) throw new Error('loadClient requires extras.document')
   let registration
   window.__ModuleLoader__ = { load(r) { registration = r } }
   runInNewContext(readFileSync(new URL('../client.js', import.meta.url), 'utf8'), {
-    window, document: globalThis.document, console, queueMicrotask, navigator: extras.navigator ?? { platform: 'Linux x86_64' },
+    window, document: extras.document, console, queueMicrotask, navigator: extras.navigator ?? { platform: 'Linux x86_64' },
   })
   if (!registration) throw new Error('dsh-history-nav did not register with the module loader')
   const exports = registration.factory(() => { throw new Error('dsh-history-nav: unexpected require() in client.js') })
   if (typeof exports?.apply !== 'function') throw new Error('dsh-history-nav: factory did not return apply()')
   return { id: registration.id, exports }
+}
+
+export function clientConstants() {
+  return loadClient({}, { document: {} }).exports.constants
 }
 
 // Callers must dispose() in try/finally; dispose() and apply failures restore
@@ -34,7 +39,7 @@ export function loadClient(window, extras = {}) {
  * @param {boolean} [o.invisibleMenu] - whether a zero-layout menu is in the document.
  * @param {boolean} [o.failOpen] - whether every openSession call throws.
  * @param {boolean} [o.failSelectPanel] - whether non-null panel selection throws.
- * @param {number} [o.failOpenAfter] - number of openSession calls allowed before throwing.
+ * @param {number} [o.failOpenAfter] - number of openSession calls that succeed before later calls throw.
  * @param {boolean} [o.failDispose] - whether the effect disposer throws after cleanup.
  */
 export function setup({
@@ -48,6 +53,7 @@ export function setup({
   const opened = []
   const panelCalls = []
   const slotCalls = []
+  const snapshotCalls = []
   const rows = sessions.map(id => ({ id, blank: false, updatedAt: 0, origin: undefined }))
   let currentId = current
   let panelId = panel
@@ -61,6 +67,7 @@ export function setup({
   const registeredPanels = [...panels]
 
   const sessionSnapshot = () => {
+    snapshotCalls.push('sessions')
     if (failSnapshot) throw new Error('sessions snapshot failed')
     return {
       ids: rows.map(row => row.id),
@@ -104,7 +111,10 @@ export function setup({
     const { exports } = loadClient({
       addEventListener(type, fn) { listeners.set(type, fn) },
       removeEventListener(type, fn) { if (listeners.get(type) === fn) listeners.delete(type) },
-    }, { navigator: userAgentDataPlatform === undefined ? { platform } : { platform, userAgentData: { platform: userAgentDataPlatform } } })
+    }, {
+      document: globalThis.document,
+      navigator: userAgentDataPlatform === undefined ? { platform } : { platform, userAgentData: { platform: userAgentDataPlatform } },
+    })
     selectors = exports.selectors
     constants = exports.constants
     const ctx = {
@@ -224,7 +234,9 @@ export function setup({
     setMenuOpen(value) { menu = value },
     setSnapshotError(value) { failSnapshot = value },
     setSlotsError(value) { failSlots = value },
-    /** Update failure toggles: failOpen, failSelectPanel, failOpenAfter. */
+    /**
+     * @param {{ failOpen?: boolean, failSelectPanel?: boolean, failOpenAfter?: number }} next
+     */
     setFailures(next = {}) {
       if ('failOpen' in next) failOpenNow = next.failOpen
       if ('failSelectPanel' in next) failSelectPanelNow = next.failSelectPanel
@@ -233,6 +245,7 @@ export function setup({
     opened,
     panelCalls,
     slotCalls,
+    snapshotCalls,
     listeners,
     constants,
     dispose() {

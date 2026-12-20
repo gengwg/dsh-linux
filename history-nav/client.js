@@ -48,6 +48,7 @@ window.__ModuleLoader__.load({
       let index = -1
       let applying = false
       let scheduled = false
+      let disposed = false
       let restoreEpoch = 0
 
       function warnOnce(key, message, error) {
@@ -115,7 +116,7 @@ window.__ModuleLoader__.load({
         const epoch = restoreEpoch
         queueMicrotask(() => {
           scheduled = false
-          if (applying || epoch !== restoreEpoch) return
+          if (disposed || applying || epoch !== restoreEpoch) return
           record()
         })
       }
@@ -300,8 +301,13 @@ window.__ModuleLoader__.load({
           handled = step(direction)
         } catch (error) {
           console.warn(`dsh-history-nav: navigation failed (${event.key})`, error)
-          // Consume the key only if the attempted navigation changed location;
-          // otherwise leave the default action available.
+          // A throw mid-step leaves the stack state unknown; reset it and
+          // record the current location afresh. Consume the key only if the
+          // attempted navigation changed location.
+          entries.length = 0
+          index = -1
+          lookupFailures.clear()
+          scheduleRecord()
           handled = entryKey(readLocation()) !== entryKey(before)
         }
         if (handled) event.preventDefault()
@@ -313,6 +319,7 @@ window.__ModuleLoader__.load({
         const offPanel = ctx.layout.panelInfo.subscribe(scheduleRecord)
         window.addEventListener('keydown', onKeyDown)
         return () => {
+          disposed = true
           window.removeEventListener('keydown', onKeyDown)
           try { offPanel() } finally { offSessions() }
         }

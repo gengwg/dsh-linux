@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { loadClient, setup } from './harness.mjs'
+import { clientConstants, setup } from './harness.mjs'
 
 test('Alt+Left and Alt+Right walk session history and update the focused session', async () => {
   const s = setup({ sessions: ['a', 'b', 'c'], current: 'a' })
@@ -355,7 +355,7 @@ test('rollback failure keeps the forward branch reachable', async () => {
 })
 
 test('a rollback-failure insert at the history cap keeps the cursor on the landing', async () => {
-  const { MAX_ENTRIES } = loadClient({}).exports.constants
+  const { MAX_ENTRIES } = clientConstants()
   const sessions = Array.from({ length: MAX_ENTRIES }, (_, index) => `s${index}`)
   const panelSession = `s${MAX_ENTRIES - 3}`
   const currentSession = `s${MAX_ENTRIES - 2}`
@@ -425,6 +425,14 @@ test('disposal removes the keydown listener', async () => {
     assert.equal(s.listeners.has('keydown'), true)
   } finally { s.dispose() }
   assert.equal(s.listeners.has('keydown'), false)
+})
+
+test('disposal cancels a pending record microtask', async () => {
+  const s = setup({ sessions: ['a'], current: 'a' })
+  const snapshotsBefore = s.snapshotCalls.length
+  s.dispose()
+  await s.flush()
+  assert.equal(s.snapshotCalls.length, snapshotsBefore)
 })
 
 test('disposal still removes the listener when a disposer throws', async () => {
