@@ -26,14 +26,16 @@ export function loadClient(window, extras = {}) {
  * @param {string[]} o.panels - registered global main panel ids.
  * @param {string|null} o.panel - active global main panel.
  * @param {string[]} o.archived - archived session ids.
- * @param {string} o.platform - navigator.platform inside the client module.
+ * @param {string} [o.platform] - navigator.platform inside the client module.
  * @param {string} [o.userAgentDataPlatform] - navigator.userAgentData.platform when set.
- * @param {boolean} o.hiddenMenu - whether a hidden persisted menu is in the document.
- * @param {boolean} o.ariaHiddenMenu - whether an aria-hidden menu is in the document.
- * @param {boolean} o.invisibleMenu - whether a zero-layout menu is in the document.
- * @param {boolean} o.failSelectPanel - whether non-null panel selection throws.
- * @param {number} o.failOpenAfter - number of openSession calls allowed before throwing.
- * @param {boolean} o.failDispose - whether the effect disposer throws after cleanup.
+ * @param {boolean} [o.menuOpen] - whether a visible menu is in the document.
+ * @param {boolean} [o.hiddenMenu] - whether a hidden persisted menu is in the document.
+ * @param {boolean} [o.ariaHiddenMenu] - whether an aria-hidden menu is in the document.
+ * @param {boolean} [o.invisibleMenu] - whether a zero-layout menu is in the document.
+ * @param {boolean} [o.failOpen] - whether every openSession call throws.
+ * @param {boolean} [o.failSelectPanel] - whether non-null panel selection throws.
+ * @param {number} [o.failOpenAfter] - number of openSession calls allowed before throwing.
+ * @param {boolean} [o.failDispose] - whether the effect disposer throws after cleanup.
  */
 export function setup({
   sessions = ['a', 'b'], current = 'a', panels = ['plugins'], panel = null, archived = [],
@@ -159,6 +161,7 @@ export function setup({
     shadowInteractive = false, activeUnknown = false, keyCode = 0,
   } = {}) {
     let defaultPrevented = prevented
+    let listenerPrevented = false
     const target = {
       closest(selector) {
         if (selector === selectors.OVERLAY) return inDialog ? {} : null
@@ -180,7 +183,7 @@ export function setup({
     const event = {
       key, altKey: alt, shiftKey: shift, ctrlKey: ctrl, metaKey: meta, isComposing: composing, keyCode, repeat: false,
       get defaultPrevented() { return defaultPrevented },
-      preventDefault() { defaultPrevented = true },
+      preventDefault() { defaultPrevented = true; listenerPrevented = true },
       target,
       composedPath: () => shadowInteractive ? [shadowNode, target] : [target],
     }
@@ -192,7 +195,7 @@ export function setup({
     } finally {
       if (activeUnknown) doc.activeElement = previousActive
     }
-    return event.defaultPrevented
+    return listenerPrevented
   }
 
   async function flush() {
@@ -212,6 +215,7 @@ export function setup({
     setMenuOpen(value) { menu = value },
     setSnapshotError(value) { failSnapshot = value },
     setSlotsError(value) { failSlots = value },
+    /** Update failure toggles: failOpen, failSelectPanel, failOpenAfter. */
     setFailures(next = {}) {
       if ('failOpen' in next) failOpenNow = next.failOpen
       if ('failSelectPanel' in next) failSelectPanelNow = next.failSelectPanel
@@ -228,7 +232,8 @@ export function setup({
           try { disposers.pop()() } catch (error) { errors.push(error) }
         }
       } finally { globalThis.document = previousDocument }
-      if (errors.length) throw errors[0]
+      if (errors.length === 1) throw errors[0]
+      if (errors.length > 1) throw new AggregateError(errors, `${errors.length} disposers failed`)
     },
   }
 }

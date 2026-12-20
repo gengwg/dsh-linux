@@ -1,6 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { setup } from './harness.mjs'
+import { loadClient, setup } from './harness.mjs'
+
+const MAX_ENTRIES = loadClient({}).exports.constants.MAX_ENTRIES
 
 test('Alt+Left and Alt+Right walk session history and update the focused session', async () => {
   const s = setup({ sessions: ['a', 'b', 'c'], current: 'a' })
@@ -297,6 +299,15 @@ test('when rollback fails, the reached location becomes a new entry', async () =
     assert.deepEqual(s.opened, [['session', 'a']])
     await s.flush()
     assert.equal(s.press('ArrowRight'), false)
+
+    // The failed target was dropped: two Back presses reach b then a directly,
+    // without retrying the failing panel entry.
+    s.setFailures({ failOpen: false, failOpenAfter: Infinity })
+    assert.equal(s.press('ArrowLeft'), true)
+    assert.deepEqual(s.opened.at(-1), ['session', 'b'])
+    await s.flush()
+    assert.equal(s.press('ArrowLeft'), true)
+    assert.deepEqual(s.opened, [['session', 'a'], ['session', 'b'], ['session', 'a']])
   } finally { s.dispose() }
 })
 
@@ -326,27 +337,29 @@ test('rollback failure keeps the forward branch reachable', async () => {
 })
 
 test('a rollback-failure insert at the history cap keeps the cursor on the landing', async () => {
-  const sessions = Array.from({ length: 100 }, (_, index) => `s${index}`)
+  const sessions = Array.from({ length: MAX_ENTRIES }, (_, index) => `s${index}`)
+  const panelSession = `s${MAX_ENTRIES - 3}`
+  const currentSession = `s${MAX_ENTRIES - 2}`
   const s = setup({ sessions, current: 's0', failSelectPanel: true, failOpenAfter: 1 })
   try {
     await s.flush()
-    for (let index = 1; index <= 97; index += 1) {
+    for (let index = 1; index <= MAX_ENTRIES - 3; index += 1) {
       s.openSession(`s${index}`)
       await s.flush()
     }
     s.selectPanel('plugins')
     await s.flush()
-    s.openSession('s98')
+    s.openSession(currentSession)
     await s.flush()
 
     assert.equal(s.press('ArrowLeft'), true)
-    assert.deepEqual(s.opened.at(-1), ['session', 's97'])
+    assert.deepEqual(s.opened.at(-1), ['session', panelSession])
     await s.flush()
 
     s.setFailures({ failOpen: false, failSelectPanel: false, failOpenAfter: Infinity })
     assert.equal(s.press('ArrowRight'), false)
     assert.equal(s.press('ArrowLeft'), true)
-    assert.deepEqual(s.opened.at(-1), ['session', 's98'])
+    assert.deepEqual(s.opened.at(-1), ['session', currentSession])
   } finally { s.dispose() }
 })
 
@@ -377,11 +390,11 @@ test('modifier and composition key shapes are ignored', async () => {
     assert.equal(s.press('ArrowLeft', { composing: true }), false)
     assert.equal(s.press('ArrowLeft', { activeUnknown: true }), false)
     assert.equal(s.press('Backspace', { activeUnknown: true }), false)
-    s.press('ArrowLeft', { prevented: true })
+    assert.equal(s.press('ArrowLeft', { prevented: true }), false)
     assert.equal(s.opened.length, 0)
     assert.equal(s.press('Backspace', { alt: true }), false)
     assert.equal(s.opened.length, 0)
-    s.press('Backspace', { prevented: true })
+    assert.equal(s.press('Backspace', { prevented: true }), false)
     assert.equal(s.opened.length, 0)
   } finally { s.dispose() }
 })

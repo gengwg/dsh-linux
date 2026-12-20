@@ -123,7 +123,7 @@ window.__ModuleLoader__.load({
       function panelRegistered(panelId) {
         try {
           const mainPanels = ctx.slots.entries('main')
-          if (!Array.isArray(mainPanels)) return false
+          if (!Array.isArray(mainPanels)) return null
           return mainPanels.some(entry => entry?.options?.key === panelId)
         } catch (error) {
           warnOnce('slots', 'main panel registry unavailable', error)
@@ -164,8 +164,8 @@ window.__ModuleLoader__.load({
 
       // Restore one entry. Notifications fired while applying are dropped as a
       // stale epoch; on failure the UI is rolled back to `before`, and if the
-      // rollback fails the landing is inserted after the current entry without
-      // truncating the forward branch.
+      // rollback fails the failed target is dropped and the landing is inserted
+      // after the current entry without truncating the forward branch.
       function applyEntry(entry, at) {
         const valid = validEntry(entry)
         if (valid !== true) return valid === null ? SKIP : false
@@ -187,18 +187,17 @@ window.__ModuleLoader__.load({
             partial = readLocation()
           }
           if (hasLocation(partial) && entryKey(partial) !== entryKey(before)) {
-            // Rollback failed too; record the actual landing right after the
-            // current entry while keeping any existing forward branch intact.
-            const next = entries[index + 1]
+            // Rollback failed too: drop the failed target, then record the
+            // actual landing right after the current entry while keeping the
+            // existing forward branch intact.
+            removeEntries(at, 1)
+            if (at <= index) index -= 1
             lookupFailures.delete(entryKey(partial))
+            const next = entries[index + 1]
             if (next === undefined || entryKey(next) !== entryKey(partial)) {
-              let inserted = index + 1
-              entries.splice(inserted, 0, partial)
-              if (entries.length > MAX_ENTRIES) inserted -= removeEntries(0, entries.length - MAX_ENTRIES)
-              index = inserted
-            } else {
-              index += 1
+              entries.splice(index + 1, 0, partial)
             }
+            index += 1
             return RESYNCED
           }
           return false

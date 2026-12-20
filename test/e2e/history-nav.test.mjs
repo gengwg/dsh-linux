@@ -23,6 +23,8 @@ test('app: history navigation goes back and forward across sessions and panels',
     app = await launchApp({ env, command: appCommand })
     const page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
     await openWorkspace(page)
+    // Stable upstream attributes from runtime @deepseek-ai client sources:
+    // data-composer-input, data-chat-flow, data-global-panel, data-shortcut-modal.
     const composer = `document.querySelector('[data-composer-input]')`
     const visible = (marker) => `[...document.querySelectorAll('[data-conversation-content] [data-chat-flow]')].some((root) => root.getClientRects().length > 0 && root.innerText.includes(${JSON.stringify(marker)}))`
     const current = async (present, absent) => {
@@ -80,6 +82,9 @@ test('app: history navigation goes back and forward across sessions and panels',
     await pressIgnored('ArrowLeft', 'HISTORY-SECOND-REPLY', 'HISTORY-FIRST-REPLY')
     await pressKey('Escape')
     await page.waitFor(`document.querySelector('[data-shortcut-modal="settings"]') === null`, { what: 'Settings to close' })
+    // DSH restores focus to the invoking sidebar control (marked by its
+    // focusWithoutRing helper), not the composer; the composer is refocused below.
+    await page.waitFor(`document.activeElement !== null && document.activeElement !== document.body && document.activeElement.hasAttribute('data-dsh-automatic-focus')`, { what: 'focus to be restored outside Settings after it closes' })
 
     // Alt+Left from the focused composer goes back; Alt+Right returns.
     await page.evaluate(`${composer}.focus()`)
@@ -116,7 +121,8 @@ test('app: history navigation goes back and forward across sessions and panels',
     }
 
     // Global panels join the same stack: session -> panel -> back -> forward.
-    assert.ok(await page.evaluate(clickExpr('Plugins', { exact: true })), 'exact click for the "Plugins" sidebar entry must succeed')
+    const pluginsClick = await page.evaluate(clickExpr('Plugins', { exact: true, report: true }))
+    assert.ok(pluginsClick.ok, `exact click for the "Plugins" sidebar entry must succeed: ${JSON.stringify(pluginsClick)}`)
     await page.waitFor(panelOpen, { what: 'the Plugins panel' })
     await pressKey('ArrowLeft', MODIFIERS.ALT)
     await page.waitFor(`!(${panelOpen})`, { what: 'Alt+Left to leave the Plugins panel' })
