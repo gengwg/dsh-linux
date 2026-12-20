@@ -104,23 +104,34 @@ test('run returns zero for unresolved Low findings', async (t) => {
   assert.equal(await run(), 0)
 })
 
-test('the workflow uses trusted base code with read-only credentials', () => {
-  const workflow = YAML.parse(readFileSync(new URL('../../.github/workflows/review-severity.yml', import.meta.url), 'utf8'))
-  assert.deepEqual(workflow.on.pull_request_target, { types: ['opened', 'synchronize', 'reopened', 'ready_for_review'] })
-  assert.ok(workflow.on.workflow_dispatch)
+const gateSteps = (file) => {
+  const workflow = YAML.parse(readFileSync(new URL(`../../.github/workflows/${file}`, import.meta.url), 'utf8'))
   const gate = workflow.jobs['severity-gate']
-  assert.ok(gate)
-  const checkoutIndex = gate.steps.findIndex((step) => step.uses?.startsWith('actions/checkout@'))
-  const runIndex = gate.steps.findIndex((step) => step.run)
-  assert.ok(checkoutIndex >= 0 && checkoutIndex < runIndex)
+  assert.ok(gate, `${file}: the job keeps the required check name`)
   assert.equal(gate['timeout-minutes'], 10)
   assert.deepEqual(workflow.permissions, { contents: 'read', 'pull-requests': 'read' })
-  // A dispatched run has no pull_request base, so it falls back to the default branch, never the dispatched ref.
-  assert.equal(gate.steps[checkoutIndex].with.ref, '${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}')
-  assert.equal(gate.steps[checkoutIndex].with['persist-credentials'], false)
+  const checkout = gate.steps.find((step) => step.uses?.startsWith('actions/checkout@'))
   const runStep = gate.steps.find((step) => step.run)
+  assert.ok(gate.steps.indexOf(checkout) < gate.steps.indexOf(runStep))
+  assert.equal(checkout.with['persist-credentials'], false)
   assert.equal(runStep.run, 'node .github/scripts/check-review-severity.mjs')
   assert.equal(runStep.env.GITHUB_TOKEN, '${{ secrets.GITHUB_TOKEN }}')
   assert.equal(runStep.env.GITHUB_REPOSITORY, '${{ github.repository }}')
-  assert.equal(runStep.env.PR_NUMBER, '${{ inputs.pr_number || github.event.pull_request.number }}')
+  return { workflow, checkout, runStep }
+}
+
+test('the pull request gate uses trusted base code with read-only credentials', () => {
+  const { workflow, checkout, runStep } = gateSteps('review-severity.yml')
+  assert.deepEqual(workflow.on, { pull_request_target: { types: ['opened', 'synchronize', 'reopened', 'ready_for_review'] } })
+  assert.equal(checkout.with.ref, '${{ github.event.pull_request.base.sha }}')
+  assert.equal(runStep.env.PR_NUMBER, '${{ github.event.pull_request.number }}')
+})
+
+test('the dispatched gate runs the default branch script for a named PR', () => {
+  const { workflow, checkout, runStep } = gateSteps('review-severity-dispatch.yml')
+  assert.deepEqual(Object.keys(workflow.on), ['workflow_dispatch'])
+  assert.equal(workflow.on.workflow_dispatch.inputs.pr_number.required, true)
+  // Never the dispatched ref: a release branch must not supply its own gate script.
+  assert.equal(checkout.with.ref, '${{ github.event.repository.default_branch }}')
+  assert.equal(runStep.env.PR_NUMBER, '${{ inputs.pr_number }}')
 })
