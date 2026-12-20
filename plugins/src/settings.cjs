@@ -202,13 +202,16 @@ function defaultModel(env = process.env) {
 }
 
 const DEFAULT_COMPACTION_SETTINGS = Object.freeze({ auto: true, thresholdRatio: 0.75, headroomTokens: 65536, retainRatio: 0.16 })
+const DEFAULT_PROMPT_SUGGESTION_SETTINGS = Object.freeze({ enabled: false })
 const COMPACTION_FIELDS = ['auto', 'thresholdRatio', 'headroomTokens', 'retainRatio']
 const MAX_HEADROOM_TOKENS = 1_000_000
 class CompactionSettingsValidationError extends TypeError {}
+class PromptSuggestionSettingsValidationError extends TypeError {}
 const SETTINGS_LOCK_ATTEMPTS = 10
 const SETTINGS_LOCK_WAIT_CAP_MS = 50
 // Lock conflicts fail closed; another writer's lock is never reclaimed.
 const lastCompactionWarnings = new Map()
+const lastPromptSuggestionWarnings = new Map()
 
 function validateCompactionSettings(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new CompactionSettingsValidationError('compaction settings must be an object')
@@ -267,6 +270,50 @@ function writeCompactionSettings(value, env = process.env) {
   return candidate
 }
 
+function validatePromptSuggestionSettings(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new PromptSuggestionSettingsValidationError('prompt suggestion settings must be an object')
+  }
+  const keys = Object.keys(value)
+  if (keys.length !== 1 || !Object.hasOwn(value, 'enabled')) {
+    throw new PromptSuggestionSettingsValidationError('prompt suggestion settings must contain exactly enabled')
+  }
+  if (typeof value.enabled !== 'boolean') {
+    throw new PromptSuggestionSettingsValidationError('prompt suggestion enabled must be a boolean')
+  }
+  return { enabled: value.enabled }
+}
+
+function promptSuggestionSettingsStatus(env = process.env, { onInvalid } = {}) {
+  try {
+    const stored = readSettingsStrict(env).promptSuggestion
+    const valid = validatePromptSuggestionSettings(stored === undefined ? DEFAULT_PROMPT_SUGGESTION_SETTINGS : stored)
+    lastPromptSuggestionWarnings.delete(settingsPath(env))
+    return { ...valid, invalid: false }
+  } catch (error) {
+    const invalid = error instanceof PromptSuggestionSettingsValidationError || error?.code === 'ERR_SETTINGS_INVALID'
+    if (!invalid) throw error
+    const message = 'dsh-linux: invalid prompt suggestion settings, keeping prompt suggestions off'
+    if (onInvalid) onInvalid(message)
+    else if (lastPromptSuggestionWarnings.get(settingsPath(env)) !== message) {
+      lastPromptSuggestionWarnings.set(settingsPath(env), message)
+      console.warn(message)
+    }
+    return { ...DEFAULT_PROMPT_SUGGESTION_SETTINGS, invalid: true, warning: 'Invalid stored prompt suggestion settings; prompt suggestions stay off until a valid value is saved.' }
+  }
+}
+
+function promptSuggestionSettings(env = process.env, options = {}) {
+  const status = promptSuggestionSettingsStatus(env, options)
+  return { enabled: status.enabled }
+}
+
+function writePromptSuggestionSettings(value, env = process.env) {
+  const candidate = validatePromptSuggestionSettings(value)
+  writeSettings({ promptSuggestion: candidate }, env)
+  return candidate
+}
+
 // ssh host names as ~/.ssh/config knows them; never an option.
 const HOST = /^[A-Za-z0-9][A-Za-z0-9._-]{0,252}$/
 const isHostName = (name) => typeof name === 'string' && HOST.test(name)
@@ -301,4 +348,4 @@ function grafanaUrl(value) {
   return url.href.replace(/\/+$/, '')
 }
 
-module.exports = { grafanaUrl, isHostName, oncallSettings, PROVIDERS, DEFAULT_MODEL, detectProvider, settingsPath, readSettings, writeSettings, ollamaRoute, llmProviders, defaultModel, DEFAULT_COMPACTION_SETTINGS, compactionSettings, compactionSettingsStatus, validateCompactionSettings, writeCompactionSettings, CompactionSettingsValidationError, acquireSettingsLock }
+module.exports = { grafanaUrl, isHostName, oncallSettings, PROVIDERS, DEFAULT_MODEL, detectProvider, settingsPath, readSettings, writeSettings, ollamaRoute, llmProviders, defaultModel, DEFAULT_COMPACTION_SETTINGS, compactionSettings, compactionSettingsStatus, validateCompactionSettings, writeCompactionSettings, CompactionSettingsValidationError, DEFAULT_PROMPT_SUGGESTION_SETTINGS, promptSuggestionSettings, promptSuggestionSettingsStatus, validatePromptSuggestionSettings, writePromptSuggestionSettings, PromptSuggestionSettingsValidationError, acquireSettingsLock }

@@ -1,0 +1,114 @@
+// Opt-in next-prompt suggestion through the real desktop UI and fresh Hosts.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { launchApp, MODIFIERS } from '../support/cdp.mjs'
+import { startMockLlm } from '../support/mock-llm.mjs'
+import { skip, appCommand, makeHome, mockProviderPatch } from '../support/dsh-env.mjs'
+import { fakeZenity, openWorkspace, readJsonl, sendMessage } from '../support/app-ui.mjs'
+
+const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux-bundle']
+const settingsPath = (h) => join(h.home, '.config/dsh-linux/settings.json')
+const ghostExpr = `document.querySelector('[data-dsh-linux-prompt-suggestion="ghost"]')?.textContent ?? ''`
+
+function prepareEnv(h, baseURL) {
+  writeFileSync(join(h.dir, 'cordis.patch.yml'), `${mockProviderPatch(baseURL)}\n`)
+  mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
+  const env = { ...h.env(), LANG: 'en_US.UTF-8', LANGUAGE: 'en_US', PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+  delete env.DISPLAY
+  return env
+}
+
+const isSuggestionRequest = (request) => request.tools === undefined
+  && Array.isArray(request.messages)
+  && JSON.stringify(request.messages).includes('[user] first question')
+
+async function waitForRequests(path, predicate, timeoutMs = 10000) {
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    const requests = readJsonl(path)
+    if (predicate(requests)) return requests
+    if (Date.now() >= deadline) throw new Error(`request log did not reach its expected state within ${timeoutMs}ms`)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  }
+}
+
+test('app: prompt suggestions default off and save from General Settings', { skip }, async () => {
+  const h = makeHome({ bundles: BUNDLES, files: { 'proj/README.md': 'hello\n' } })
+  mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
+  writeFileSync(settingsPath(h), JSON.stringify({ setupDone: true }))
+  const log = join(h.home, 'mock-requests.jsonl')
+  const llm = await startMockLlm({ log, rules: [
+    { when: 'first question', reply: { text: 'E2E-FIRST-REPLY' } },
+  ] })
+  const env = prepareEnv(h, llm.url)
+  try {
+    const app = await launchApp({ env, command: appCommand })
+    try {
+      const page = await app.attach((url) => url.startsWith('http://127.0.0.1'))
+      await openWorkspace(page)
+      await sendMessage(page, 'first question')
+      await page.waitFor('document.body.innerText.includes("E2E-FIRST-REPLY")', { what: 'the first reply' })
+      await new Promise((resolve) => setTimeout(resolve, 900))
+      assert.equal(await page.evaluate(ghostExpr), '', 'a disabled prompt suggestion must not show a ghost')
+      assert.equal(readJsonl(log).filter(isSuggestionRequest).length, 0, 'a disabled prompt suggestion must not call the model')
+
+      await page.press(',', { code: 'Comma', keyCode: 188, modifiers: MODIFIERS.CTRL })
+      const toggle = `document.querySelector('[role=switch][aria-label="Prompt suggestions"]')`
+      await page.waitFor(`!!${toggle}`, { what: 'the prompt suggestion settings row' })
+      await page.waitFor(`${toggle} && ${toggle}.getAttribute('aria-disabled') !== 'true' && ${toggle}.disabled !== true`, { what: 'the prompt suggestion settings read to finish' })
+      assert.equal(await page.evaluate(`${toggle}.getAttribute('aria-checked')`), 'false')
+      await page.evaluate(`${toggle}.click()`)
+      await page.waitFor(`[...document.querySelectorAll('[role=status]')].some((element) => element.innerText.includes('Saved.'))`, { what: 'the saved prompt suggestion setting' })
+      assert.deepEqual(JSON.parse(readFileSync(settingsPath(h), 'utf8')).promptSuggestion, { enabled: true })
+    } finally {
+      await app.kill()
+    }
+  } finally {
+    await llm.close()
+    h.cleanup()
+  }
+})
+
+test('app: enabled prompt suggestion appears after a turn, Tab accepts it without sending', { skip }, async () => {
+  const h = makeHome({ bundles: BUNDLES, files: { 'proj/README.md': 'hello\n' } })
+  mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
+  writeFileSync(settingsPath(h), JSON.stringify({ setupDone: true, promptSuggestion: { enabled: true } }))
+  const log = join(h.home, 'mock-requests.jsonl')
+  const llm = await startMockLlm({ log, rules: [
+    { when: (_text, parsed) => !Array.isArray(parsed.tools) && JSON.stringify(parsed.messages ?? []).includes('[user] first question'), reply: { text: 'check the next step' } },
+    { when: 'first question', reply: { text: 'E2E-FIRST-REPLY' } },
+  ] })
+  const env = prepareEnv(h, llm.url)
+  try {
+    const app = await launchApp({ env, command: appCommand })
+    try {
+      const page = await app.attach((url) => url.startsWith('http://127.0.0.1'))
+      await openWorkspace(page)
+      await sendMessage(page, 'first question')
+      await page.waitFor('document.body.innerText.includes("E2E-FIRST-REPLY")', { what: 'the first reply' })
+      await page.waitFor(`${ghostExpr}.includes("check the next step")`, { what: 'the gray next-prompt suggestion' })
+      await waitForRequests(log, (requests) => requests.some(isSuggestionRequest))
+      const requests = readJsonl(log)
+      const suggestionRequests = requests.filter(isSuggestionRequest)
+      assert.equal(suggestionRequests.length, 1, 'one suggestion request per settled turn')
+      assert.equal(suggestionRequests[0].max_completion_tokens, 120)
+      assert.equal(requests.some((request) => JSON.stringify(request).includes('check the next step')), false, 'the suggestion must not be sent automatically')
+
+      assert.equal(await page.evaluate(`document.querySelector('[contenteditable=true]')?.textContent?.trim()`), '')
+      await page.evaluate(`document.querySelector('[contenteditable=true]').focus()`)
+      await page.press('Tab', { code: 'Tab', keyCode: 9 })
+      await page.waitFor(`document.querySelector('[contenteditable=true]')?.textContent?.includes('check the next step')`, { what: 'Tab to fill the draft' })
+      await page.waitFor(`${ghostExpr} === ''`, { what: 'the ghost to close after accepting' })
+      await new Promise((resolve) => setTimeout(resolve, 400))
+      assert.equal(readJsonl(log).some((request) => Array.isArray(request.tools) && JSON.stringify(request.messages).includes('check the next step')), false, 'accepting must not submit the suggestion')
+      assert.equal(readJsonl(log).filter(isSuggestionRequest).length, 1, 'accepting must not request another suggestion')
+    } finally {
+      await app.kill()
+    }
+  } finally {
+    await llm.close()
+    h.cleanup()
+  }
+})

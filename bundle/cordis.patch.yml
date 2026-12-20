@@ -33,6 +33,10 @@
     - id: dsh-linux-compaction-settings
       name: dsh-linux-plugins/settings
 
+    # Optional gray next-prompt suggestion after a completed turn; off by default.
+    - id: dsh-linux-prompt-suggestion
+      name: dsh-linux-plugins/prompt-suggestion
+
     # Connector writes (send, post, create, delete) ask first; reads never do.
     - id: dsh-linux-connector-approvals
       name: dsh-linux-plugins/connector-approvals

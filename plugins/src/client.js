@@ -11,6 +11,10 @@ window.__ModuleLoader__.load({
     const COMPACTION_NS = 'dshLinuxCompaction'
     const COMPACTION_LIMITS = { maxPercent: 100, maxHeadroomTokens: 1_000_000 }
     const COMPACTION_PATH = '/api/dsh-linux-settings/compaction'
+    const PROMPT_NS = 'dshLinuxPromptSuggestion'
+    const PROMPT_SUGGESTION_SETTINGS_PATH = '/api/dsh-linux-settings/prompt-suggestion'
+    const PROMPT_SUGGESTION_PATH = '/api/dsh-linux-prompt-suggestion'
+    const PROMPT_SUGGESTION_SETTLE_MS = 350
     const DOCUMENT_NS = 'dshLinuxDocumentCopy'
     const MARKDOWN_BODY_ID = '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/markdown'
     const PATH = '/api/dsh-linux-session-import'
@@ -85,6 +89,26 @@ window.__ModuleLoader__.load({
       'compaction.loading': '正在加载压缩设置…',
       'compaction.error': '无法连接 DSH 设置服务，请重试。',
       'compaction.invalidStored': '存储的策略无效。请检查并保存有效策略以替换它。',
+    }
+    const promptEn = {
+      'promptSuggestion.title': 'Prompt suggestions',
+      'promptSuggestion.description': 'Show a gray suggestion for your next message in the empty composer after each reply. Tab accepts it into the draft without sending; Esc dismisses it. Off by default; each suggestion makes one short model request, billed by your provider.',
+      'promptSuggestion.saved': 'Saved.',
+      'promptSuggestion.loading': 'Loading prompt suggestion settings…',
+      'promptSuggestion.retry': 'Retry',
+      'promptSuggestion.error': 'Unable to reach DSH settings. Try again.',
+      'promptSuggestion.invalidStored': 'The stored prompt suggestion setting is invalid and is treated as off. Toggle it to save a valid value.',
+      'ghost.accept': 'Tab to accept',
+    }
+    const promptZh = {
+      'promptSuggestion.title': '提示词建议',
+      'promptSuggestion.description': '每次回复后，在空输入框中以灰色显示下一句可能发送的消息。按 Tab 采纳到草稿（不会发送），按 Esc 忽略。默认关闭；每条建议会向模型发起一次简短请求，费用由你的服务商收取。',
+      'promptSuggestion.saved': '已保存。',
+      'promptSuggestion.loading': '正在加载提示词建议设置…',
+      'promptSuggestion.retry': '重试',
+      'promptSuggestion.error': '无法连接 DSH 设置服务，请重试。',
+      'promptSuggestion.invalidStored': '存储的提示词建议设置无效，已按关闭处理。切换开关即可保存有效值。',
+      'ghost.accept': 'Tab 采纳',
     }
 
     function sessionFileOf(address) {
@@ -281,6 +305,337 @@ window.__ModuleLoader__.load({
         h('div', { style: compactionStyles.row },
           h(CompactionText, { title: t('compaction.save'), description: t('compaction.restart') }),
           h(Button, { variant: 'primary', disabled: loading || saving || !initialized || !!validation, onClick: save }, saving ? t('compaction.saving') : t('compaction.save'))))
+    }
+
+    const promptSuggestionState = {
+      enabled: false,
+      visible: new Map(),
+      listeners: new Set(),
+      reelect: null,
+    }
+    const promptHintStyle = {
+      marginLeft: '8px', padding: '0 6px', borderRadius: '6px',
+      border: '1px solid var(--dsw-alias-border-l2)', fontSize: '11px', opacity: '0.8',
+    }
+
+    function publishPromptSuggestion() {
+      try { promptSuggestionState.reelect?.() } catch {}
+    }
+
+    function showPromptHint(sessionId, text) {
+      if (text == null) {
+        if (promptSuggestionState.visible.delete(sessionId)) publishPromptSuggestion()
+        return
+      }
+      if (promptSuggestionState.visible.get(sessionId)?.text === text) return
+      promptSuggestionState.visible.set(sessionId, { text })
+      publishPromptSuggestion()
+    }
+
+    function setPromptSuggestionEnabled(enabled) {
+      const next = enabled === true
+      if (promptSuggestionState.enabled === next) return
+      promptSuggestionState.enabled = next
+      for (const listener of [...promptSuggestionState.listeners]) {
+        try { listener(next) } catch {}
+      }
+    }
+
+    function onPromptSuggestionEnabled(listener) {
+      promptSuggestionState.listeners.add(listener)
+      return () => promptSuggestionState.listeners.delete(listener)
+    }
+
+    function createPromptSuggestionSettingsApi({ timeoutMs = 15_000 } = {}) {
+      const request = async (options = {}) => {
+        const controller = new AbortController()
+        const timer = setTimeout(() => controller.abort(), timeoutMs)
+        try {
+          const response = await fetchDsh(PROMPT_SUGGESTION_SETTINGS_PATH, { ...options, signal: controller.signal })
+          if (!response.ok) {
+            const value = await response.json().catch(() => ({}))
+            const error = new Error(value.error ?? `HTTP ${response.status}`)
+            error.status = response.status
+            throw error
+          }
+          return await response.json()
+        } finally { clearTimeout(timer) }
+      }
+      return {
+        get: () => request(),
+        put: (promptSuggestion) => request({
+          method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(promptSuggestion),
+        }),
+      }
+    }
+
+    const promptSuggestionErrorText = () => ({ key: 'promptSuggestion.error' })
+
+    function PromptSuggestionSettingsRow({ api, t }) {
+      const [enabled, setEnabled] = React.useState(false)
+      const [loading, setLoading] = React.useState(true)
+      const [saving, setSaving] = React.useState(false)
+      const [saved, setSaved] = React.useState(false)
+      const [error, setError] = React.useState('')
+      const [initialized, setInitialized] = React.useState(false)
+      const pending = React.useRef(false)
+      const mounted = React.useRef(true)
+      const requestSeq = React.useRef(0)
+      const load = () => {
+        const requestId = ++requestSeq.current
+        setLoading(true)
+        setInitialized(false)
+        setError('')
+        api.get().then((policy) => {
+          if (!mounted.current || requestId !== requestSeq.current) return
+          const next = policy?.enabled === true
+          setEnabled(next)
+          setPromptSuggestionEnabled(next)
+          setInitialized(true)
+          if (policy?.invalid === true) setError({ key: 'promptSuggestion.invalidStored' })
+        }).catch((cause) => {
+          if (!mounted.current || requestId !== requestSeq.current) return
+          setError(promptSuggestionErrorText(cause))
+          setInitialized(false)
+        }).finally(() => {
+          if (mounted.current) setLoading(false)
+        })
+      }
+      React.useEffect(() => {
+        mounted.current = true
+        load()
+        return () => { mounted.current = false }
+      }, [])
+      const update = (value) => {
+        if (pending.current || loading || saving || !initialized) return
+        const requestId = ++requestSeq.current
+        pending.current = true
+        setSaving(true)
+        setSaved(false)
+        setError('')
+        api.put({ enabled: value }).then((result) => {
+          if (!mounted.current || requestId !== requestSeq.current) return
+          const policy = result?.promptSuggestion
+          if (!policy || typeof policy.enabled !== 'boolean') throw new Error('Invalid prompt suggestion settings response')
+          setEnabled(policy.enabled)
+          setPromptSuggestionEnabled(policy.enabled)
+          setSaved(true)
+        }).catch((cause) => {
+          if (!mounted.current || requestId !== requestSeq.current) return
+          setError(promptSuggestionErrorText(cause))
+        }).finally(() => {
+          pending.current = false
+          if (mounted.current) setSaving(false)
+        })
+      }
+      return h('div', { style: compactionStyles.group },
+        h('div', { style: compactionStyles.row },
+          h(CompactionText, { title: t('promptSuggestion.title'), description: t('promptSuggestion.description') }),
+          h(Switch, { checked: enabled, disabled: loading || saving || !initialized, label: t('promptSuggestion.title'), onChange: update })),
+        error ? h('div', { role: 'alert', style: compactionStyles.error }, t(error.key)) : null,
+        !initialized && error ? h(Button, { variant: 'outline', disabled: loading || saving, onClick: load }, t('promptSuggestion.retry')) : null,
+        saved ? h('div', { role: 'status', style: compactionStyles.status }, t('promptSuggestion.saved')) : null,
+        loading ? h('div', { style: compactionStyles.status }, t('promptSuggestion.loading')) : null)
+    }
+
+    function promptComposerOf(anchor) {
+      const root = anchor?.closest?.('[data-composer-dock]')?.parentElement ?? null
+      return root === null ? null : { root, composing: root.querySelector?.('[data-composer-composing]') !== null }
+    }
+
+    function promptMenuOpen(root) {
+      const overlay = root.querySelector?.('[data-composer-overlay]')
+      return overlay != null && [...(overlay.children ?? [])].some((child) => (child?.getBoundingClientRect?.().height ?? 0) > 0)
+    }
+
+    function promptRequestable(state) {
+      return typeof state?.draft === 'string' && state.draft.trim() === '' && (state.attachmentIds?.length ?? 0) === 0
+        && state.composing !== true && state.phase === 'plain'
+    }
+
+    function createPromptSuggestionEngine({
+      sessionId, input, list, anchor, fetchImpl = fetchDsh, doc = document,
+      isEnabled = () => promptSuggestionState.enabled,
+      subscribeEnabled = onPromptSuggestionEnabled,
+      show = showPromptHint,
+      settleDelayMs = PROMPT_SUGGESTION_SETTLE_MS,
+      setTimeoutImpl = setTimeout, clearTimeoutImpl = clearTimeout,
+    }) {
+      const readRunning = () => list?.getSnapshot?.()?.byId?.[sessionId]?.running
+      let running = readRunning()
+      let current = null
+      let cachedText = null
+      let abort = null
+      let timer = null
+      let stopped = false
+      let epoch = 0
+      let requestedEpoch = -1
+      let dismissed = false
+      let observedSettle = false
+      const snapshot = () => {
+        try { return { ...input.state.getSnapshot(), composing: promptComposerOf(anchor())?.composing === true } }
+        catch { return { draft: '', draftRev: -1, phase: 'inert', attachmentIds: [] } }
+      }
+      const clearTimer = () => {
+        if (timer !== null) { clearTimeoutImpl(timer); timer = null }
+      }
+      const abortRequest = () => {
+        abort?.abort()
+        abort = null
+      }
+      function hide() {
+        if (current === null) return
+        current = null
+        show(sessionId, null)
+      }
+      function display(text) {
+        if (!text || stopped || dismissed || !isEnabled()) return
+        if (current === text) return
+        current = text
+        show(sessionId, text)
+      }
+      function accept() {
+        if (current === null) return false
+        if (!promptRequestable(snapshot())) { hide(); return false }
+        const span = input.actions?.captureInsertion?.()
+        if (span === undefined || input.actions?.insertText?.(current, span) !== true) { hide(); return false }
+        hide()
+        cachedText = null
+        dismissed = true
+        input.focus?.()
+        return true
+      }
+      async function request() {
+        if (stopped || !isEnabled() || running !== false || dismissed) return
+        if (!promptRequestable(snapshot())) return
+        const controller = new AbortController()
+        abort = controller
+        try {
+          const response = await fetchImpl(PROMPT_SUGGESTION_PATH, {
+            method: 'POST', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ sessionId }), signal: controller.signal,
+          })
+          if (controller.signal.aborted || stopped || !isEnabled()) return
+          if (!response || response.status !== 200) return
+          const data = await response.json().catch(() => null)
+          const text = data && typeof data.hint === 'string' ? data.hint.trim() : ''
+          if (!text || controller.signal.aborted || stopped || !isEnabled()) return
+          cachedText = text
+          if (running === false && !dismissed && promptRequestable(snapshot())) display(text)
+        } catch {
+          // Silent by design: a failed suggestion never interrupts the conversation.
+        } finally {
+          if (abort === controller) abort = null
+        }
+      }
+      function maybeRequest() {
+        if (stopped || !isEnabled() || running !== false || dismissed || current !== null || timer !== null || abort !== null) return
+        if (!promptRequestable(snapshot())) return
+        if (cachedText !== null) { display(cachedText); return }
+        if (requestedEpoch === epoch) return
+        requestedEpoch = epoch
+        timer = setTimeoutImpl(() => {
+          timer = null
+          if (stopped || !isEnabled() || running !== false || dismissed || !promptRequestable(snapshot())) return
+          void request()
+        }, settleDelayMs)
+      }
+      function onState() {
+        const state = snapshot()
+        if (current !== null && !promptRequestable(state)) hide()
+        if (!isEnabled()) return
+        if (!promptRequestable(state)) {
+          if (timer !== null) { clearTimer(); requestedEpoch = -1 }
+          return
+        }
+        if (running === false && observedSettle && !dismissed) {
+          if (cachedText !== null) display(cachedText)
+          else maybeRequest()
+        }
+      }
+      function onRunning(next) {
+        const previous = running
+        running = next
+        if (next === true && previous !== true) {
+          epoch += 1
+          dismissed = false
+          cachedText = null
+          observedSettle = false
+          requestedEpoch = -1
+          clearTimer()
+          abortRequest()
+          hide()
+        }
+        if (previous === true && next === false) {
+          observedSettle = true
+          maybeRequest()
+        }
+      }
+      function onEnabled(next) {
+        if (next) return
+        clearTimer()
+        abortRequest()
+        hide()
+      }
+      function onKeyDown(event) {
+        if (current === null || event.isComposing || event.keyCode === 229) return
+        const key = event.key
+        if (key !== 'Tab' && key !== 'Escape') return
+        const parts = promptComposerOf(anchor())
+        if (parts === null || !parts.root.contains(doc.activeElement)) return
+        if (promptMenuOpen(parts.root)) return
+        if (key === 'Escape') {
+          dismissed = true
+          cachedText = null
+          hide()
+          return
+        }
+        if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return
+        event.preventDefault?.()
+        event.stopPropagation?.()
+        accept()
+      }
+      function onCompositionStart() {
+        if (timer !== null) { clearTimer(); requestedEpoch = -1 }
+        hide()
+      }
+      doc.addEventListener('keydown', onKeyDown, true)
+      doc.addEventListener('compositionstart', onCompositionStart, true)
+      const offState = input.state.subscribe?.(onState)
+      const offList = list?.subscribe?.(() => onRunning(readRunning()))
+      const offEnabled = subscribeEnabled(onEnabled)
+      return {
+        stop() {
+          stopped = true
+          clearTimer()
+          abortRequest()
+          doc.removeEventListener('keydown', onKeyDown, true)
+          doc.removeEventListener('compositionstart', onCompositionStart, true)
+          offState?.()
+          offList?.()
+          offEnabled?.()
+          hide()
+        },
+        accept, hide, onRunning, onState,
+      }
+    }
+
+    function PromptSuggestionHost({ sessionId, input, list, fetchImpl }) {
+      const anchorRef = React.useRef(null)
+      React.useEffect(() => {
+        if (!input?.state || anchorRef.current === null) return undefined
+        const engine = createPromptSuggestionEngine({ sessionId, input, list, anchor: () => anchorRef.current, fetchImpl })
+        return () => engine.stop()
+      }, [sessionId, input, list, fetchImpl])
+      return h('span', { ref: anchorRef, hidden: true, 'data-dsh-linux-prompt-suggestion-anchor': '' })
+    }
+
+    function PromptSuggestionGhost({ matched, t }) {
+      const text = matched?.text
+      if (typeof text !== 'string' || text === '') return null
+      return h('span', { 'data-dsh-linux-prompt-suggestion': 'ghost' },
+        text,
+        h('span', { style: promptHintStyle, 'data-dsh-linux-prompt-suggestion': 'key' }, t('ghost.accept')))
     }
 
     async function copyDocumentText(content, read, write) {
@@ -502,14 +857,50 @@ window.__ModuleLoader__.load({
       apply(ctx) {
         const api = createImportApi(ctx)
         const compactionApi = createCompactionApi()
+        const promptSuggestionApi = createPromptSuggestionSettingsApi()
         const readSource = createDocumentSourceReader(ctx.remote)
+        promptSuggestionState.visible.clear()
+        promptSuggestionState.enabled = false
+        promptSuggestionState.reelect = null
         ctx.locale.register(NS, { en, zh })
         ctx.locale.register(COMPACTION_NS, { en: compactionEn, zh: compactionZh })
+        ctx.locale.register(PROMPT_NS, { en: promptEn, zh: promptZh })
         ctx.locale.register(DOCUMENT_NS, { en: documentEn, zh: documentZh })
         const disposeCompaction = ctx.slots.inject('settings.general.group.display.item', () => ctx.slots.register({
           name: 'settings.general.group.display.item', id: 'dsh-linux-compaction', order: 50, locale: COMPACTION_NS,
           inject: () => ({ api: compactionApi }),
         }, CompactionSettingsRow))
+        const disposePromptSettings = ctx.slots.inject('settings.general.group.display.item', () => ctx.slots.register({
+          name: 'settings.general.group.display.item', id: 'dsh-linux-prompt-suggestion', order: 60, locale: PROMPT_NS,
+          inject: () => ({ api: promptSuggestionApi }),
+        }, PromptSuggestionSettingsRow))
+        const disposePromptHost = ctx.slots.inject('conversation.composer.dock', () => ctx.slots.register({
+          name: 'conversation.composer.dock', id: 'dsh-linux-prompt-suggestion', order: 40,
+          inject: (sessionId) => {
+            const actx = ctx.sessions.scope?.(sessionId)
+            const conversation = actx?.get?.('conversation')
+            let input
+            try { input = conversation?.input?.for?.(actx) } catch {}
+            return { sessionId, input, list: ctx.sessions.list, fetchImpl: fetchDsh }
+          },
+        }, PromptSuggestionHost))
+        let disposePromptPlaceholder = null
+        const installPromptPlaceholder = () => {
+          disposePromptPlaceholder?.()
+          disposePromptPlaceholder = ctx.slots.register({
+            name: 'conversation.input.placeholder', id: 'dsh-linux-prompt-suggestion', priority: 50, locale: PROMPT_NS,
+            select: (owner) => promptSuggestionState.visible.get(owner?.sessionId) ?? null,
+          }, PromptSuggestionGhost)
+        }
+        promptSuggestionState.reelect = installPromptPlaceholder
+        const disposePromptPlaceholderSlot = ctx.slots.inject('conversation.input.placeholder', () => {
+          installPromptPlaceholder()
+          return () => {
+            if (promptSuggestionState.reelect === installPromptPlaceholder) promptSuggestionState.reelect = null
+            disposePromptPlaceholder?.()
+            disposePromptPlaceholder = null
+          }
+        })
         const disposeImport = ctx.slots.inject('sidebar.session.action', () => ctx.slots.register({
           name: 'sidebar.session.action', id: 'dsh-linux-agent-session-import', locale: NS, inject: () => ({ api }),
         }, ImportSessionsAction))
@@ -520,7 +911,23 @@ window.__ModuleLoader__.load({
         messageActions.dataset.dshLinux = 'message-actions'
         messageActions.textContent = MESSAGE_ACTIONS_CSS
         document.head.append(messageActions)
-        return () => { messageActions.remove(); disposeCompaction(); disposeDocumentCopy(); disposeImport() }
+        let disposed = false
+        void promptSuggestionApi.get().then((policy) => {
+          if (!disposed) setPromptSuggestionEnabled(policy?.enabled === true)
+        }).catch(() => {})
+        return () => {
+          disposed = true
+          messageActions.remove()
+          promptSuggestionState.reelect = null
+          promptSuggestionState.visible.clear()
+          promptSuggestionState.listeners.clear()
+          disposeCompaction()
+          disposePromptSettings()
+          disposePromptHost()
+          disposeDocumentCopy()
+          disposeImport()
+          disposePromptPlaceholderSlot()
+        }
       },
       _messageActionsCss: MESSAGE_ACTIONS_CSS,
       _createImportApi: createImportApi,
@@ -528,6 +935,17 @@ window.__ModuleLoader__.load({
       _CompactionSettingsRow: CompactionSettingsRow,
       _compactionEn: compactionEn,
       _compactionZh: compactionZh,
+      _PromptSuggestionSettingsRow: PromptSuggestionSettingsRow,
+      _PromptSuggestionHost: PromptSuggestionHost,
+      _PromptSuggestionGhost: PromptSuggestionGhost,
+      _createPromptSuggestionSettingsApi: createPromptSuggestionSettingsApi,
+      _createPromptSuggestionEngine: createPromptSuggestionEngine,
+      _promptRequestable: promptRequestable,
+      _promptSuggestionState: promptSuggestionState,
+      _setPromptSuggestionEnabled: setPromptSuggestionEnabled,
+      _showPromptHint: showPromptHint,
+      _promptEn: promptEn,
+      _promptZh: promptZh,
       _selectRecent: selectRecent,
       _copyDocumentText: copyDocumentText,
       _createDocumentSourceReader: createDocumentSourceReader,
