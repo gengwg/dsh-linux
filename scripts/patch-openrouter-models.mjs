@@ -1,4 +1,4 @@
-import { closeSync, fsyncSync, openSync, readFileSync, renameSync, unlinkSync, writeSync } from 'node:fs'
+import { readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
@@ -25,6 +25,7 @@ export function patchOpenRouterModels(runtimeRoot) {
   if (!source || typeof source !== 'object') throw new Error(`${CATALOG}: ${SOURCE} source entry is missing`)
   const valid = typeof source.api === 'string' && typeof source.baseUrl === 'string' && Number.isFinite(source.contextWindow)
     && Array.isArray(source.input) && typeof source.reasoning === 'boolean'
+    && (source.compat === undefined || (source.compat !== null && typeof source.compat === 'object'))
   if (!valid) throw new Error(`${CATALOG}: ${SOURCE} source entry has an unexpected shape`)
   const expected = {
     ...structuredClone(source),
@@ -44,17 +45,12 @@ export function patchOpenRouterModels(runtimeRoot) {
   // Rename so a failed write cannot leave the shared catalog truncated.
   const tmp = `${path}.${process.pid}.tmp`
   try {
-    const fd = openSync(tmp, 'w')
-    try {
-      writeSync(fd, JSON.stringify(catalog))
-      fsyncSync(fd)
-    } finally {
-      closeSync(fd)
-    }
+    writeFileSync(tmp, JSON.stringify(catalog), { flush: true })
     renameSync(tmp, path)
   } catch (error) {
-    try { unlinkSync(tmp) } catch {}
-    throw new Error(`${path}: cannot write the patched catalog (${error.code ?? error.message}); reinstall the runtime`)
+    let leftover = ''
+    try { unlinkSync(tmp) } catch (cleanup) { if (cleanup.code !== 'ENOENT') leftover = `; could not remove ${tmp}` }
+    throw new Error(`${path}: cannot write the patched catalog (${error.code ?? error.message})${leftover}; reinstall the runtime`)
   }
 }
 

@@ -141,7 +141,8 @@ export function patchSettingsExpressions(runtimeRoot) {
       file)
   })
 
-  // Stage every file first so a failed write cannot leave only one of them patched.
+  // Stage every file first so a failed write leaves nothing patched. The renames are
+  // best effort: rerunning the patch is idempotent and finishes any that did not land.
   const staged = []
   try {
     for (const [path, text] of updates) {
@@ -151,7 +152,7 @@ export function patchSettingsExpressions(runtimeRoot) {
     }
     for (const [tmp, path] of staged) renameSync(tmp, path)
   } catch (error) {
-    for (const [tmp] of staged) { try { unlinkSync(tmp) } catch {} }
+    for (const [tmp] of staged) { try { unlinkSync(tmp) } catch (cleanup) { if (cleanup.code !== 'ENOENT') console.error(`could not remove ${tmp}: ${cleanup.message}`) } }
     throw error
   }
 }

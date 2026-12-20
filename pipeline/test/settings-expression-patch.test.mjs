@@ -10,6 +10,13 @@ const repo = resolve(import.meta.dirname, '../..')
 const PACKAGE = 'node_modules/@deepseek-ai/dsh-settings'
 let importSeq = 0
 
+// A replacement that silently no-ops would test the wrong file shape, so check the result.
+function assertStripped(text, file) {
+  for (const name of ['formHasSecret', 'assertEditableExpressions', 'interpolateForm']) {
+    assert.ok(!text.includes(name), `${file} still contains ${name} before patching`)
+  }
+}
+
 // The installed runtime may already carry the patch, so strip it first: the patch then
 // runs against upstream-shaped source, and the tests prove it adds the secret guard.
 async function patchedSettings(t) {
@@ -22,6 +29,7 @@ async function patchedSettings(t) {
     .replace('      assertEditableExpressions(schema, raw)\n      assertEditableExpressions(schema, inherited)\n', '')
     .replace('projectForm(form, interpolateForm(entry.fiber.ctx, form, raw))', 'projectForm(form, raw)')
     .replace('projectForm(form, interpolateForm(entry.fiber.ctx, form, inherited))', 'projectForm(form, inherited)')
+  assertStripped(source, 'src/index.ts')
   writeFileSync(sourcePath, source)
   const libPath = join(runtime, PACKAGE, 'lib/index.js')
   const lib = readFileSync(libPath, 'utf8')
@@ -29,6 +37,7 @@ async function patchedSettings(t) {
     .replace('\t\t\tassertEditableExpressions(schema, raw);\n\t\t\tassertEditableExpressions(schema, inherited);\n', '')
     .replace('projectForm(form, interpolateForm(entry.fiber.ctx, form, raw))', 'projectForm(form, raw)')
     .replace('projectForm(form, interpolateForm(entry.fiber.ctx, form, inherited))', 'projectForm(form, inherited)')
+  assertStripped(lib, 'lib/index.js')
   writeFileSync(libPath, lib)
   patchSettingsExpressions(runtime)
   const path = join(runtime, PACKAGE, 'lib/index.js')
