@@ -8,7 +8,7 @@ plugin installation is needed.
 | --- | --- |
 | Alt+Left | back one visited location |
 | Alt+Right | forward one visited location |
-| Backspace (outside text fields and interactive controls) | back one visited location |
+| Backspace (when focus is on the page body) | back one visited location |
 
 A location is a session shown in the main view or a global main panel (such as
 Plugins or Schedules), including the session behind that panel. Switching to a
@@ -22,7 +22,9 @@ over the keys: Backspace always edits there, and on Apple platforms Alt+Left and
 Alt+Right keep Option+word movement in editable fields. On Linux and Windows
 Alt+Left and Alt+Right also navigate from the composer, where Chromium has no
 Alt+Arrow word binding. Dialogs, menus, list boxes and IME composition suppress
-navigation.
+navigation. Focused controls, custom widgets, shadow-DOM targets and unknown
+focused elements own Backspace; Alt+Arrow also yields to unknown focused
+elements that match no known control.
 
 The keys are handled by a plain `keydown` listener rather than DSH's shortcut
 service, because Linux Web reserves `ArrowLeft`, `ArrowRight` and `Backspace`,

@@ -20,7 +20,7 @@ export function fakeZenity(h) {
 export const clickExpr = (label, { exact = false } = {}) => {
   const value = JSON.stringify(label)
   const match = exact
-    ? `(b.getAttribute('aria-label') === ${value} || b.innerText.trim() === ${value})`
+    ? `(b.getClientRects().length > 0 && (b.getAttribute('aria-label') === ${value} || b.innerText.trim() === ${value}))`
     : `((b.getAttribute('aria-label') || '') + ' ' + b.innerText).includes(${value})`
   return `(() => { const b = [...document.querySelectorAll('button,[role=menuitem],[role=option]')].find((b) => ${match}); if (!b) return false; b.click(); return true })()`
 }

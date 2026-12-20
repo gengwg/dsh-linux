@@ -375,6 +375,8 @@ test('modifier and composition key shapes are ignored', async () => {
     assert.equal(s.press('ArrowLeft', { meta: true }), false)
     assert.equal(s.press('ArrowLeft', { shift: true }), false)
     assert.equal(s.press('ArrowLeft', { composing: true }), false)
+    assert.equal(s.press('ArrowLeft', { activeUnknown: true }), false)
+    assert.equal(s.press('Backspace', { activeUnknown: true }), false)
     s.press('ArrowLeft', { prevented: true })
     assert.equal(s.opened.length, 0)
     assert.equal(s.press('Backspace', { alt: true }), false)

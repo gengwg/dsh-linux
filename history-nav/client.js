@@ -31,7 +31,7 @@ window.__ModuleLoader__.load({
 
     // Apple platforms bind Option+Arrow to word movement in editable fields,
     // so Alt+Arrow must yield there; Linux and Windows have no such default.
-    const applePlatform = (() => {
+    const isAppleOS = (() => {
       if (typeof navigator === 'undefined') return false
       const platform = navigator.userAgentData?.platform ?? navigator.platform
       return typeof platform === 'string' && /mac|ipod|iphone|ipad/i.test(platform)
@@ -162,6 +162,10 @@ window.__ModuleLoader__.load({
         }
       }
 
+      // Restore one entry. Notifications fired while applying are dropped as a
+      // stale epoch; on failure the UI is rolled back to `before`, and if the
+      // rollback fails the landing is inserted after the current entry without
+      // truncating the forward branch.
       function applyEntry(entry, at) {
         const valid = validEntry(entry)
         if (valid !== true) return valid === null ? SKIP : false
@@ -253,6 +257,11 @@ window.__ModuleLoader__.load({
         return eventPath(event).some(node => node?.isContentEditable === true || node?.closest?.(EDITING) != null)
       }
 
+      function plainFocus() {
+        const active = document.activeElement
+        return active == null || active === document.body || active === document.documentElement
+      }
+
       function inOverlay(event) {
         if (pathMatches(event, OVERLAY)) return true
         for (const menu of document.querySelectorAll(MENU)) {
@@ -270,11 +279,15 @@ window.__ModuleLoader__.load({
         let direction
         if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
           if (!event.altKey || event.shiftKey) return
-          if (applePlatform && editingEvent(event)) return
+          if (editingEvent(event)) {
+            if (isAppleOS) return
+          } else if (!pathMatches(event, INTERACTIVE) && !plainFocus()) {
+            return
+          }
           direction = event.key === 'ArrowLeft' ? -1 : 1
         } else if (event.key === 'Backspace') {
           if (event.altKey || event.shiftKey) return
-          if (editingEvent(event) || pathMatches(event, INTERACTIVE)) return
+          if (editingEvent(event) || pathMatches(event, INTERACTIVE) || !plainFocus()) return
           direction = -1
         } else {
           return

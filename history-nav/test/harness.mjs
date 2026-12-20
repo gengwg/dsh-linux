@@ -154,7 +154,7 @@ export function setup({
   function press(key, {
     alt = key.startsWith('Arrow'), shift = false, ctrl = false, meta = false, composing = false,
     prevented = false, inDialog = false, editing = false, terminal = false, interactive = false,
-    shadowInteractive = false, keyCode = 0,
+    shadowInteractive = false, activeUnknown = false, keyCode = 0,
   } = {}) {
     let defaultPrevented = prevented
     const target = {
@@ -182,7 +182,14 @@ export function setup({
       target,
       composedPath: () => shadowInteractive ? [shadowNode, target] : [target],
     }
-    listeners.get('keydown')?.(event)
+    const doc = globalThis.document
+    const previousActive = doc.activeElement
+    if (activeUnknown) doc.activeElement = { isContentEditable: false, tabIndex: -1, closest: () => null }
+    try {
+      listeners.get('keydown')?.(event)
+    } finally {
+      if (activeUnknown) doc.activeElement = previousActive
+    }
     return event.defaultPrevented
   }
 
