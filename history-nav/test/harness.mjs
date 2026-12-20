@@ -235,7 +235,7 @@ export function setup({
         if (selector === selectors.EDITING) return null
         if (selector === selectors.OVERLAY) return null
         if (selector === selectors.TERMINAL) return null
-        throw new Error(`unexpected selector ${selector}`)
+        throw new Error(`dsh-history-nav harness: unexpected shadow closest selector ${JSON.stringify(selector)}`)
       },
     }
     const event = {
