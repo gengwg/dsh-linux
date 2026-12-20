@@ -43,8 +43,14 @@ window.__ModuleLoader__.load({
     const INTERACTIVE = joinSelectors([
       // native and drawn controls
       'button', 'a', 'summary', 'canvas',
-      // ARIA widgets and custom focus targets
-      '[role]', '[tabindex]', '[contenteditable]',
+      // interactive ARIA widget roles
+      '[role="button"]', '[role="link"]', '[role="checkbox"]', '[role="switch"]',
+      '[role="radio"]', '[role="slider"]', '[role="spinbutton"]',
+      '[role="textbox"]', '[role="searchbox"]', '[role="combobox"]',
+      '[role="listbox"]', '[role="option"]', '[role="menu"]', '[role="menuitem"]',
+      '[role="tab"]', '[role="tree"]', '[role="treeitem"]', '[role="grid"]', '[role="gridcell"]',
+      // custom editors
+      '[contenteditable]',
     ])
     const MAX_ENTRIES = 100
     const MAX_LOOKUP_FAILURES = 3
@@ -70,6 +76,7 @@ window.__ModuleLoader__.load({
 
     function apply(ctx) {
       const entries = []
+      // Keyed by entry object so non-adjacent duplicate locations do not share retries.
       const lookupFailures = new Map()
       const warned = new Set()
       let index = -1
@@ -115,7 +122,7 @@ window.__ModuleLoader__.load({
 
       function removeEntries(start, count) {
         const removed = entries.splice(start, count)
-        for (const entry of removed) lookupFailures.delete(entryKey(entry))
+        for (const entry of removed) lookupFailures.delete(entry)
         return removed.length
       }
 
@@ -202,11 +209,10 @@ window.__ModuleLoader__.load({
         if (current < 0 || current >= remaining.length || landing < 0 || landing >= rebuilt.length) {
           throw new Error('dsh-history-nav: resync landing out of bounds')
         }
-        const failedKey = entryKey(entries[at])
+        const failedEntry = entries[at]
         entries.length = 0
         entries.push(...rebuilt)
-        lookupFailures.delete(failedKey)
-        lookupFailures.delete(key)
+        lookupFailures.delete(failedEntry)
         index = landing
         return RESTORE_RESYNCED
       }
@@ -215,9 +221,11 @@ window.__ModuleLoader__.load({
         if (target.sessionId !== null && readLocation().sessionId !== target.sessionId) {
           ctx.uiWorkspace.openSession(target.sessionId)
         }
+        // Re-read after opening a session, which clears the active panel.
+        const currentPanel = readLocation().panelId
         if (target.panelId !== null) {
-          if (readLocation().panelId !== target.panelId) ctx.layout.selectPanel(target.panelId)
-        } else if (readLocation().panelId !== null) {
+          if (currentPanel !== target.panelId) ctx.layout.selectPanel(target.panelId)
+        } else if (currentPanel !== null) {
           ctx.layout.selectPanel(null)
         }
       }
@@ -272,10 +280,9 @@ window.__ModuleLoader__.load({
           let target = index + direction
           while (target >= 0 && target < entries.length) {
             const entry = entries[target]
-            const key = entryKey(entry)
             const applied = applyEntry(entry, target)
             if (applied === true) {
-              lookupFailures.delete(key)
+              lookupFailures.delete(entry)
               return { handled: true, error: null }
             }
             if (applied === RESTORE_RESYNCED) {
@@ -286,15 +293,15 @@ window.__ModuleLoader__.load({
               return { handled: true, error: null }
             }
             if (applied === LOOKUP_TRANSIENT) {
-              const failures = (lookupFailures.get(key) ?? 0) + 1
+              const failures = (lookupFailures.get(entry) ?? 0) + 1
               if (failures < MAX_LOOKUP_FAILURES) {
-                lookupFailures.set(key, failures)
+                lookupFailures.set(entry, failures)
                 target += direction
                 continue
               }
-              lookupFailures.delete(key)
+              lookupFailures.delete(entry)
             } else {
-              lookupFailures.delete(key)
+              lookupFailures.delete(entry)
             }
             removeEntries(target, 1)
             if (target < index) index -= 1

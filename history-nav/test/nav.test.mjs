@@ -100,6 +100,22 @@ test('Backspace goes back outside text fields but edits inside them', async () =
   } finally { s.dispose() }
 })
 
+test('a tabindex container does not suppress navigation from a plain target', async () => {
+  const s = setup({ sessions: ['a', 'b'], current: 'a' })
+  try {
+    await s.flush()
+    s.openSession('b')
+    await s.flush()
+    assert.equal(s.press('ArrowLeft', { containerTabindex: true }), true)
+    assert.deepEqual(s.opened.at(-1), ['session', 'a'])
+    await s.flush()
+    s.openSession('b')
+    await s.flush()
+    assert.equal(s.press('Backspace', { containerTabindex: true }), true)
+    assert.deepEqual(s.opened.at(-1), ['session', 'a'])
+  } finally { s.dispose() }
+})
+
 test('Alt+Arrows work from the composer on Linux and yield to word movement on Apple platforms', async () => {
   const linux = setup({ sessions: ['a', 'b'], current: 'a', platform: 'Linux x86_64' })
   try {

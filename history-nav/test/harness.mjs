@@ -80,7 +80,7 @@ export function setup({
   let failSnapshot = false
   let failSlots = false
   const lookupFault = { on: false, count: 0, target: null }
-  // client.js creates exactly one Map (lookupFailures); scope the fault to it.
+  // client.js creates exactly one Map (lookupFailures); scope fault to it.
   class FaultyMap extends Map {
     constructor(...args) {
       super(...args)
@@ -214,7 +214,7 @@ export function setup({
   function press(key, {
     alt = key.startsWith('Arrow'), shift = false, ctrl = false, meta = false, composing = false,
     prevented = false, inDialog = false, editing = false, terminal = false, interactive = false,
-    shadowInteractive = false, activeUnknown = false, keyCode = 0,
+    shadowInteractive = false, containerTabindex = false, activeUnknown = false, keyCode = 0,
   } = {}) {
     let defaultPrevented = prevented
     let listenerPrevented = false
@@ -223,8 +223,10 @@ export function setup({
         if (selector === selectors.OVERLAY) return inDialog ? {} : null
         if (selector === selectors.TERMINAL) return terminal ? {} : null
         if (selector === selectors.EDITING) return editing || terminal ? {} : null
-        if (selector === selectors.INTERACTIVE) return interactive ? {} : null
-        throw new Error(`unexpected selector ${selector}`)
+        if (selector === selectors.INTERACTIVE) {
+          return interactive || (containerTabindex && selector.includes('tabindex')) ? {} : null
+        }
+        throw new Error(`dsh-history-nav harness: unexpected press closest selector ${JSON.stringify(selector)}`)
       },
     }
     const shadowNode = {
@@ -315,4 +317,6 @@ export function setup({
   }
 }
 
-function expectSelector(ok, what) { if (!ok) throw new Error(`unexpected selector ${what}`) }
+function expectSelector(ok, what) {
+  if (!ok) throw new Error(`dsh-history-nav harness: unexpected selector ${JSON.stringify(what)}; client selector contract changed`)
+}
