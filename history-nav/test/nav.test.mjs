@@ -325,6 +325,31 @@ test('rollback failure keeps the forward branch reachable', async () => {
   } finally { s.dispose() }
 })
 
+test('a rollback-failure insert at the history cap keeps the cursor on the landing', async () => {
+  const sessions = Array.from({ length: 100 }, (_, index) => `s${index}`)
+  const s = setup({ sessions, current: 's0', failSelectPanel: true, failOpenAfter: 1 })
+  try {
+    await s.flush()
+    for (let index = 1; index <= 97; index += 1) {
+      s.openSession(`s${index}`)
+      await s.flush()
+    }
+    s.selectPanel('plugins')
+    await s.flush()
+    s.openSession('s98')
+    await s.flush()
+
+    assert.equal(s.press('ArrowLeft'), true)
+    assert.deepEqual(s.opened.at(-1), ['session', 's97'])
+    await s.flush()
+
+    s.setFailures({ failOpen: false, failSelectPanel: false, failOpenAfter: Infinity })
+    assert.equal(s.press('ArrowRight'), false)
+    assert.equal(s.press('ArrowLeft'), true)
+    assert.deepEqual(s.opened.at(-1), ['session', 's98'])
+  } finally { s.dispose() }
+})
+
 test('navigation stops at both ends without preventing the default key action', async () => {
   const s = setup({ sessions: ['a', 'b'], current: 'a' })
   try {

@@ -7,19 +7,21 @@ import { BUNDLES, skip, appCommand, makeHome, mockProviderPatch } from '../suppo
 import { clickExpr, fakeZenity, openWorkspace, sendMessage } from '../support/app-ui.mjs'
 
 test('app: history navigation goes back and forward across sessions and panels', { skip }, async () => {
-  const llm = await startMockLlm({ rules: [
-    { when: 'first history message', reply: { text: 'HISTORY-FIRST-REPLY' } },
-    { when: 'second history message', reply: { text: 'HISTORY-SECOND-REPLY' } },
-    { when: 'third history message', reply: { text: 'HISTORY-THIRD-REPLY' } },
-  ] })
-  const h = makeHome({ bundles: BUNDLES, patch: mockProviderPatch(llm.url), files: { 'proj/README.md': 'hello\n' } })
-  h.markSetupDone()
-  const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
-  delete env.DISPLAY
-  const app = await launchApp({ env, command: appCommand })
-  let page
+  let llm
+  let h
+  let app
   try {
-    page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
+    llm = await startMockLlm({ rules: [
+      { when: 'first history message', reply: { text: 'HISTORY-FIRST-REPLY' } },
+      { when: 'second history message', reply: { text: 'HISTORY-SECOND-REPLY' } },
+      { when: 'third history message', reply: { text: 'HISTORY-THIRD-REPLY' } },
+    ] })
+    h = makeHome({ bundles: BUNDLES, patch: mockProviderPatch(llm.url), files: { 'proj/README.md': 'hello\n' } })
+    h.markSetupDone()
+    const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+    delete env.DISPLAY
+    app = await launchApp({ env, command: appCommand })
+    const page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
     await openWorkspace(page)
     const composer = `document.querySelector('[data-composer-input]')`
     const visible = (marker) => `[...document.querySelectorAll('[data-conversation-content] [data-chat-flow]')].some((root) => root.getClientRects().length > 0 && root.innerText.includes(${JSON.stringify(marker)}))`
@@ -34,23 +36,24 @@ test('app: history navigation goes back and forward across sessions and panels',
       await pressKey(key, modifiers)
       await current(present, absent)
     }
-    const pressIgnored = async (key) => {
+    const pressIgnored = async (key, present, absent) => {
       await page.evaluate(`(() => {
-        window.__historyNavKey = { seen: false, prevented: null }
+        window.__historyNavKey = { seen: false, event: null }
         const listener = (event) => {
           if (event.key !== ${JSON.stringify(KEYS[key].key)}) return
-          window.__historyNavKey = { seen: true, prevented: event.defaultPrevented }
+          window.__historyNavKey = { seen: true, event }
         }
         window.__historyNavKeyListener = listener
-        window.addEventListener('keydown', listener)
+        window.addEventListener('keydown', listener, true)
       })()`)
       try {
         await pressKey(key, MODIFIERS.ALT)
         await page.waitFor('window.__historyNavKey.seen === true', { what: `${key} to reach the window`, timeoutMs: 5_000 })
-        assert.equal(await page.evaluate('window.__historyNavKey.prevented'), false, `${key} must not be consumed`)
+        assert.equal(await page.evaluate('window.__historyNavKey.event.defaultPrevented'), false, `${key} must not be consumed`)
+        await current(present, absent)
       } finally {
         await page.evaluate(`(() => {
-          if (window.__historyNavKeyListener) window.removeEventListener('keydown', window.__historyNavKeyListener)
+          if (window.__historyNavKeyListener) window.removeEventListener('keydown', window.__historyNavKeyListener, true)
           delete window.__historyNavKeyListener
           delete window.__historyNavKey
         })()`)
@@ -71,8 +74,7 @@ test('app: history navigation goes back and forward across sessions and panels',
     await pressKey('Comma', MODIFIERS.CTRL)
     await page.waitFor(`document.querySelector('[data-shortcut-modal="settings"]') !== null`, { what: 'Ctrl+, to open Settings' })
     await page.waitFor(`document.activeElement?.closest('[data-shortcut-modal="settings"]') !== null`, { what: 'focus inside Settings' })
-    await pressIgnored('ArrowLeft')
-    await current('HISTORY-SECOND-REPLY', 'HISTORY-FIRST-REPLY')
+    await pressIgnored('ArrowLeft', 'HISTORY-SECOND-REPLY', 'HISTORY-FIRST-REPLY')
     await pressKey('Escape')
     await page.waitFor(`document.querySelector('[data-shortcut-modal="settings"]') === null`, { what: 'Settings to close' })
 
@@ -124,18 +126,22 @@ test('app: history navigation goes back and forward across sessions and panels',
 
     // At the oldest entry Alt+Left is a no-op; a new session truncates forward history.
     await page.evaluate(`${composer}.focus()`)
-    await pressIgnored('ArrowLeft')
-    await current('HISTORY-FIRST-REPLY', 'HISTORY-SECOND-REPLY')
+    await pressIgnored('ArrowLeft', 'HISTORY-FIRST-REPLY', 'HISTORY-SECOND-REPLY')
     await pressKey('KeyN', MODIFIERS.CTRL)
     await page.waitFor(`!${visible('HISTORY-FIRST-REPLY')}`, { what: 'a third blank session' })
     await sendMessage(page, 'third history message')
     await page.waitFor(visible('HISTORY-THIRD-REPLY'), { what: 'the third reply' })
-    await pressIgnored('ArrowRight')
-    await current('HISTORY-THIRD-REPLY', 'HISTORY-FIRST-REPLY')
+    await pressIgnored('ArrowRight', 'HISTORY-THIRD-REPLY', 'HISTORY-FIRST-REPLY')
     await navigateAndExpect('ArrowLeft', 'HISTORY-FIRST-REPLY', 'HISTORY-THIRD-REPLY')
   } finally {
-    await app.kill()
-    await llm.close()
-    h.cleanup()
+    try {
+      await app?.kill()
+    } finally {
+      try {
+        await llm?.close()
+      } finally {
+        h?.cleanup()
+      }
+    }
   }
 })
