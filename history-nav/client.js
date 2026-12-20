@@ -19,11 +19,14 @@ window.__ModuleLoader__.load({
     const MENU = '[role="menu"], [data-menu-popup]'
     const EDITING = 'input, textarea, select, [role="textbox"], [role="searchbox"], [role="combobox"], [contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"], .xterm'
     const TERMINAL = '.xterm'
-    // Backspace is only ours on plain surfaces; buttons, links, ARIA widgets
-    // and custom tab stops may use it for their own actions.
-    const INTERACTIVE = 'button, a, summary, [role], [tabindex], [contenteditable]'
+    // Backspace is only ours on plain surfaces; buttons, links, ARIA widgets,
+    // drawn controls and custom tab stops may use it for their own actions.
+    const INTERACTIVE = 'button, a, summary, canvas, [role], [tabindex], [contenteditable]'
     const MAX_ENTRIES = 100
+    const MAX_LOOKUP_FAILURES = 3
+    // Restore failed mid-way and the stack was rewritten to the actual landing.
     const RESYNCED = Symbol('resynced')
+    // Lookup was transiently unavailable; keep the entry and move past it.
     const SKIP = Symbol('skip')
 
     function entryKey(entry) {
@@ -40,6 +43,7 @@ window.__ModuleLoader__.load({
 
     function apply(ctx) {
       const entries = []
+      const lookupFailures = new WeakMap()
       const warned = new Set()
       let index = -1
       let applying = false
@@ -198,15 +202,24 @@ window.__ModuleLoader__.load({
       function step(direction) {
         let target = index + direction
         while (target >= 0 && target < entries.length) {
-          const applied = applyEntry(entries[target], target)
+          const entry = entries[target]
+          const applied = applyEntry(entry, target)
           if (applied === true) {
+            lookupFailures.delete(entry)
             index = target
             return true
           }
           if (applied === RESYNCED) return true
           if (applied === SKIP) {
-            target += direction
-            continue
+            const failures = (lookupFailures.get(entry) ?? 0) + 1
+            if (failures < MAX_LOOKUP_FAILURES) {
+              lookupFailures.set(entry, failures)
+              target += direction
+              continue
+            }
+            lookupFailures.delete(entry)
+          } else {
+            lookupFailures.delete(entry)
           }
           entries.splice(target, 1)
           if (target < index) index -= 1
@@ -215,12 +228,22 @@ window.__ModuleLoader__.load({
         return false
       }
 
-      function editingTarget(target) {
-        return target?.closest?.(EDITING) != null
+      function eventPath(event) {
+        const path = typeof event.composedPath === 'function' ? event.composedPath() : null
+        if (Array.isArray(path) && path.length > 0) return path
+        return event.target == null ? [] : [event.target]
+      }
+
+      function pathMatches(event, selector) {
+        return eventPath(event).some(node => node?.closest?.(selector) != null)
+      }
+
+      function editingEvent(event) {
+        return eventPath(event).some(node => node?.isContentEditable === true || node?.closest?.(EDITING) != null)
       }
 
       function inOverlay(event) {
-        if (event.target?.closest?.(OVERLAY) != null) return true
+        if (pathMatches(event, OVERLAY)) return true
         for (const menu of document.querySelectorAll(MENU)) {
           if (menu.hidden || menu.getAttribute?.('aria-hidden') === 'true') continue
           if (typeof menu.getClientRects === 'function' && menu.getClientRects().length === 0) continue
@@ -232,15 +255,15 @@ window.__ModuleLoader__.load({
       function onKeyDown(event) {
         if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return
         if (event.ctrlKey || event.metaKey) return
-        if (event.target?.closest?.(TERMINAL) != null) return
+        if (pathMatches(event, TERMINAL)) return
         let direction
         if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
           if (!event.altKey || event.shiftKey) return
-          if (isApplePlatform() && editingTarget(event.target)) return
+          if (isApplePlatform() && editingEvent(event)) return
           direction = event.key === 'ArrowLeft' ? -1 : 1
         } else if (event.key === 'Backspace') {
           if (event.altKey || event.shiftKey) return
-          if (editingTarget(event.target) || event.target?.closest?.(INTERACTIVE) != null) return
+          if (editingEvent(event) || pathMatches(event, INTERACTIVE)) return
           direction = -1
         } else {
           return

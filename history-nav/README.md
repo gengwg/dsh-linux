@@ -31,7 +31,7 @@ so they cannot be recorded in Settings. This matches `session-nav`.
 Entries whose session is archived or missing and panels that no longer accept
 selection are dropped on restore and skipped in the direction pressed. If a
 lookup fails transiently, the entry is skipped for that keypress without being
-dropped.
+dropped; repeated lookup failures drop it as unusable.
 
 Package tests under `test/` cover the client behavior and upstream source
 contracts. The real desktop end-to-end test is

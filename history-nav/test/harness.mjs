@@ -34,14 +34,16 @@ export function loadClient(window, extras = {}) {
  * @param {string} o.platform - navigator.platform inside the client module.
  * @param {string} [o.userAgentDataPlatform] - navigator.userAgentData.platform when set.
  * @param {boolean} o.hiddenMenu - whether a hidden persisted menu is in the document.
+ * @param {boolean} o.ariaHiddenMenu - whether an aria-hidden menu is in the document.
+ * @param {boolean} o.invisibleMenu - whether a zero-layout menu is in the document.
  * @param {boolean} o.failSelectPanel - whether non-null panel selection throws.
  * @param {number} o.failOpenAfter - number of openSession calls allowed before throwing.
  * @param {boolean} o.failDispose - whether the effect disposer throws after cleanup.
  */
 export function setup({
   sessions = ['a', 'b'], current = 'a', panels = ['plugins'], panel = null, archived = [],
-  platform = 'Linux x86_64', userAgentDataPlatform, menuOpen = false, hiddenMenu = false, failOpen = false,
-  failSelectPanel = false, failOpenAfter = Infinity, failDispose = false,
+  platform = 'Linux x86_64', userAgentDataPlatform, menuOpen = false, hiddenMenu = false, ariaHiddenMenu = false,
+  invisibleMenu = false, failOpen = false, failSelectPanel = false, failOpenAfter = Infinity, failDispose = false,
 } = {}) {
   const listeners = new Map()
   const sessionListeners = new Set()
@@ -54,6 +56,7 @@ export function setup({
   let menu = menuOpen
   let archivedIds = new Set(archived)
   let failSnapshot = false
+  let failSlots = false
   const registeredPanels = [...panels]
 
   const sessionSnapshot = () => {
@@ -91,6 +94,8 @@ export function setup({
         const menus = []
         if (menu) menus.push({ getClientRects: () => [{ x: 0 }] })
         if (hiddenMenu) menus.push({ hidden: true, getClientRects: () => [{ x: 0 }] })
+        if (ariaHiddenMenu) menus.push({ getAttribute: name => name === 'aria-hidden' ? 'true' : null, getClientRects: () => [{ x: 0 }] })
+        if (invisibleMenu) menus.push({ getClientRects: () => [] })
         return menus
       },
     }
@@ -129,6 +134,7 @@ export function setup({
       slots: {
         entries(key) {
           expectSelector(key === 'main', key)
+          if (failSlots) throw new Error('slots entries failed')
           return registeredPanels.map(panelKey => ({ options: { key: panelKey } }))
         },
       },
@@ -149,22 +155,34 @@ export function setup({
 
   function press(key, {
     alt = key.startsWith('Arrow'), shift = false, ctrl = false, meta = false, composing = false,
-    prevented = false, inDialog = false, editing = false, terminal = false, interactive = false, keyCode = 0,
+    prevented = false, inDialog = false, editing = false, terminal = false, interactive = false,
+    shadowInteractive = false, keyCode = 0,
   } = {}) {
     let defaultPrevented = prevented
+    const target = {
+      closest(selector) {
+        if (selector === selectors.OVERLAY) return inDialog ? {} : null
+        if (selector === selectors.TERMINAL) return terminal ? {} : null
+        if (selector === selectors.EDITING) return editing || terminal ? {} : null
+        if (selector === selectors.INTERACTIVE) return interactive ? {} : null
+        throw new Error(`unexpected selector ${selector}`)
+      },
+    }
+    const shadowNode = {
+      closest(selector) {
+        if (selector === selectors.INTERACTIVE) return shadowInteractive ? {} : null
+        if (selector === selectors.EDITING) return null
+        if (selector === selectors.OVERLAY) return null
+        if (selector === selectors.TERMINAL) return null
+        throw new Error(`unexpected selector ${selector}`)
+      },
+    }
     const event = {
       key, altKey: alt, shiftKey: shift, ctrlKey: ctrl, metaKey: meta, isComposing: composing, keyCode, repeat: false,
       get defaultPrevented() { return defaultPrevented },
       preventDefault() { defaultPrevented = true },
-      target: {
-        closest(selector) {
-          if (selector === selectors.OVERLAY) return inDialog ? {} : null
-          if (selector === selectors.TERMINAL) return terminal ? {} : null
-          if (selector === selectors.EDITING) return editing || terminal ? {} : null
-          if (selector === selectors.INTERACTIVE) return interactive ? {} : null
-          throw new Error(`unexpected selector ${selector}`)
-        },
-      },
+      target,
+      composedPath: () => shadowInteractive ? [shadowNode, target] : [target],
     }
     listeners.get('keydown')?.(event)
     return event.defaultPrevented
@@ -186,6 +204,7 @@ export function setup({
     setArchived(ids) { archivedIds = new Set(ids) },
     setMenuOpen(value) { menu = value },
     setSnapshotError(value) { failSnapshot = value },
+    setSlotsError(value) { failSlots = value },
     opened,
     panelCalls,
     listeners,

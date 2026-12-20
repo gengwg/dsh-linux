@@ -81,6 +81,8 @@ test('Backspace goes back outside text fields but edits inside them', async () =
     assert.equal(s.opened.length, 0)
     assert.equal(s.press('Backspace', { interactive: true }), false)
     assert.equal(s.opened.length, 0)
+    assert.equal(s.press('Backspace', { shadowInteractive: true }), false)
+    assert.equal(s.opened.length, 0)
     assert.equal(s.press('Backspace'), true)
     assert.deepEqual(s.opened.at(-1), ['session', 'a'])
   } finally { s.dispose() }
@@ -134,15 +136,17 @@ test('dialogs, menus, and terminals suppress navigation', async () => {
   } finally { s.dispose() }
 })
 
-test('a hidden persisted menu does not suppress navigation', async () => {
-  const s = setup({ sessions: ['a', 'b'], current: 'a', hiddenMenu: true })
-  try {
-    await s.flush()
-    s.openSession('b')
-    await s.flush()
-    assert.equal(s.press('ArrowLeft'), true)
-    assert.deepEqual(s.opened.at(-1), ['session', 'a'])
-  } finally { s.dispose() }
+test('hidden, aria-hidden, and zero-layout menus do not suppress navigation', async () => {
+  for (const variant of [{ hiddenMenu: true }, { ariaHiddenMenu: true }, { invisibleMenu: true }]) {
+    const s = setup({ sessions: ['a', 'b'], current: 'a', ...variant })
+    try {
+      await s.flush()
+      s.openSession('b')
+      await s.flush()
+      assert.equal(s.press('ArrowLeft'), true)
+      assert.deepEqual(s.opened.at(-1), ['session', 'a'])
+    } finally { s.dispose() }
+  }
 })
 
 test('consecutive duplicates collapse and new navigation truncates the forward branch', async () => {
@@ -238,6 +242,26 @@ test('a transient lookup error skips the entry without dropping it', async () =>
     await s.flush()
     assert.equal(s.press('ArrowRight'), true)
     assert.deepEqual(s.opened.at(-1), ['session', 'c'])
+  } finally { s.dispose() }
+})
+
+test('persistent lookup failures drop the entry after bounded retries', async () => {
+  const s = setup({ sessions: ['a'], current: 'a' })
+  try {
+    await s.flush()
+    s.selectPanel('plugins')
+    await s.flush()
+    assert.equal(s.press('ArrowLeft'), true)
+    await s.flush()
+
+    s.setSlotsError(true)
+    assert.equal(s.press('ArrowRight'), false)
+    assert.equal(s.press('ArrowRight'), false)
+    assert.equal(s.press('ArrowRight'), false)
+    s.setSlotsError(false)
+    // The panel entry was dropped after the third failed lookup and is not
+    // silently restored once the registry recovers.
+    assert.equal(s.press('ArrowRight'), false)
   } finally { s.dispose() }
 })
 

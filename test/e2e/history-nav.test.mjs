@@ -30,7 +30,6 @@ test('app: history navigation goes back and forward across sessions and panels',
       const { key: name, code, keyCode } = KEYS[key]
       return page.press(name, { code, keyCode, modifiers })
     }
-    const pressAlt = (key) => pressKey(key, MODIFIERS.ALT)
     const navigateAndExpect = async (key, present, absent, modifiers = MODIFIERS.ALT) => {
       await pressKey(key, modifiers)
       await current(present, absent)
@@ -41,13 +40,21 @@ test('app: history navigation goes back and forward across sessions and panels',
         const listener = (event) => {
           if (event.key !== ${JSON.stringify(KEYS[key].key)}) return
           window.__historyNavKey = { seen: true, prevented: event.defaultPrevented }
-          window.removeEventListener('keydown', listener)
         }
+        window.__historyNavKeyListener = listener
         window.addEventListener('keydown', listener)
       })()`)
-      await pressAlt(key)
-      await page.waitFor('window.__historyNavKey.seen === true', { what: `${key} to reach the window`, timeoutMs: 5_000 })
-      assert.equal(await page.evaluate('window.__historyNavKey.prevented'), false, `${key} must not be consumed`)
+      try {
+        await pressKey(key, MODIFIERS.ALT)
+        await page.waitFor('window.__historyNavKey.seen === true', { what: `${key} to reach the window`, timeoutMs: 5_000 })
+        assert.equal(await page.evaluate('window.__historyNavKey.prevented'), false, `${key} must not be consumed`)
+      } finally {
+        await page.evaluate(`(() => {
+          if (window.__historyNavKeyListener) window.removeEventListener('keydown', window.__historyNavKeyListener)
+          delete window.__historyNavKeyListener
+          delete window.__historyNavKey
+        })()`)
+      }
     }
     const panelOpen = `document.querySelector('[data-global-panel]') !== null`
 
@@ -62,12 +69,12 @@ test('app: history navigation goes back and forward across sessions and panels',
     // A dialog owns its keys: Alt+Left must not navigate behind Settings.
     await page.evaluate(`${composer}.focus()`)
     await pressKey('Comma', MODIFIERS.CTRL)
-    await page.waitFor(`[...document.querySelectorAll('[role=dialog]')].some((d) => d.getClientRects().length && d.innerText.startsWith('Settings'))`, { what: 'Ctrl+, to open Settings' })
-    await page.waitFor(`document.activeElement?.closest('[role=dialog]') !== null`, { what: 'focus inside Settings' })
+    await page.waitFor(`document.querySelector('[data-shortcut-modal="settings"]') !== null`, { what: 'Ctrl+, to open Settings' })
+    await page.waitFor(`document.activeElement?.closest('[data-shortcut-modal="settings"]') !== null`, { what: 'focus inside Settings' })
     await pressIgnored('ArrowLeft')
     await current('HISTORY-SECOND-REPLY', 'HISTORY-FIRST-REPLY')
     await pressKey('Escape')
-    await page.waitFor(`document.activeElement?.closest('[role=dialog]') === null`, { what: 'Settings to close' })
+    await page.waitFor(`document.querySelector('[data-shortcut-modal="settings"]') === null`, { what: 'Settings to close' })
 
     // Alt+Left from the focused composer goes back; Alt+Right returns.
     await page.evaluate(`${composer}.focus()`)
@@ -85,15 +92,33 @@ test('app: history navigation goes back and forward across sessions and panels',
     await page.waitFor(`${composer}.innerText.trim() === ''`, { what: 'Backspace to clear the draft' })
     await current('HISTORY-FIRST-REPLY', 'HISTORY-SECOND-REPLY')
 
+    // Backspace inside a focused shadow-DOM widget yields to the widget.
+    await page.evaluate(`(() => {
+      const host = document.createElement('div')
+      host.id = 'history-nav-shadow-widget'
+      const root = host.attachShadow({ mode: 'open' })
+      const button = document.createElement('button')
+      button.textContent = 'shadow widget'
+      root.appendChild(button)
+      document.body.appendChild(host)
+      button.focus()
+    })()`)
+    try {
+      await pressKey('Backspace')
+      await current('HISTORY-FIRST-REPLY', 'HISTORY-SECOND-REPLY')
+    } finally {
+      await page.evaluate(`document.getElementById('history-nav-shadow-widget')?.remove()`)
+    }
+
     // Global panels join the same stack: session -> panel -> back -> forward.
     assert.ok(await page.evaluate(clickExpr('Plugins', { exact: true })), 'exact click for the "Plugins" sidebar entry must succeed')
     await page.waitFor(panelOpen, { what: 'the Plugins panel' })
-    await pressAlt('ArrowLeft')
+    await pressKey('ArrowLeft', MODIFIERS.ALT)
     await page.waitFor(`!(${panelOpen})`, { what: 'Alt+Left to leave the Plugins panel' })
     await current('HISTORY-FIRST-REPLY', 'HISTORY-SECOND-REPLY')
-    await pressAlt('ArrowRight')
+    await pressKey('ArrowRight', MODIFIERS.ALT)
     await page.waitFor(panelOpen, { what: 'Alt+Right to return to the Plugins panel' })
-    await pressAlt('ArrowLeft')
+    await pressKey('ArrowLeft', MODIFIERS.ALT)
     await page.waitFor(`!(${panelOpen})`, { what: 'Alt+Left to leave the panel again' })
     await current('HISTORY-FIRST-REPLY', 'HISTORY-SECOND-REPLY')
 
@@ -107,8 +132,7 @@ test('app: history navigation goes back and forward across sessions and panels',
     await page.waitFor(visible('HISTORY-THIRD-REPLY'), { what: 'the third reply' })
     await pressIgnored('ArrowRight')
     await current('HISTORY-THIRD-REPLY', 'HISTORY-FIRST-REPLY')
-    await pressAlt('ArrowLeft')
-    await current('HISTORY-FIRST-REPLY', 'HISTORY-THIRD-REPLY')
+    await navigateAndExpect('ArrowLeft', 'HISTORY-FIRST-REPLY', 'HISTORY-THIRD-REPLY')
   } finally {
     await app.kill()
     await llm.close()
