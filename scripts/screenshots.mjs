@@ -17,7 +17,6 @@ const fixture = join(repo, 'test/support/mcp-fixture.mjs')
 const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux-bundle']
 const ENGLISH = { LANG: 'en_US.UTF-8', LANGUAGE: 'en_US' }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-mkdirSync(out, { recursive: true })
 
 async function shoot(page, name) {
   await sleep(800) // let transitions settle
@@ -32,6 +31,7 @@ if (!keyringTools.every(have)) {
 }
 
 const keyringSetup = keyringSeed(keyringProbe)
+mkdirSync(out, { recursive: true })
 
 const files = {
   'proj/.git/HEAD': 'ref: refs/heads/main\n',
@@ -116,7 +116,7 @@ const files = {
         displayName: OpenRouter
         apiKeyEnv: MOCK_API_KEY
         api: openai-completions
-        baseURL: ${llm.url}
+        baseURL: "${llm.url}"
         models:
           - id: deepseek-v4.1-flash
             name: DeepSeek V4.1 Flash
@@ -128,7 +128,7 @@ const files = {
         displayName: Anthropic
         apiKeyEnv: MOCK_API_KEY
         api: openai-completions
-        baseURL: ${llm.url}
+        baseURL: "${llm.url}"
         models:
           - id: claude-sonnet-4.5
             name: Claude Sonnet 4.5
