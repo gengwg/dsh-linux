@@ -2,7 +2,7 @@
 import settings from './settings.cjs'
 import { HttpError, json, readJsonValue } from './agent-session-import/protocol.js'
 
-export const { grafanaUrl, isHostName, oncallSettings, PROVIDERS, DEFAULT_MODEL, detectProvider, settingsPath, readSettings, writeSettings, ollamaRoute, llmProviders, defaultModel, DEFAULT_COMPACTION_SETTINGS, compactionSettings, compactionSettingsStatus, writeCompactionSettings, DEFAULT_PROMPT_SUGGESTION_SETTINGS, promptSuggestionSettings, promptSuggestionSettingsStatus, validatePromptSuggestionSettings, writePromptSuggestionSettings, PromptSuggestionSettingsValidationError } = settings
+export const { grafanaUrl, isHostName, oncallSettings, PROVIDERS, DEFAULT_MODEL, detectProvider, settingsPath, readSettings, writeSettings, ollamaRoute, llmProviders, defaultModel, DEFAULT_COMPACTION_SETTINGS, compactionSettings, compactionSettingsStatus, writeCompactionSettings, DEFAULT_PROMPT_SUGGESTION_SETTINGS, promptSuggestionSettings, promptSuggestionSettingsStatus, validatePromptSuggestionSettings, writePromptSuggestionSettings, PromptSuggestionSettingsValidationError, DEFAULT_MODEL_FAVORITES_SETTINGS, MODEL_FAVORITE_LIMIT, modelFavoritesSettingsStatus, validateModelFavoritesSettings, writeModelFavoritesSettings, ModelFavoritesSettingsValidationError } = settings
 
 export const name = 'dsh-linux-compaction-settings'
 export const inject = ['connection']

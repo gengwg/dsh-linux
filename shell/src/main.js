@@ -7,6 +7,7 @@ import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { hostEnv, processIdentity, selectEngram, startHost, stopHost, userPath } from './host.js'
 import { ensureProfile, dshHome, PROFILE } from './profile.js'
+import { migrateImportedModelList } from './model-migration.js'
 import { applySetup, keyringAvailable, loadSettingsModule, setupState } from './setup.js'
 import { watchInstall } from './install-watch.js'
 import { createRecoveryCoordinator, createRestartCoordinator, withTimeout } from './idle-restart.js'
@@ -319,6 +320,16 @@ async function launchHost(useKeyring) {
   })
   let pending
   hostMonitor?.dispose()
+  const prepareProfile = () => {
+    ensureProfile(env)
+    try {
+      if (migrateImportedModelList({ dshHome: dshHome(env), runtimeDir: paths.runtime })) {
+        shellLog('removed an OpenRouter model list imported from the legacy settings.yaml')
+      }
+    } catch (error) {
+      shellLog(`could not migrate the legacy OpenRouter model list: ${error.message}`)
+    }
+  }
   const started = await startHost({
     node: paths.node,
     supervisor: paths.supervisor,
@@ -329,7 +340,7 @@ async function launchHost(useKeyring) {
     logFile,
     stateDir,
     identity,
-    beforeStart: () => ensureProfile(env),
+    beforeStart: prepareProfile,
     remoteAccessSetting: settings.remoteAccess,
     onChild: (child) => { pending = host = { child, stateDir } },
   }).catch((error) => {

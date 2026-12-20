@@ -39,6 +39,10 @@
     - id: dsh-linux-prompt-suggestion
       name: dsh-linux-plugins/prompt-suggestion
 
+    # Shared favorite models for the composer model picker.
+    - id: dsh-linux-model-favorites
+      name: dsh-linux-plugins/model-favorites
+
     # Per-repository default worktree base branch (settings.worktreeBase).
     # scripts/patch-worktree-base.mjs makes the forge panel Host read this
     # service when a worktree starts from HEAD or the checked-out branch.

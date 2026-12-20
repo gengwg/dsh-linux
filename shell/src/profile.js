@@ -1,6 +1,7 @@
 // The dsh profile this app boots: upstream's base and web app bundles plus ours.
 // It lives beside any profiles the user already has in $DSH_HOME, and only its
-// bundle list is ours to keep current; the user's patch layer is never touched.
+// bundle list is ours to keep current; ensureProfile never rewrites the user's
+// patch layer (model-migration.js only removes a legacy settings.yaml pin).
 import { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
