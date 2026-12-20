@@ -74,6 +74,9 @@ function readSettingsStrict(env = process.env) {
 const SETTINGS_LOCK_WAIT_ARRAY = new Int32Array(new SharedArrayBuffer(4))
 
 function acquireSettingsLock(path, writeOwner = (owner, token) => writeFileSync(owner, token, { mode: 0o600 })) {
+  // Atomics.wait blocks this thread. Settings writes run off the request path
+  // (the Host's route calls are serialized by the fetch registry), so the
+  // bounded ~1s retry budget is acceptable; keep writeSettings off hot paths.
   const lockPath = `${path}.lock`
   const ownerPath = join(lockPath, 'owner')
   for (let attempt = 0; attempt < SETTINGS_LOCK_ATTEMPTS; attempt++) {
@@ -130,9 +133,17 @@ function backupCorruptSettings(path) {
   const directory = openSync(dirname(path), 'r')
   try { fsyncSync(directory) } finally { closeSync(directory) }
   const MAX_CORRUPT_BACKUPS = 3 // Keep three recovery copies, then discard older ones.
+  const CORRUPT_BACKUP = /^settings\.json\.corrupt-(\d+)-(\d+)-/
   const backups = readdirSync(dirname(path))
     .filter((file) => file.startsWith('settings.json.corrupt-'))
-    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+    .sort((a, b) => {
+      const am = CORRUPT_BACKUP.exec(a)
+      const bm = CORRUPT_BACKUP.exec(b)
+      if (am && bm) return Number(am[1]) - Number(bm[1]) || Number(am[2]) - Number(bm[2])
+      if (am) return -1
+      if (bm) return 1
+      return a < b ? -1 : a > b ? 1 : 0
+    })
   for (const file of backups.slice(0, Math.max(0, backups.length - MAX_CORRUPT_BACKUPS))) {
     try { unlinkSync(join(dirname(path), file)) } catch (error) { if (error?.code !== 'ENOENT') throw error }
   }
@@ -232,6 +243,8 @@ function compactionSettingsStatus(env = process.env, { onInvalid } = {}) {
     return { ...valid, invalid: false }
   }
   catch (error) {
+    const invalid = error instanceof CompactionSettingsValidationError || error?.code === 'ERR_SETTINGS_INVALID'
+    if (!invalid) throw error
     const message = 'dsh-linux: invalid compaction settings, using defaults'
     if (onInvalid) onInvalid(message)
     else if (lastCompactionWarnings.get(settingsPath(env)) !== message) {

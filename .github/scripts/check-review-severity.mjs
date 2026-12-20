@@ -67,8 +67,9 @@ export async function collectBlockingThreads({ owner, repo, pullNumber, token, f
     }
     for (const thread of threads.nodes) {
       if (thread.isResolved || seen.has(thread.id)) continue
-      const comments = thread.comments?.nodes ?? []
-      const severity = (comments[0]?.body ?? '').match(BLOCKING_BADGE)?.[1]?.toLowerCase()
+      const first = thread.comments?.nodes?.[0]?.body
+      if (typeof first !== 'string') throw new Error(`severity-gate: thread ${thread.id} has no readable first comment`)
+      const severity = first.match(BLOCKING_BADGE)?.[1]?.toLowerCase()
       if (severity) {
         seen.add(thread.id)
         blocking.push({ id: thread.id, severity })

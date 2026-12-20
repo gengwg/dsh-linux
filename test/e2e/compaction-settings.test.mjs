@@ -128,6 +128,8 @@ test('app: compaction settings save and drive a fresh Host', { skip }, async () 
       const secondPrompt = 'second compaction settings message'
       const before = await waitForRequests(log, (requests) => requests.some((request) => hasUserPrompt(request, secondPrompt)))
       const secondIndex = before.findIndex((request) => hasUserPrompt(request, secondPrompt))
+      const first = before.find((request) => hasUserPrompt(request, 'first compaction settings message'))
+      assert.ok(first && JSON.stringify(first.messages).includes('x'.repeat(4000)), 'the pressure prompt must reach the provider')
       // The second reply proves its request reached the provider. Any automatic
       // pre-step compaction would have completed before that request, not later.
       assert.ok(secondIndex >= 0, 'the second settings request must be logged')

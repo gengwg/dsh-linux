@@ -91,3 +91,19 @@ test('severity gate rejects a final response that completes after its overall de
   )
   assert.equal(calls, 1)
 })
+
+test('severity gate fails closed on a thread without a first comment', async () => {
+  const threads = [{
+    id: 'empty',
+    isResolved: false,
+    comments: { nodes: [] },
+  }]
+  const fetchImpl = async () => new Response(JSON.stringify({ data: { repository: { pullRequest: { reviewThreads: {
+    nodes: threads,
+    pageInfo: { hasNextPage: false, endCursor: null },
+  } } } } }), { status: 200 })
+  await assert.rejects(
+    collectBlockingThreads({ owner: 'o', repo: 'r', pullNumber: 128, token: 'token', fetchImpl }),
+    /severity-gate: thread empty has no readable first comment/,
+  )
+})

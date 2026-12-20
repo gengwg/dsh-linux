@@ -160,6 +160,15 @@ test('readSettings propagates non-parse filesystem errors', () => {
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
+test('compactionSettingsStatus propagates non-parse filesystem errors', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'settings-status-failure-'))
+  const env = { HOME: dir, XDG_CONFIG_HOME: join(dir, '.config') }
+  try {
+    mkdirSync(settingsPath(env), { recursive: true })
+    assert.throws(() => compactionSettingsStatus(env), (error) => error?.code === 'EISDIR')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
 test('writes leave a stale process-scoped temporary file untouched', () => {
   const dir = mkdtempSync(join(tmpdir(), 'settings-temp-name-'))
   const env = { HOME: dir, XDG_CONFIG_HOME: join(dir, '.config') }
@@ -189,6 +198,7 @@ test('stale locks fail closed without reclaiming another writer', () => {
     assert.equal(readFileSync(owner, 'utf8'), `${process.pid}:fresh-owner`)
     rmSync(lock, { recursive: true })
     assert.deepEqual(writeCompactionSettings(valid, env), valid)
+    // A crashed writer's aged lock still fails closed: it is never reclaimed.
     mkdirSync(lock)
     writeFileSync(owner, '999999:dead-owner')
     utimesSync(lock, old, old)
