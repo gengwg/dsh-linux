@@ -181,6 +181,23 @@ window.__ModuleLoader__.load({
         return true
       }
 
+      function resyncAfterRollbackFailure(partial, at) {
+        const forward = at > index
+        removeEntries(at, 1)
+        if (!forward) index -= 1
+        lookupFailures.delete(entryKey(partial))
+        const next = entries[index + 1]
+        if (next === undefined || entryKey(next) !== entryKey(partial)) {
+          entries.splice(index + 1, 0, partial)
+        }
+        if (entries.length > MAX_ENTRIES) index -= removeEntries(0, entries.length - MAX_ENTRIES)
+        index += 1
+        if (index < 0 || index >= entries.length) {
+          throw new Error('dsh-history-nav: resync index out of bounds')
+        }
+        return RESYNCED
+      }
+
       function restoreLocation(target) {
         if (target.sessionId !== null && readLocation().sessionId !== target.sessionId) {
           ctx.uiWorkspace.openSession(target.sessionId)
@@ -220,17 +237,7 @@ window.__ModuleLoader__.load({
             // Rollback failed too: drop the failed target, then record the
             // actual landing right after the current entry while keeping the
             // existing forward branch intact.
-            const forward = at > index
-            removeEntries(at, 1)
-            if (!forward) index -= 1
-            lookupFailures.delete(entryKey(partial))
-            const next = entries[index + 1]
-            if (next === undefined || entryKey(next) !== entryKey(partial)) {
-              entries.splice(index + 1, 0, partial)
-            }
-            if (entries.length > MAX_ENTRIES) index -= removeEntries(0, entries.length - MAX_ENTRIES)
-            index += 1
-            return RESYNCED
+            return resyncAfterRollbackFailure(partial, at)
           }
           return false
         } finally {
@@ -352,7 +359,12 @@ window.__ModuleLoader__.load({
         return () => {
           disposed = true
           window.removeEventListener('keydown', onKeyDown)
-          try { offPanel() } finally { offSessions() }
+          const errors = []
+          for (const off of [offPanel, offSessions]) {
+            try { off() } catch (error) { errors.push(error) }
+          }
+          if (errors.length === 1) throw errors[0]
+          if (errors.length > 1) throw new AggregateError(errors, 'history-nav: subscription cleanup failed')
         }
       }, 'history-nav: keys')
     }

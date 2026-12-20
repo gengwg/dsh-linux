@@ -25,8 +25,9 @@ export function clientConstants() {
 }
 
 /**
- * Callers must dispose() in try/finally; dispose() and apply failures restore
- * the previous document.
+ * Callers must dispose() in try/finally; apply failures run registered
+ * disposers. The mock document is passed only into the client VM context and
+ * never installed on globalThis.
  * @param {object} o
  * @param {string[]} o.sessions - session ids in the catalog.
  * @param {string} o.current - session retained by the main view.
@@ -103,27 +104,29 @@ export function setup({
     }
   }
 
-  const previousDocument = globalThis.document
   const disposers = []
+  const mockDocument = {
+    activeElement: null,
+    body: {},
+    documentElement: {},
+    querySelectorAll(selector) {
+      expectSelector(selector === selectors.VISIBLE_MENU, selector)
+      const menus = []
+      if (menu) menus.push({ getClientRects: () => [{ x: 0 }] })
+      if (hiddenMenu) menus.push({ hidden: true, getClientRects: () => [{ x: 0 }] })
+      if (ariaHiddenMenu) menus.push({ getAttribute: name => name === 'aria-hidden' ? 'true' : null, getClientRects: () => [{ x: 0 }] })
+      if (invisibleMenu) menus.push({ getClientRects: () => [] })
+      return menus.filter((entry) => {
+        if (entry.hidden && selector.includes(':not([hidden])')) return false
+        if (entry.getAttribute?.('aria-hidden') === 'true' && selector.includes(':not([aria-hidden="true"])')) return false
+        return true
+      })
+    },
+  }
   let selectors
   let constants
   let openCalls = 0
   try {
-    globalThis.document = {
-      querySelectorAll(selector) {
-        expectSelector(selector === selectors.VISIBLE_MENU, selector)
-        const menus = []
-        if (menu) menus.push({ getClientRects: () => [{ x: 0 }] })
-        if (hiddenMenu) menus.push({ hidden: true, getClientRects: () => [{ x: 0 }] })
-        if (ariaHiddenMenu) menus.push({ getAttribute: name => name === 'aria-hidden' ? 'true' : null, getClientRects: () => [{ x: 0 }] })
-        if (invisibleMenu) menus.push({ getClientRects: () => [] })
-        return menus.filter((entry) => {
-          if (entry.hidden && selector.includes(':not([hidden])')) return false
-          if (entry.getAttribute?.('aria-hidden') === 'true' && selector.includes(':not([aria-hidden="true"])')) return false
-          return true
-        })
-      },
-    }
     const userAgent = /mac|ipod|iphone|ipad/i.test(platform)
       ? 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)'
       : 'Mozilla/5.0 (X11; Linux x86_64)'
@@ -131,7 +134,7 @@ export function setup({
       addEventListener(type, fn) { listeners.set(type, fn) },
       removeEventListener(type, fn) { if (listeners.get(type) === fn) listeners.delete(type) },
     }, {
-      document: globalThis.document,
+      document: mockDocument,
       navigator: userAgentDataPlatform === undefined
         ? { userAgent }
         : { userAgent, userAgentData: { platform: userAgentDataPlatform } },
@@ -186,11 +189,9 @@ export function setup({
     exports.apply(ctx)
   } catch (error) {
     const cleanupErrors = []
-    try {
-      while (disposers.length) {
-        try { disposers.pop()() } catch (cleanupError) { cleanupErrors.push(cleanupError) }
-      }
-    } finally { globalThis.document = previousDocument }
+    while (disposers.length) {
+      try { disposers.pop()() } catch (cleanupError) { cleanupErrors.push(cleanupError) }
+    }
     if (cleanupErrors.length) throw new AggregateError([error, ...cleanupErrors], 'apply and disposers failed')
     throw error
   }
@@ -227,13 +228,12 @@ export function setup({
       target,
       composedPath: () => shadowInteractive ? [shadowNode, target] : [target],
     }
-    const doc = globalThis.document
-    const previousActive = doc.activeElement
-    if (activeUnknown) doc.activeElement = { isContentEditable: false, tabIndex: -1, closest: () => null }
+    const previousActive = mockDocument.activeElement
+    if (activeUnknown) mockDocument.activeElement = { isContentEditable: false, tabIndex: -1, closest: () => null }
     try {
       listeners.get('keydown')?.(event)
     } finally {
-      if (activeUnknown) doc.activeElement = previousActive
+      if (activeUnknown) mockDocument.activeElement = previousActive
     }
     return listenerPrevented
   }
@@ -274,11 +274,9 @@ export function setup({
     constants,
     dispose() {
       const errors = []
-      try {
-        while (disposers.length) {
-          try { disposers.pop()() } catch (error) { errors.push(error) }
-        }
-      } finally { globalThis.document = previousDocument }
+      while (disposers.length) {
+        try { disposers.pop()() } catch (error) { errors.push(error) }
+      }
       if (errors.length === 1) throw errors[0]
       if (errors.length > 1) throw new AggregateError(errors, `${errors.length} disposers failed`)
     },
