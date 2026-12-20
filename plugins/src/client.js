@@ -1392,7 +1392,10 @@ window.__ModuleLoader__.load({
               dismiss()
               return
             }
-            reportFailure(t('error.selectFailed', { message: `${result.error.code}: ${result.error.message}` }))
+            const detail = result.error === undefined || result.error === null
+              ? 'unknown error'
+              : `${result.error.code}: ${result.error.message}`
+            reportFailure(t('error.selectFailed', { message: detail }))
           }, (error) => {
             const message = favoritesErrorText(error)
             reportFailure(t('error.selectFailed', { message }))
@@ -1404,6 +1407,8 @@ window.__ModuleLoader__.load({
           if (result.ok) return
           if (result.limit) reportFailure(t('error.limit', { count: MODEL_FAVORITE_LIMIT }))
           else reportFailure(t('error.saveFailed', { message: result.message }))
+        }).catch((error) => {
+          reportFailure(t('error.saveFailed', { message: favoritesErrorText(error) }))
         })
       }
       const badgeOf = (model) => model.badge === undefined ? null

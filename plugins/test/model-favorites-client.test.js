@@ -557,3 +557,47 @@ test('pane disables changes while locked and reports limit errors', async () => 
   await flush()
   assert.deepEqual(failures, ['error.limit({"count":50})'])
 })
+
+test('pane handles a selection failure without details and a rejected toggle', async () => {
+  const hook = hooks()
+  const { module } = await loadClient(hook)
+  const favorites = module._createModelFavoritesStore({
+    get: async () => ({ favorites: [] }),
+    put: async () => ({ saved: true }),
+  })
+  await favorites.load()
+  const failures = []
+  const base = {
+    locked: false,
+    dismiss() {},
+    reportFailure: (message) => { failures.push(message) },
+    favorites,
+    directory: store(directoryState({
+      current: null,
+      groups: [{ id: 'p', name: 'Provider', models: [{ id: 'm', name: 'Model' }] }],
+    })),
+    loadModels() {},
+    selectModel: async () => ({ ok: false }),
+    resolveText, t, selectable: true,
+  }
+  const first = module._ModelFavoritesPaneBody(base)
+  const manage = one(first, (node) => node.type === 'button' && node.props['data-dsh-linux-favorites-action'] === 'manage')
+  manage.props.onClick()
+  const manageTree = module._ModelFavoritesPaneBody(base)
+  const row = one(manageTree, (node) => node.type === 'button' && node.props.role === 'menuitemradio')
+  row.props.onClick()
+  await flush()
+  assert.deepEqual(failures, ['error.selectFailed({"message":"unknown error"})'])
+
+  const rejecting = {
+    getSnapshot: favorites.getSnapshot,
+    subscribe: favorites.subscribe,
+    load: favorites.load,
+    toggle: () => Promise.reject(new Error('toggle failed')),
+  }
+  const rejectingTree = module._ModelFavoritesPaneBody({ ...base, favorites: rejecting })
+  const toggle = one(rejectingTree, (node) => node.type === 'button' && node.props.role === 'switch')
+  toggle.props.onClick()
+  await flush()
+  assert.deepEqual(failures.at(-1), 'error.saveFailed({"message":"toggle failed"})')
+})
