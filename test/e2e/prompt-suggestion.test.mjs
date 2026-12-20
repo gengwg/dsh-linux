@@ -30,14 +30,14 @@ function prepareEnv(h, baseURL) {
 // matched by other rules.
 const systemTextOf = (message) => typeof message?.content === 'string'
   ? message.content
-  : JSON.stringify(message?.content ?? '')
+  : (message?.content ?? []).filter((block) => block?.type === 'text').map((block) => block.text).join(' ')
 const isSuggestionRequest = (request, expectedSystem) => !Array.isArray(request.tools)
   && request.max_completion_tokens === PROMPT_SUGGESTION_LIMITS.maxOutputTokens
   && (request.messages ?? []).some((message) => message.role === 'system'
     && systemTextOf(message).includes(PROMPT_SUGGESTION_SYSTEM_MARKER)
     && systemTextOf(message).includes(expectedSystem))
 
-async function waitForRequests(path, predicate, timeoutMs = 10000) {
+async function waitForRequests(path, predicate, timeoutMs = PROMPT_SUGGESTION_LIMITS.timeoutMs) {
   const deadline = Date.now() + timeoutMs
   let lastSeen = 'no read'
   for (;;) {

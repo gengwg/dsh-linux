@@ -1058,6 +1058,8 @@ window.__ModuleLoader__.load({
         const recapApi = createRecapApi()
         const recapStore = createRecapStore()
         const readSource = createDocumentSourceReader(ctx.remote)
+        // Fail closed until the initial settings read resolves; the settings row
+        // updates the live state immediately when toggled.
         promptSuggestionState.visible.clear()
         promptSuggestionState.enabled = false
         promptSuggestionState.reelect = null
