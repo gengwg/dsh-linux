@@ -22,6 +22,7 @@ window.__ModuleLoader__.load({
     const MODEL_FAVORITES_NS = 'dshLinuxModelFavorites'
     const MODEL_FAVORITES_PATH = '/api/dsh-linux-settings/model-favorites'
     const MODEL_FAVORITES_PANE_KEY = 'dsh-linux-model-favorites'
+    // Mirrors MODEL_FAVORITE_LIMIT in settings.cjs; the Host remains authoritative.
     const MODEL_FAVORITE_LIMIT = 50
     const PATH = '/api/dsh-linux-session-import'
     // Upstream hides the copy/rate/read-aloud row under every message but the
@@ -1640,7 +1641,9 @@ window.__ModuleLoader__.load({
               selectable: access.selectable,
               directory: access.directory?.store ?? null,
               loadModels: () => {
-                try { access.directory?.load?.()?.catch?.(() => {}) } catch {}
+                access.directory?.load?.()?.catch?.((error) => {
+                  console.warn('dsh-linux: model directory load failed', error)
+                })
               },
               selectModel: (selection) => {
                 if (access.directory === null) throw new Error('model selection unavailable')

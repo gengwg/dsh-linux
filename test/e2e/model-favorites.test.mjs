@@ -21,7 +21,7 @@ const modelCell = '[data-model-menu] [role="menuitem"]'
 const favoriteAttrs = `[data-dsh-linux-favorite-provider="${FAVORITE.provider}"][data-dsh-linux-favorite-model="${FAVORITE.model}"]`
 const favoriteRow = `[data-model-menu] button[role="menuitemradio"]${favoriteAttrs}`
 const favoriteToggle = `[data-model-menu] [role="switch"]${favoriteAttrs}`
-const modelLabel = `[data-model-menu] [data-model-id="${FAVORITE.model}"]`
+const favoriteMarker = '[data-model-menu] .dsh-linux-fav-marker'
 
 const present = (selector) => `!!document.querySelector(${JSON.stringify(selector)})`
 const attr = (selector, name) => `document.querySelector(${JSON.stringify(selector)})?.getAttribute(${JSON.stringify(name)})`
@@ -52,7 +52,7 @@ async function openFavoritesPane(page) {
 async function openModelList(page) {
   await page.waitFor(present(modelCell), { what: 'the Model menu cell' })
   assert.ok(await page.evaluate(click(modelCell)))
-  await page.waitFor(`document.querySelector(${JSON.stringify(modelLabel)})?.textContent?.includes('*') === true`, {
+  await page.waitFor(present(favoriteMarker), {
     what: 'the favorite star marker on the model row',
   })
 }
@@ -60,6 +60,7 @@ async function openModelList(page) {
 async function waitForSaved(h, favorite, timeoutMs = 15_000) {
   const deadline = Date.now() + timeoutMs
   let saved
+  let lastError
   while (Date.now() < deadline) {
     if (existsSync(settingsPath(h))) {
       try {
@@ -68,11 +69,12 @@ async function waitForSaved(h, favorite, timeoutMs = 15_000) {
         if (Array.isArray(entries) && entries.some((entry) => entry.provider === favorite.provider && entry.model === favorite.model)) return saved
       } catch (error) {
         if (!(error instanceof SyntaxError)) throw error
+        lastError = error
       }
     }
     await sleep(100)
   }
-  throw new Error(`settings file did not reach its expected state within ${timeoutMs}ms: ${JSON.stringify(saved)}`)
+  throw new Error(`settings file did not reach its expected state within ${timeoutMs}ms: ${JSON.stringify(saved)}${lastError ? ` (last parse error: ${lastError.message})` : ''}`)
 }
 
 test('app: favorite a model, see its star and reopen the pinned favorites list', { skip }, async () => {
@@ -108,11 +110,15 @@ test('app: favorite a model, see its star and reopen the pinned favorites list',
     const reopened = await page.evaluate(`(() => {
       const row = document.querySelector(${JSON.stringify(favoriteRow)})
       if (!row) return null
-      return { text: row.innerText, view: document.querySelector(${JSON.stringify(pane)})?.getAttribute('data-dsh-linux-favorites-view') }
+      return {
+        text: row.innerText,
+        marker: !!row.querySelector('.dsh-linux-fav-marker'),
+        view: document.querySelector(${JSON.stringify(pane)})?.getAttribute('data-dsh-linux-favorites-view'),
+      }
     })()`)
     assert.ok(reopened, 'the favorite row should be present')
     assert.match(reopened.text, /mock-model/)
-    assert.match(reopened.text, /\*/)
+    assert.equal(reopened.marker, true)
     assert.equal(reopened.view, 'favorites')
   } finally {
     await app?.kill()
