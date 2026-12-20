@@ -651,8 +651,13 @@ test('patch run sweeps interrupted-update leftovers before applying', (t) => {
     join(runtime, WORKING_DIRECTORY_PACKAGE, 'lib', 'index.js.session-move-999-2.bak'),
   ]
   for (const path of paths) writeFileSync(path, 'stale')
+  // A leftover owned by a live process is another run's in-flight rollback
+  // copy and must survive the sweep.
+  const live = join(runtime, CONTROLLER_PACKAGE, 'lib', `index.js.session-move-${process.pid}-1.bak`)
+  writeFileSync(live, 'live')
   patchSessionWorkspaceMove(runtime)
   for (const path of paths) assert.ok(!existsSync(path), `leftover ${path} must be removed`)
+  assert.ok(existsSync(live), 'a live process leftover must not be swept')
 })
 
 test('patch respects a live lock and reclaims a stale one', (t) => {

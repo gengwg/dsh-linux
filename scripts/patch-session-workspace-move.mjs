@@ -44,7 +44,12 @@ function sweepUpdateLeftovers(root) {
     const stat = statSync(path, { throwIfNoEntry: false })
     if (stat === undefined) continue
     if (stat.isDirectory()) sweepUpdateLeftovers(path)
-    else if (/\.session-move-\d+-\d+\.(tmp|bak)$/.test(entry)) rmSync(path, { force: true })
+    else if (/\.session-move-(\d+)-\d+\.(tmp|bak)$/.test(entry)) {
+      const owner = Number(RegExp.$1)
+      // A leftover whose owner is still alive is another run's in-flight
+      // rollback copy; only sweep files whose owners are gone.
+      if (!Number.isSafeInteger(owner) || !processAlive(owner)) rmSync(path, { force: true })
+    }
   }
 }
 
@@ -107,6 +112,7 @@ export function commitRuntimeUpdates(updates) {
   const generation = `${process.pid}-${++writeGeneration}`
   const staged = []
   const backups = []
+  const stagedHashes = new Map()
   try {
     for (const [path, text] of updates) {
       const temporary = `${path}.session-move-${generation}.tmp`
@@ -116,6 +122,7 @@ export function commitRuntimeUpdates(updates) {
         rmSync(temporary, { force: true })
         throw error
       }
+      stagedHashes.set(path, sha256(text))
       staged.push([path, temporary])
     }
     for (const [path] of updates) {
@@ -130,7 +137,8 @@ export function commitRuntimeUpdates(updates) {
     for (const [path, backup, existed] of backups) {
       try {
         if (existed) renameSync(backup, path)
-        else rmSync(path, { recursive: true, force: true })
+        else if (sha256(readFileSync(path, 'utf8')) === stagedHashes.get(path)) rmSync(path, { recursive: true, force: true })
+        else rollbackErrors.push(new Error(`rollback skipped ${path}: its content differs from the staged update`))
       } catch (rollbackError) {
         rollbackErrors.push(new Error(`rollback failed for ${path}: ${rollbackError.message}`, { cause: rollbackError }))
       }
