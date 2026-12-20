@@ -526,6 +526,7 @@ window.__ModuleLoader__.load({
       async function request() {
         if (stopped || !isEnabled() || running !== false || dismissed) return
         if (!promptRequestable(snapshot())) return
+        const requestEpoch = epoch
         mark('requesting')
         const controller = new AbortController()
         abort = controller
@@ -534,11 +535,12 @@ window.__ModuleLoader__.load({
             method: 'POST', headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ sessionId }), signal: controller.signal,
           })
-          if (controller.signal.aborted || stopped || !isEnabled()) return
+          if (controller.signal.aborted || stopped || !isEnabled() || requestEpoch !== epoch) return
           if (!response || response.status !== 200) { mark('request-failed'); return }
           const data = await response.json().catch(() => null)
           const text = data && typeof data.hint === 'string' ? data.hint.trim() : ''
           if (!text || controller.signal.aborted || stopped || !isEnabled()) { mark('request-failed'); return }
+          if (requestEpoch !== epoch) { mark('request-failed'); return }
           cachedText = text
           if (running === false && !dismissed && promptRequestable(snapshot())) display(text)
         } catch {

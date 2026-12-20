@@ -242,9 +242,14 @@ export function createPromptSuggestionFetch({
       const lastMessageId = messages.at(-1)?.id
       const route = resolveSuggestionRoute(session)
       if (route === undefined) return new Response(null, { status: 204 })
-      if (lastRequestAt.size > LAST_REQUEST_PRUNE_THRESHOLD) {
+      if (lastRequestAt.size >= LAST_REQUEST_PRUNE_THRESHOLD) {
         for (const [id, at] of lastRequestAt) {
-          if (timestamp - at >= PROMPT_SUGGESTION_MIN_INTERVAL_MS) lastRequestAt.delete(id)
+          if (sessions.get(id) === undefined || timestamp - at >= PROMPT_SUGGESTION_MIN_INTERVAL_MS) {
+            lastRequestAt.delete(id)
+          }
+        }
+        while (lastRequestAt.size >= LAST_REQUEST_PRUNE_THRESHOLD) {
+          lastRequestAt.delete(lastRequestAt.keys().next().value)
         }
       }
       lastRequestAt.set(body.sessionId, timestamp)

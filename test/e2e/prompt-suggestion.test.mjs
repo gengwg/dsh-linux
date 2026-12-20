@@ -7,12 +7,13 @@ import { launchApp, MODIFIERS } from '../support/cdp.mjs'
 import { startMockLlm } from '../support/mock-llm.mjs'
 import { skip, appCommand, makeHome, mockProviderPatch } from '../support/dsh-env.mjs'
 import { PROMPT_SUGGESTION_UI, fakeZenity, openWorkspace, readJsonl, sendMessage } from '../support/app-ui.mjs'
-import { PROMPT_SUGGESTION_SYSTEM_MARKER } from '../../plugins/src/prompt-suggestion.js'
+import { PROMPT_SUGGESTION_LIMITS, systemInstruction } from '../../plugins/src/prompt-suggestion.js'
 
 const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux-bundle']
 const settingsPath = (h) => join(h.home, '.config/dsh-linux/settings.json')
 const ghostExpr = `document.querySelector(${JSON.stringify(PROMPT_SUGGESTION_UI.ghost)})?.textContent ?? ''`
 const anchorStateExpr = (state) => `document.querySelector(${JSON.stringify(PROMPT_SUGGESTION_UI.anchor)})?.dataset.dshLinuxPromptSuggestionState === ${JSON.stringify(state)}`
+const expectedSystemPrompt = (h) => systemInstruction(join(h.home, 'proj'), PROMPT_SUGGESTION_LIMITS.maxHintChars)
 
 function prepareEnv(h, baseURL) {
   writeFileSync(join(h.dir, 'cordis.patch.yml'), `${mockProviderPatch(baseURL)}\n`)
@@ -24,16 +25,25 @@ function prepareEnv(h, baseURL) {
 }
 
 // Suggestion requests are the one-tool-less auxiliary call whose system message
-// carries our prompt; title and main requests are matched by other rules.
-const isSuggestionRequest = (request) => !Array.isArray(request.tools)
+// equals the builder's output for this workspace; title and main requests are
+// matched by other rules.
+const systemTextOf = (message) => typeof message?.content === 'string'
+  ? message.content
+  : JSON.stringify(message?.content ?? '')
+const isSuggestionRequest = (request, expectedSystem) => !Array.isArray(request.tools)
   && (request.messages ?? []).some((message) => message.role === 'system'
-    && JSON.stringify(message.content ?? '').includes(PROMPT_SUGGESTION_SYSTEM_MARKER))
+    && systemTextOf(message).includes(expectedSystem))
 
 async function waitForRequests(path, predicate, timeoutMs = 10000) {
   const deadline = Date.now() + timeoutMs
   for (;;) {
-    const requests = readJsonl(path)
-    if (predicate(requests)) return requests
+    try {
+      const requests = readJsonl(path)
+      if (predicate(requests)) return requests
+    } catch (error) {
+      // A live mock may be halfway through appending a line; retry until complete.
+      if (!(error instanceof SyntaxError)) throw error
+    }
     if (Date.now() >= deadline) throw new Error(`request log did not reach its expected state within ${timeoutMs}ms`)
     await new Promise((resolve) => setTimeout(resolve, 50))
   }
@@ -48,6 +58,7 @@ test('app: prompt suggestions default off and save from General Settings', { ski
     { when: 'first question', reply: { text: 'E2E-FIRST-REPLY' } },
   ] })
   const env = prepareEnv(h, llm.url)
+  const expectedSystem = expectedSystemPrompt(h)
   try {
     const app = await launchApp({ env, command: appCommand })
     try {
@@ -57,7 +68,7 @@ test('app: prompt suggestions default off and save from General Settings', { ski
       await page.waitFor('document.body.innerText.includes("E2E-FIRST-REPLY")', { what: 'the first reply' })
       await page.waitFor(anchorStateExpr('disabled'), { what: 'the settled turn to be processed with suggestions disabled' })
       assert.equal(await page.evaluate(ghostExpr), '', 'a disabled prompt suggestion must not show a ghost')
-      assert.equal(readJsonl(log).filter(isSuggestionRequest).length, 0, 'a disabled prompt suggestion must not call the model')
+      assert.equal(readJsonl(log).filter((request) => isSuggestionRequest(request, expectedSystem)).length, 0, 'a disabled prompt suggestion must not call the model')
 
       await page.press(',', { code: 'Comma', keyCode: 188, modifiers: MODIFIERS.CTRL })
       const toggle = `document.querySelector(${JSON.stringify(PROMPT_SUGGESTION_UI.settingsSwitch)})`
@@ -81,8 +92,9 @@ test('app: enabled prompt suggestion appears after a turn, Tab accepts it withou
   mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
   writeFileSync(settingsPath(h), JSON.stringify({ setupDone: true, promptSuggestion: { enabled: true } }))
   const log = join(h.home, 'mock-requests.jsonl')
+  const expectedSystem = expectedSystemPrompt(h)
   const llm = await startMockLlm({ log, rules: [
-    { when: (_text, parsed) => isSuggestionRequest(parsed), reply: { text: 'check the next step' } },
+    { when: (_text, parsed) => isSuggestionRequest(parsed, expectedSystem), reply: { text: 'check the next step' } },
     { when: 'first question', reply: { text: 'E2E-FIRST-REPLY' } },
   ] })
   const env = prepareEnv(h, llm.url)
@@ -95,11 +107,11 @@ test('app: enabled prompt suggestion appears after a turn, Tab accepts it withou
       await page.waitFor('document.body.innerText.includes("E2E-FIRST-REPLY")', { what: 'the first reply' })
       await page.waitFor(`${ghostExpr}.includes("check the next step")`, { what: 'the gray next-prompt suggestion' })
       await page.waitFor(anchorStateExpr('shown'), { what: 'the suggestion state to settle as shown' })
-      await waitForRequests(log, (requests) => requests.some(isSuggestionRequest))
+      await waitForRequests(log, (requests) => requests.some((request) => isSuggestionRequest(request, expectedSystem)))
       const requests = readJsonl(log)
-      const suggestionRequests = requests.filter(isSuggestionRequest)
-      assert.ok(suggestionRequests.length >= 1, 'the suggestion request must be logged')
-      assert.equal(suggestionRequests[0].max_completion_tokens, 120)
+      const suggestionRequests = requests.filter((request) => isSuggestionRequest(request, expectedSystem))
+      assert.equal(suggestionRequests.length, 1, 'one suggestion request per settled turn')
+      assert.equal(suggestionRequests[0].max_completion_tokens, PROMPT_SUGGESTION_LIMITS.maxOutputTokens)
       assert.equal(requests.some((request) => JSON.stringify(request).includes('check the next step')), false, 'the suggestion must not be sent automatically')
 
       assert.equal(await page.evaluate(`document.querySelector('[contenteditable=true]')?.textContent?.trim()`), '')
@@ -110,7 +122,7 @@ test('app: enabled prompt suggestion appears after a turn, Tab accepts it withou
       await page.waitFor(`${ghostExpr} === ''`, { what: 'the ghost to close after accepting' })
       assert.match(await page.evaluate(`document.querySelector('[contenteditable=true]')?.textContent ?? ''`), /check the next step/, 'the accepted suggestion must remain an editable draft')
       assert.equal(readJsonl(log).some((request) => Array.isArray(request.tools) && JSON.stringify(request.messages).includes('check the next step')), false, 'accepting must not submit the suggestion')
-      assert.equal(readJsonl(log).filter(isSuggestionRequest).length, 1, 'accepting must not request another suggestion')
+      assert.equal(readJsonl(log).filter((request) => isSuggestionRequest(request, expectedSystem)).length, 1, 'accepting must not request another suggestion')
     } finally {
       await app.kill()
     }
