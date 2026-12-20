@@ -31,6 +31,11 @@ so they cannot be recorded in Settings. This matches `session-nav`.
 Entries whose session is archived or missing and panels that no longer accept
 selection are dropped on restore and skipped in the direction pressed.
 
+Package tests under `test/` cover the client behavior and upstream source
+contracts. The real desktop end-to-end test is
+`test/e2e/history-nav.test.mjs` at the repository root and runs through the
+root `npm run test:e2e` suite.
+
 Remove this package, its bundle dependency and row, its tests, and its README
 paragraph when upstream DSH ships browser-style history navigation together
 with editable Linux Web key bindings. The draft upstream request is in

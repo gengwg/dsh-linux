@@ -10,7 +10,7 @@ afterEach(() => { globalThis.document = originalDocument })
 
 const OVERLAY = '[role="dialog"], [role="alertdialog"], [role="menu"], [data-menu-popup], [role="listbox"]'
 const MENU = '[role="menu"], [data-menu-popup]'
-const EDITING = 'input, textarea, select, [contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"], .xterm'
+const EDITING = 'input, textarea, select, [role="textbox"], [role="searchbox"], [role="combobox"], [contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"], .xterm'
 const TERMINAL = '.xterm'
 
 // Test-only: evaluates the local client.js source as DSH's loader does.
@@ -35,10 +35,12 @@ export function loadClient(window, extras = {}) {
  * @param {string|null} o.panel - active global main panel.
  * @param {string[]} o.archived - archived session ids.
  * @param {string} o.platform - navigator.platform inside the client module.
+ * @param {boolean} o.hiddenMenu - whether a hidden persisted menu is in the document.
+ * @param {boolean} o.failSelectPanel - whether non-null panel selection throws.
  */
 export function setup({
   sessions = ['a', 'b'], current = 'a', panels = ['plugins'], panel = null, archived = [],
-  platform = 'Linux x86_64', menuOpen = false, failOpen = false, failDispose = false,
+  platform = 'Linux x86_64', menuOpen = false, hiddenMenu = false, failOpen = false, failSelectPanel = false, failDispose = false,
 } = {}) {
   const listeners = new Map()
   const sessionListeners = new Set()
@@ -74,55 +76,64 @@ export function setup({
   }
 
   const previousDocument = globalThis.document
-  const document = globalThis.document = {
-    querySelector(selector) {
-      expectSelector(selector === MENU, selector)
-      return menu ? {} : null
-    },
-  }
-  const { exports } = loadClient({
-    addEventListener(type, fn) { listeners.set(type, fn) },
-    removeEventListener(type, fn) { if (listeners.get(type) === fn) listeners.delete(type) },
-  }, { navigator: { platform } })
   const disposers = []
-  const ctx = {
-    effect(fn) { disposers.push(failDispose ? () => { throw new Error('dispose failed') } : fn()) },
-    sessions: {
-      list: {
-        getSnapshot: sessionSnapshot,
-        subscribe(listener) { sessionListeners.add(listener); return () => sessionListeners.delete(listener) },
+  try {
+    globalThis.document = {
+      querySelectorAll(selector) {
+        expectSelector(selector === MENU, selector)
+        const menus = []
+        if (menu) menus.push({ getClientRects: () => [{ x: 0 }] })
+        if (hiddenMenu) menus.push({ hidden: true, getClientRects: () => [{ x: 0 }] })
+        return menus
       },
-    },
-    workspaces: { list: { getSnapshot: () => ({ archivedSessionIds: [...archivedIds] }) } },
-    layout: {
-      panelInfo: {
-        getSnapshot: panelSnapshot,
-        subscribe(listener) { panelListeners.add(listener); return () => panelListeners.delete(listener) },
+    }
+    const { exports } = loadClient({
+      addEventListener(type, fn) { listeners.set(type, fn) },
+      removeEventListener(type, fn) { if (listeners.get(type) === fn) listeners.delete(type) },
+    }, { navigator: { platform } })
+    const ctx = {
+      effect(fn) { disposers.push(failDispose ? () => { throw new Error('dispose failed') } : fn()) },
+      sessions: {
+        list: {
+          getSnapshot: sessionSnapshot,
+          subscribe(listener) { sessionListeners.add(listener); return () => sessionListeners.delete(listener) },
+        },
       },
-      selectPanel(id) {
-        panelCalls.push(id)
-        if (id !== null && !registeredPanels.includes(id)) throw new Error(`layout.selectPanel: main panel "${id}" is not registered`)
-        if (id !== panelId) {
-          panelId = id
-          notifyPanel()
-        }
+      workspaces: { list: { getSnapshot: () => ({ archivedSessionIds: [...archivedIds] }) } },
+      layout: {
+        panelInfo: {
+          getSnapshot: panelSnapshot,
+          subscribe(listener) { panelListeners.add(listener); return () => panelListeners.delete(listener) },
+        },
+        selectPanel(id) {
+          panelCalls.push(id)
+          if (id !== null && !registeredPanels.includes(id)) throw new Error(`layout.selectPanel: main panel "${id}" is not registered`)
+          if (id !== null && failSelectPanel) throw new Error('layout.selectPanel failed')
+          if (id !== panelId) {
+            panelId = id
+            notifyPanel()
+          }
+        },
       },
-    },
-    slots: {
-      entries(key) {
-        expectSelector(key === 'main', key)
-        return registeredPanels.map(panelKey => ({ options: { key: panelKey } }))
+      slots: {
+        entries(key) {
+          expectSelector(key === 'main', key)
+          return registeredPanels.map(panelKey => ({ options: { key: panelKey } }))
+        },
       },
-    },
-    uiWorkspace: {
-      openSession(id) {
-        if (failOpen) throw new Error('open failed')
-        opened.push(['session', id])
-        setLocation({ sessionId: id, panelId: null })
+      uiWorkspace: {
+        openSession(id) {
+          if (failOpen) throw new Error('open failed')
+          opened.push(['session', id])
+          setLocation({ sessionId: id, panelId: null })
+        },
       },
-    },
+    }
+    exports.apply(ctx)
+  } catch (error) {
+    globalThis.document = previousDocument
+    throw error
   }
-  exports.apply(ctx)
 
   function press(key, {
     alt = key.startsWith('Arrow'), shift = false, ctrl = false, meta = false, composing = false,

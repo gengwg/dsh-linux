@@ -17,7 +17,7 @@ window.__ModuleLoader__.load({
   factory() {
     const OVERLAY = '[role="dialog"], [role="alertdialog"], [role="menu"], [data-menu-popup], [role="listbox"]'
     const MENU = '[role="menu"], [data-menu-popup]'
-    const EDITING = 'input, textarea, select, [contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"], .xterm'
+    const EDITING = 'input, textarea, select, [role="textbox"], [role="searchbox"], [role="combobox"], [contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"], .xterm'
     const TERMINAL = '.xterm'
     const MAX_ENTRIES = 100
 
@@ -38,15 +38,16 @@ window.__ModuleLoader__.load({
       function readLocation() {
         let panelId = null
         try {
-          const active = ctx.layout?.panelInfo?.getSnapshot?.().activePanelId
+          const active = ctx.layout.panelInfo.getSnapshot().activePanelId
           if (typeof active === 'string' && active !== '') panelId = active
         } catch {
           panelId = null
         }
         let sessionId = null
         try {
-          const list = ctx.sessions?.list?.getSnapshot?.()
-          const current = Object.values(list?.byId ?? {}).find(s => (s?.retainedBy?.mainView ?? 0) > 0)
+          // DSH retains at most one session as mainView; find() matches it.
+          const list = ctx.sessions.list.getSnapshot()
+          const current = Object.values(list.byId).find(s => (s?.retainedBy?.mainView ?? 0) > 0)
           if (typeof current?.id === 'string' && current.id !== '') sessionId = current.id
         } catch {
           sessionId = null
@@ -76,6 +77,9 @@ window.__ModuleLoader__.load({
 
       // One navigation action can change the session and clear the panel in
       // separate synchronous writes; coalesce them to the final location.
+      // A restore's notifications queue this microtask while applying is true;
+      // step() commits index to its landing before it runs, so record() sees
+      // the top match and leaves the forward branch intact.
       function scheduleRecord() {
         if (scheduled) return
         scheduled = true
@@ -87,11 +91,11 @@ window.__ModuleLoader__.load({
 
       function panelRegistered(panelId) {
         try {
-          const mainPanels = ctx.slots?.entries?.('main')
-          if (!Array.isArray(mainPanels)) return true
+          const mainPanels = ctx.slots.entries('main')
+          if (!Array.isArray(mainPanels)) return false
           return mainPanels.some(entry => entry?.options?.key === panelId)
         } catch {
-          return true
+          return false
         }
       }
 
@@ -100,7 +104,7 @@ window.__ModuleLoader__.load({
           try {
             const list = ctx.sessions.list.getSnapshot()
             if (list?.byId?.[entry.sessionId] === undefined) return false
-            const archived = ctx.workspaces?.list?.getSnapshot?.().archivedSessionIds
+            const archived = ctx.workspaces.list.getSnapshot().archivedSessionIds
             if (Array.isArray(archived) && archived.includes(entry.sessionId)) return false
           } catch {
             return false
@@ -112,9 +116,9 @@ window.__ModuleLoader__.load({
 
       function applyEntry(entry, at) {
         if (!validEntry(entry)) return false
+        const before = readLocation()
         applying = true
         try {
-          const before = readLocation()
           if (entry.sessionId !== null && entry.sessionId !== before.sessionId) {
             ctx.uiWorkspace.openSession(entry.sessionId)
           }
@@ -125,6 +129,13 @@ window.__ModuleLoader__.load({
           }
         } catch (error) {
           console.warn('dsh-history-nav: restore failed', error)
+          // The restore may have moved the session before the panel change
+          // failed; keep the stack on the location the UI actually reached.
+          const partial = readLocation()
+          if (hasLocation(partial) && entryKey(partial) !== entryKey(before)) {
+            entries[at] = partial
+            return true
+          }
           return false
         } finally {
           applying = false
@@ -154,7 +165,12 @@ window.__ModuleLoader__.load({
 
       function inOverlay(event) {
         if (event.target?.closest?.(OVERLAY) != null) return true
-        return document.querySelector(MENU) != null
+        for (const menu of document.querySelectorAll(MENU)) {
+          if (menu.hidden || menu.getAttribute?.('aria-hidden') === 'true') continue
+          if (typeof menu.getClientRects === 'function' && menu.getClientRects().length === 0) continue
+          return true
+        }
+        return false
       }
 
       function onKeyDown(event) {

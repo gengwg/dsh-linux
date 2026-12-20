@@ -31,6 +31,14 @@ test('app: history navigation goes back and forward across sessions and panels',
     const current = async (present, absent) => {
       await page.waitFor(`${visible(present)} && !${visible(absent)}`, { what: `${present} to be the current conversation`, timeoutMs: 10_000 })
     }
+    const stays = async (present, absent, ms = 600) => {
+      const deadline = Date.now() + ms
+      while (Date.now() < deadline) {
+        assert.equal(await page.evaluate(`(${visible(present)}) && !(${visible(absent)})`), true, `${present} must remain current`)
+        await new Promise((resolve) => setTimeout(resolve, 50))
+      }
+      await current(present, absent)
+    }
     const pressAlt = (key, keyCode) => page.press(key, { code: key, keyCode, modifiers: MODIFIERS.ALT })
     const panelOpen = `document.querySelector('[data-global-panel]') !== null`
 
@@ -48,8 +56,7 @@ test('app: history navigation goes back and forward across sessions and panels',
     await page.waitFor(`[...document.querySelectorAll('[role=dialog]')].some((d) => d.getClientRects().length && d.innerText.startsWith('Settings'))`, { what: 'Ctrl+, to open Settings' })
     await page.waitFor(`document.activeElement?.closest('[role=dialog]') !== null`, { what: 'focus inside Settings' })
     await pressAlt('ArrowLeft', 37)
-    await new Promise((resolve) => setTimeout(resolve, 500))
-    await current('HISTORY-SECOND-REPLY', 'HISTORY-FIRST-REPLY')
+    await stays('HISTORY-SECOND-REPLY', 'HISTORY-FIRST-REPLY', 500)
     await page.press('Escape', { code: 'Escape', keyCode: 27 })
     await page.waitFor(`document.activeElement?.closest('[role=dialog]') === null`, { what: 'Settings to close' })
 
@@ -86,15 +93,13 @@ test('app: history navigation goes back and forward across sessions and panels',
     // At the oldest entry Alt+Left is a no-op; a new session truncates forward history.
     await page.evaluate(`${composer}.focus()`)
     await pressAlt('ArrowLeft', 37)
-    await new Promise((resolve) => setTimeout(resolve, 400))
-    await current('HISTORY-FIRST-REPLY', 'HISTORY-SECOND-REPLY')
+    await stays('HISTORY-FIRST-REPLY', 'HISTORY-SECOND-REPLY', 500)
     await page.press('n', { code: 'KeyN', keyCode: 78, modifiers: MODIFIERS.CTRL })
     await page.waitFor(`!${visible('HISTORY-FIRST-REPLY')}`, { what: 'a third blank session' })
     await sendMessage(page, 'third history message')
     await page.waitFor(visible('HISTORY-THIRD-REPLY'), { what: 'the third reply' })
     await pressAlt('ArrowRight', 39)
-    await new Promise((resolve) => setTimeout(resolve, 400))
-    await current('HISTORY-THIRD-REPLY', 'HISTORY-FIRST-REPLY')
+    await stays('HISTORY-THIRD-REPLY', 'HISTORY-FIRST-REPLY', 500)
     await pressAlt('ArrowLeft', 37)
     await current('HISTORY-FIRST-REPLY', 'HISTORY-THIRD-REPLY')
   } finally {

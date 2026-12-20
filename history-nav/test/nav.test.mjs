@@ -123,6 +123,17 @@ test('dialogs, menus, and terminals suppress navigation', async () => {
   } finally { s.dispose() }
 })
 
+test('a hidden persisted menu does not suppress navigation', async () => {
+  const s = setup({ sessions: ['a', 'b'], current: 'a', hiddenMenu: true })
+  try {
+    await s.flush()
+    s.openSession('b')
+    await s.flush()
+    assert.equal(s.press('ArrowLeft'), true)
+    assert.deepEqual(s.opened.at(-1), ['session', 'a'])
+  } finally { s.dispose() }
+})
+
 test('consecutive duplicates collapse and new navigation truncates the forward branch', async () => {
   const s = setup({ sessions: ['a', 'b', 'c', 'd'], current: 'a' })
   try {
@@ -193,6 +204,25 @@ test('an archived session entry is dropped and skipped', async () => {
     assert.equal(s.press('ArrowRight'), true)
     assert.deepEqual(s.opened.at(-1), ['session', 'c'])
     await s.flush()
+  } finally { s.dispose() }
+})
+
+test('a partial restore keeps the stack on the location the UI reached', async () => {
+  const s = setup({ sessions: ['a', 'b'], current: 'a', failSelectPanel: true })
+  try {
+    await s.flush()
+    s.selectPanel('plugins')
+    await s.flush()
+    s.openSession('b')
+    await s.flush()
+
+    assert.equal(s.press('ArrowLeft'), true)
+    assert.deepEqual(s.opened.at(-1), ['session', 'a'])
+    await s.flush()
+    // The panel failed after the session moved; the entry now records the
+    // reached conversation instead of leaving the cursor out of sync.
+    assert.equal(s.press('ArrowRight'), true)
+    assert.deepEqual(s.opened.at(-1), ['session', 'b'])
   } finally { s.dispose() }
 })
 

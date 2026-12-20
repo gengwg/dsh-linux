@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const root = process.env.DSH_NODE_MODULES
+if (!root && process.env.CI) throw new Error('DSH_NODE_MODULES must be set in CI')
 const skip = root ? false : 'set DSH_NODE_MODULES to an installed DSH node_modules'
 const read = rel => readFileSync(join(root, '@deepseek-ai', rel), 'utf8')
 
