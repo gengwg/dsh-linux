@@ -2,13 +2,15 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { join, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { launchApp, MODIFIERS } from '../support/cdp.mjs'
-import { makeHome } from '../support/dsh-env.mjs'
+import { makeHome, runtimeDir } from '../support/dsh-env.mjs'
 import { fakeZenity, openWorkspace } from '../support/app-ui.mjs'
 
 const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux-bundle']
+const YAML = createRequire(join(runtimeDir, 'package.json'))('yaml')
 const have = (binary) => spawnSync('sh', ['-c', `command -v ${binary}`]).status === 0
 const canRun = have('xvfb-run') && (!!process.env.DSH_LINUX_APP || existsSync(resolve(import.meta.dirname, '../../shell/node_modules/electron/dist/electron')))
 const skip = canRun ? false : 'needs xvfb-run and the Electron binary (npm run setup)'
@@ -43,16 +45,22 @@ function clickDialogButton(label) {
   })()`
 }
 
-async function waitForText(path, includes, what, timeoutMs = 15_000) {
+async function waitUntil(check, { what, timeoutMs = 15_000, intervalMs = 100 }) {
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
-    if (existsSync(path)) {
-      const text = readFileSync(path, 'utf8')
-      if (text.includes(includes)) return text
-    }
-    await new Promise((r) => setTimeout(r, 100))
+    const value = await check()
+    if (value) return value
+    await new Promise((r) => setTimeout(r, intervalMs))
   }
-  throw new Error(`timed out waiting for ${what} in ${path}`)
+  throw new Error(`timed out waiting for ${what}`)
+}
+
+async function waitForText(path, includes, what, timeoutMs = 15_000) {
+  return waitUntil(() => {
+    if (!existsSync(path)) return undefined
+    const text = readFileSync(path, 'utf8')
+    return text.includes(includes) ? text : undefined
+  }, { what: `${what} in ${path}`, timeoutMs })
 }
 
 async function discoverModels(page) {
@@ -155,28 +163,32 @@ test('app: a legacy settings.yaml model pin is migrated before the catalog loads
     DSH_LINUX_CREDENTIALS_OVERRIDE: 'file',
     OPENROUTER_API_KEY: 'mock',
   }
+  // launchApp owns DISPLAY; file credentials avoid touching the host keyring.
   delete env.DISPLAY
   const app = await launchApp({ env, command: appCommand })
   try {
     const page = await app.attach((url) => url.startsWith('http://127.0.0.1'))
     await openWorkspace(page)
     const imported = await waitForText(join(h.dshHome, IMPORTED), 'llm-pi-ai', 'the one-time legacy import')
-    assert.doesNotMatch(imported, /models:/)
-    assert.match(readFileSync(join(h.dshHome, BACKUP), 'utf8'), /models:/)
+    assert.equal(YAML.parse(imported)?.['llm-pi-ai']?.providers?.openrouter?.models, undefined)
+    assert.ok(YAML.parse(readFileSync(join(h.dshHome, BACKUP), 'utf8'))?.['llm-pi-ai']?.providers?.openrouter?.models?.length > 0)
     const saved = await waitForText(join(h.dir, 'cordis.patch.yml'), 'llm-pi-ai', 'the imported profile row')
-    assert.match(saved, /llm-pi-ai/)
-    assert.doesNotMatch(saved, /models:/)
+    const profileRow = YAML.parse(saved).find((row) => row?.id === 'llm-pi-ai')
+    assert.ok(profileRow, 'the imported profile patch has no llm-pi-ai row')
+    assert.equal(profileRow.config?.providers?.openrouter?.models, undefined)
     const deadline = Date.now() + 10_000
     let discovery
+    let lastError
     let missing = migratedIds
     while (Date.now() < deadline) {
       discovery = await discoverModels(page)
+      if (!discovery.result?.ok) lastError = discovery.result?.error ?? discovery
       const ids = new Set(discovery.result?.ok ? discovery.result.value.map((model) => model.id) : [])
       missing = migratedIds.filter((id) => !ids.has(id))
       if (!missing.length) break
       await new Promise((r) => setTimeout(r, 200))
     }
-    assert.equal(discovery.result?.ok, true, JSON.stringify(discovery).slice(0, 500))
+    assert.equal(discovery.result?.ok, true, `discoverModels failed: ${JSON.stringify(lastError ?? discovery).slice(0, 500)}`)
     assert.deepEqual(missing, [], 'models missing from the migrated OpenRouter catalog')
   } finally {
     await app.kill()
