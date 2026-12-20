@@ -15,13 +15,36 @@
 window.__ModuleLoader__.load({
   id: 'dsh-history-nav',
   factory() {
-    const OVERLAY = '[role="dialog"], [role="alertdialog"], [role="menu"], [data-menu-popup], [role="listbox"]'
-    const MENU = '[role="menu"], [data-menu-popup]'
-    const EDITING = 'input, textarea, select, [role="textbox"], [role="searchbox"], [role="combobox"], [contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"], .xterm'
+    const joinSelectors = selectors => selectors.join(', ')
+    const OVERLAY = joinSelectors([
+      // modal dialogs
+      '[role="dialog"]', '[role="alertdialog"]',
+      // menus and list boxes
+      '[role="menu"]', '[data-menu-popup]', '[role="listbox"]',
+    ])
+    const MENU = joinSelectors([
+      // menu popups
+      '[role="menu"]', '[data-menu-popup]',
+    ])
+    const EDITING = joinSelectors([
+      // native text entry
+      'input', 'textarea', 'select',
+      // ARIA text widgets
+      '[role="textbox"]', '[role="searchbox"]', '[role="combobox"]',
+      // rich text editors
+      '[contenteditable="true"]', '[contenteditable=""]', '[contenteditable="plaintext-only"]',
+      // terminal
+      '.xterm',
+    ])
     const TERMINAL = '.xterm'
     // Backspace is only ours on plain surfaces; buttons, links, ARIA widgets,
     // drawn controls and custom tab stops may use it for their own actions.
-    const INTERACTIVE = 'button, a, summary, canvas, [role], [tabindex], [contenteditable]'
+    const INTERACTIVE = joinSelectors([
+      // native and drawn controls
+      'button', 'a', 'summary', 'canvas',
+      // ARIA widgets and custom focus targets
+      '[role]', '[tabindex]', '[contenteditable]',
+    ])
     const MAX_ENTRIES = 100
     const MAX_LOOKUP_FAILURES = 3
     // Restore failed mid-way and the stack was rewritten to the actual landing.

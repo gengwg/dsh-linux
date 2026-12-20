@@ -46,26 +46,34 @@ test('app: history navigation goes back and forward across sessions and panels',
     }
     const pressIgnored = async (key, present, absent) => {
       await page.evaluate(`(() => {
-        window.__historyNavKey = { seen: false, event: null }
-        const listener = (event) => {
-          if (event.key !== ${JSON.stringify(KEYS[key].key)}) return
-          window.__historyNavKey = { seen: true, event }
+        window.__historyNavKey = { seen: false, settled: false, prevented: null }
+        const expected = ${JSON.stringify(KEYS[key].key)}
+        const seen = (event) => {
+          if (event.key !== expected) return
+          window.__historyNavKey.seen = true
         }
-        window.__historyNavKeyListener = listener
-        window.addEventListener('keydown', listener, true)
+        const settle = (event) => {
+          if (event.key !== expected) return
+          window.__historyNavKey = { seen: true, settled: true, prevented: event.defaultPrevented }
+        }
+        window.__historyNavKeySeen = seen
+        window.__historyNavKeySettle = settle
+        window.addEventListener('keydown', seen, true)
+        window.addEventListener('keydown', settle, false)
       })()`)
       try {
         await pressKey(key, MODIFIERS.ALT)
-        await page.waitFor('window.__historyNavKey.seen === true', { what: `${key} to reach the window`, timeoutMs: 5_000 })
-        // Inspect the stored event only after the CDP dispatch has completed,
-        // so defaultPrevented includes handlers that ran after this capture
-        // observer; a consumed key would show true here.
-        assert.equal(await page.evaluate('window.__historyNavKey.event.defaultPrevented'), false, `${key} must not be consumed`)
+        await page.waitFor('window.__historyNavKey.settled === true', { what: `${key} to settle at the window`, timeoutMs: 5_000 })
+        // The bubble listener runs after the plugin's bubble-phase handler and
+        // records the final prevented state plus observable navigation state.
+        assert.equal(await page.evaluate('window.__historyNavKey.prevented'), false, `${key} must not be consumed`)
         await current(present, absent)
       } finally {
         await page.evaluate(`(() => {
-          if (window.__historyNavKeyListener) window.removeEventListener('keydown', window.__historyNavKeyListener, true)
-          delete window.__historyNavKeyListener
+          if (window.__historyNavKeySeen) window.removeEventListener('keydown', window.__historyNavKeySeen, true)
+          if (window.__historyNavKeySettle) window.removeEventListener('keydown', window.__historyNavKeySettle, false)
+          delete window.__historyNavKeySeen
+          delete window.__historyNavKeySettle
           delete window.__historyNavKey
         })()`)
       }
