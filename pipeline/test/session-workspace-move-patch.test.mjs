@@ -357,9 +357,11 @@ test('duplicate accounting requires explicit ownership or a deterministic move w
   assert.equal(resolved.registry.movedSessionPaths.get('duplicate'), dirs.target)
 })
 
-function commandFixture({ activity = [], agentsAvailable = true, moveError, setError, rollbackError, previousLast = false } = {}) {
+function commandFixture({ activity = [], agentsAvailable = true, moveError, setError, rollbackError, previousLast = false, anchorLost = false } = {}) {
   const calls = []
+  let moveCount = 0
   const agent = { id: 'session', session: { id: 'session' } }
+  const owner = { id: 'source', sessionIds: previousLast ? ['anchor', 'session'] : ['session', 'anchor'] }
   const workspace = {
     id: 'target', path: '/target', sessionIds: ['anchor'],
     async insertSessionBefore(sessionId, beforeSessionId) { calls.push(['reorder', sessionId, beforeSessionId]) },
@@ -383,10 +385,11 @@ function commandFixture({ activity = [], agentsAvailable = true, moveError, setE
       },
     },
     workspaceRegistry: {
-      list() { return [{ id: 'source', sessionIds: previousLast ? ['anchor', 'session'] : ['session', 'anchor'] }, workspace] },
+      list() { return [owner, workspace] },
       async moveSession(sessionId, workspaceId, beforeSessionId, fromDirectory, append) {
+        if (anchorLost && moveCount === 0) owner.sessionIds = owner.sessionIds.filter(id => id !== 'anchor')
         calls.push(['move', sessionId, workspaceId, beforeSessionId, fromDirectory, append])
-        if (moveError !== undefined) throw moveError
+        if (moveError !== undefined && ++moveCount === 1) throw moveError
       },
       async clearMoveOrigin(sessionId) { calls.push(['clearOrigin', sessionId]) },
     },
@@ -488,6 +491,20 @@ test('directory failure restores prior membership and directory', async (t) => {
   const { calls, ctx, workspace } = commandFixture({ setError: new Error('directory failed') })
   await assert.rejects(insertSessionIntoWorkspace(ctx, workspace, { sessionId: 'session', workspaceId: 'target' }), /directory failed/)
   assert.deepEqual(calls.slice(-3), [['move', 'session', 'source', 'anchor', '/source', false], ['set', '/source'], ['clearOrigin', 'session']])
+})
+
+test('rollback revalidates the previous anchor and appends once it is gone', async (t) => {
+  const runtime = patched(t)
+  const { insertSessionIntoWorkspace } = await import(pathToFileURL(join(runtime, CONTROLLER_PACKAGE, 'src/session-move.js')).href)
+  const { calls, ctx, workspace } = commandFixture({ moveError: new Error('target write failed'), anchorLost: true })
+  await assert.rejects(
+    insertSessionIntoWorkspace(ctx, workspace, { sessionId: 'session', workspaceId: 'target' }),
+    /target write failed/,
+  )
+  assert.deepEqual(calls.filter(call => call[0] === 'move'), [
+    ['move', 'session', 'target', undefined, '/source', undefined],
+    ['move', 'session', 'source', undefined, '/source', true],
+  ])
 })
 
 test('admission stays active through rollback and restores a last-position Session', async (t) => {
