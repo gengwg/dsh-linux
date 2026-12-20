@@ -204,11 +204,16 @@ function defaultModel(env = process.env) {
 const DEFAULT_COMPACTION_SETTINGS = Object.freeze({ auto: true, thresholdRatio: 0.75, headroomTokens: 65536, retainRatio: 0.16 })
 const COMPACTION_FIELDS = ['auto', 'thresholdRatio', 'headroomTokens', 'retainRatio']
 const MAX_HEADROOM_TOKENS = 1_000_000
+const DEFAULT_MODEL_FAVORITES_SETTINGS = Object.freeze({ favorites: [] })
+const MODEL_FAVORITE_LIMIT = 50
+const MODEL_FAVORITE_FIELD_LIMIT = 200
 class CompactionSettingsValidationError extends TypeError {}
+class ModelFavoritesSettingsValidationError extends TypeError {}
 const SETTINGS_LOCK_ATTEMPTS = 10
 const SETTINGS_LOCK_WAIT_CAP_MS = 50
 // Lock conflicts fail closed; another writer's lock is never reclaimed.
 const lastCompactionWarnings = new Map()
+const lastModelFavoritesWarnings = new Map()
 
 function validateCompactionSettings(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new CompactionSettingsValidationError('compaction settings must be an object')
@@ -267,6 +272,71 @@ function writeCompactionSettings(value, env = process.env) {
   return candidate
 }
 
+function validateModelFavoritesSettings(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new ModelFavoritesSettingsValidationError('model favorites settings must be an object')
+  }
+  const keys = Object.keys(value)
+  if (keys.length !== 1 || !Object.hasOwn(value, 'favorites')) {
+    throw new ModelFavoritesSettingsValidationError('model favorites settings must contain exactly favorites')
+  }
+  if (!Array.isArray(value.favorites)) {
+    throw new ModelFavoritesSettingsValidationError('model favorites must be an array')
+  }
+  if (value.favorites.length > MODEL_FAVORITE_LIMIT) {
+    throw new ModelFavoritesSettingsValidationError(`model favorites must contain at most ${MODEL_FAVORITE_LIMIT} entries`)
+  }
+  const seen = new Set()
+  const favorites = []
+  for (const entry of value.favorites) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      throw new ModelFavoritesSettingsValidationError('model favorites entries must be objects')
+    }
+    const entryKeys = Object.keys(entry)
+    if (entryKeys.length !== 2 || !Object.hasOwn(entry, 'provider') || !Object.hasOwn(entry, 'model')) {
+      throw new ModelFavoritesSettingsValidationError('model favorites entries must contain exactly provider and model')
+    }
+    for (const field of ['provider', 'model']) {
+      const text = entry[field]
+      if (typeof text !== 'string' || text.length === 0 || text.length > MODEL_FAVORITE_FIELD_LIMIT) {
+        throw new ModelFavoritesSettingsValidationError(`model favorite ${field} must be a non-empty string no longer than ${MODEL_FAVORITE_FIELD_LIMIT} characters`)
+      }
+    }
+    const key = `${entry.provider}\0${entry.model}`
+    if (seen.has(key)) {
+      throw new ModelFavoritesSettingsValidationError('model favorites must not contain duplicates')
+    }
+    seen.add(key)
+    favorites.push({ provider: entry.provider, model: entry.model })
+  }
+  return { favorites }
+}
+
+function modelFavoritesSettingsStatus(env = process.env, { onInvalid } = {}) {
+  try {
+    const stored = readSettingsStrict(env).modelFavorites
+    const valid = validateModelFavoritesSettings(stored === undefined ? DEFAULT_MODEL_FAVORITES_SETTINGS : stored)
+    lastModelFavoritesWarnings.delete(settingsPath(env))
+    return { ...valid, invalid: false }
+  } catch (error) {
+    const invalid = error instanceof ModelFavoritesSettingsValidationError || error?.code === 'ERR_SETTINGS_INVALID'
+    if (!invalid) throw error
+    const message = 'dsh-linux: invalid model favorites settings, ignoring favorites'
+    if (onInvalid) onInvalid(message)
+    else if (lastModelFavoritesWarnings.get(settingsPath(env)) !== message) {
+      lastModelFavoritesWarnings.set(settingsPath(env), message)
+      console.warn(message)
+    }
+    return { ...DEFAULT_MODEL_FAVORITES_SETTINGS, invalid: true, warning: 'Invalid stored model favorites; favorites stay empty until a valid list is saved.' }
+  }
+}
+
+function writeModelFavoritesSettings(value, env = process.env) {
+  const candidate = validateModelFavoritesSettings(value)
+  writeSettings({ modelFavorites: candidate }, env)
+  return candidate
+}
+
 // ssh host names as ~/.ssh/config knows them; never an option.
 const HOST = /^[A-Za-z0-9][A-Za-z0-9._-]{0,252}$/
 const isHostName = (name) => typeof name === 'string' && HOST.test(name)
@@ -301,4 +371,4 @@ function grafanaUrl(value) {
   return url.href.replace(/\/+$/, '')
 }
 
-module.exports = { grafanaUrl, isHostName, oncallSettings, PROVIDERS, DEFAULT_MODEL, detectProvider, settingsPath, readSettings, writeSettings, ollamaRoute, llmProviders, defaultModel, DEFAULT_COMPACTION_SETTINGS, compactionSettings, compactionSettingsStatus, validateCompactionSettings, writeCompactionSettings, CompactionSettingsValidationError, acquireSettingsLock }
+module.exports = { grafanaUrl, isHostName, oncallSettings, PROVIDERS, DEFAULT_MODEL, detectProvider, settingsPath, readSettings, writeSettings, ollamaRoute, llmProviders, defaultModel, DEFAULT_COMPACTION_SETTINGS, compactionSettings, compactionSettingsStatus, validateCompactionSettings, writeCompactionSettings, CompactionSettingsValidationError, DEFAULT_MODEL_FAVORITES_SETTINGS, MODEL_FAVORITE_LIMIT, modelFavoritesSettingsStatus, validateModelFavoritesSettings, writeModelFavoritesSettings, ModelFavoritesSettingsValidationError, acquireSettingsLock }

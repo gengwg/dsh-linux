@@ -33,6 +33,10 @@
     - id: dsh-linux-compaction-settings
       name: dsh-linux-plugins/settings
 
+    # Shared favorite models for the composer model picker.
+    - id: dsh-linux-model-favorites
+      name: dsh-linux-plugins/model-favorites
+
     # Connector writes (send, post, create, delete) ask first; reads never do.
     - id: dsh-linux-connector-approvals
       name: dsh-linux-plugins/connector-approvals

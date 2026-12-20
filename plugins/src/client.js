@@ -3,8 +3,8 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react')
     const {
-      Button, IconCheckOutlineRegular, IconCopyOutlineRegular, IconUploadOutlineMedium, IconUploadOutlineRegular,
-      Modal, Switch, Tooltip, writeClipboard,
+      Button, IconCheckOutlineRegular, IconChevronRightOutlineRegular, IconCopyOutlineRegular,
+      IconUploadOutlineMedium, IconUploadOutlineRegular, Modal, Switch, Tag, Tooltip, writeClipboard,
     } = require('@deepseek-ai/dsh-client-ui-primitives')
     const h = React.createElement
     const NS = 'dshLinuxImport'
@@ -15,11 +15,57 @@ window.__ModuleLoader__.load({
     const RECAP_NS = 'dshLinuxRecap'
     const RECAP_PATH = '/api/dsh-linux-recap'
     const MARKDOWN_BODY_ID = '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/markdown'
+    const MODEL_FAVORITES_NS = 'dshLinuxModelFavorites'
+    const MODEL_FAVORITES_PATH = '/api/dsh-linux-settings/model-favorites'
+    const MODEL_FAVORITES_PANE_KEY = 'dsh-linux-model-favorites'
+    const MODEL_FAVORITE_LIMIT = 50
     const PATH = '/api/dsh-linux-session-import'
     // Upstream hides the copy/rate/read-aloud row under every message but the
     // latest until hover. data-clock marks only that row; its class names are
     // hashed per release. !important outranks upstream's (0,3,0) user-row rule.
     const MESSAGE_ACTIONS_CSS = '[data-clock] { opacity: 1 !important; }'
+    const MODEL_FAVORITES_CSS = `
+.dsh-linux-fav-label { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-width: 0; vertical-align: baseline; white-space: nowrap; }
+.dsh-linux-fav-marker { flex: none; font-weight: 600; }
+.dsh-linux-fav-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.dsh-linux-fav-badge { flex: none; }
+.dsh-linux-fav-summary { display: flex; align-items: center; gap: 6px; box-sizing: border-box; width: 100%; height: 34px; padding: 0 8px; border: 0; border-radius: var(--dsw-radius-md); background: transparent; color: var(--dsw-alias-label-primary); font-family: inherit; font-size: 13px; font-weight: 400; line-height: 20px; text-align: start; cursor: pointer; }
+.dsh-linux-fav-summary:disabled { opacity: 0.5; cursor: default; }
+.dsh-linux-fav-summary:focus-visible { outline: none; background: var(--dsw-alias-interactive-bg-hover); }
+.dsh-linux-fav-summary-label { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.dsh-linux-fav-summary-state, .dsh-linux-fav-chevron { flex: none; color: var(--dsw-alias-label-tertiary); }
+.dsh-linux-fav-chevron { width: 12px; height: 12px; }
+.dsh-linux-fav-pane { display: flex; flex-direction: column; min-width: 0; padding: 2px 0; }
+.dsh-linux-fav-heading { padding: 6px 8px 2px; color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 16px; }
+.dsh-linux-fav-row { display: flex; align-items: center; gap: 6px; box-sizing: border-box; width: auto; min-width: 100%; min-height: 34px; padding: 5px 7px; border: 0; border-radius: var(--dsw-radius-md); outline: none; background: transparent; color: inherit; font-family: inherit; text-align: left; cursor: pointer; }
+.dsh-linux-fav-row:focus-visible, .dsh-linux-fav-row:focus { background: var(--dsw-alias-interactive-bg-hover); }
+.dsh-linux-fav-row:disabled { color: var(--dsw-alias-label-dimmed); cursor: default; }
+.dsh-linux-fav-row-copy { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.dsh-linux-fav-model { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-width: 0; white-space: nowrap; }
+.dsh-linux-fav-model-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 13px; line-height: 18px; }
+.dsh-linux-fav-provider { overflow: hidden; color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-linux-fav-check { display: grid; flex: 0 0 14px; place-items: center; color: var(--dsw-alias-label-primary); }
+.dsh-linux-fav-check svg { width: 14px; height: 14px; }
+.dsh-linux-fav-manage-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.dsh-linux-fav-manage-row .dsh-linux-fav-row { flex: 1; min-width: 0; }
+.dsh-linux-fav-toggle { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--dsw-radius-md); background: transparent; color: var(--dsw-alias-label-tertiary); cursor: pointer; }
+.dsh-linux-fav-toggle[aria-checked="true"] { color: var(--dsw-alias-label-primary); }
+.dsh-linux-fav-toggle:disabled { opacity: 0.5; cursor: default; }
+.dsh-linux-fav-toggle:focus-visible, .dsh-linux-fav-toggle:focus { outline: none; background: var(--dsw-alias-interactive-bg-hover); }
+.dsh-linux-fav-toggle svg { width: 14px; height: 14px; }
+.dsh-linux-fav-action { display: flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 8px; border: 0; border-radius: var(--dsw-radius-md); background: transparent; color: var(--dsw-alias-label-primary); font-family: inherit; font-size: 13px; line-height: 20px; text-align: start; cursor: pointer; }
+.dsh-linux-fav-action:focus-visible, .dsh-linux-fav-action:focus { outline: none; background: var(--dsw-alias-interactive-bg-hover); }
+.dsh-linux-fav-action:disabled { opacity: 0.5; cursor: default; }
+.dsh-linux-fav-hint, .dsh-linux-fav-status { padding: 4px 8px; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
+.dsh-linux-fav-error { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; margin-bottom: 3px; padding: 6px 7px; border-radius: var(--dsw-radius-md); background: var(--dsw-alias-interactive-bg-hover-danger); color: var(--dsw-alias-state-error-primary); font-size: 11px; line-height: 16px; }
+.dsh-linux-fav-warning { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; margin-bottom: 3px; padding: 6px 7px; border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-module-platform); color: var(--dsw-alias-state-warn-label); font-size: 11px; line-height: 16px; }
+.dsh-linux-fav-retry { flex: 0 0 auto; padding: 0; border: none; background: transparent; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
+@media (hover: hover) {
+  .dsh-linux-fav-summary:not(:disabled):hover,
+  .dsh-linux-fav-row:not(:disabled):hover,
+  .dsh-linux-fav-toggle:not(:disabled):hover,
+  .dsh-linux-fav-action:not(:disabled):hover { background: var(--dsw-alias-interactive-bg-hover); }
+}`
     const key = (entry) => `${entry.source}\0${entry.id}`
     const fetchDsh = (path, options = {}) => {
       const carrier = globalThis.__DSH_TRANSPORT__?.fetch ?? globalThis.fetch
@@ -116,6 +162,57 @@ window.__ModuleLoader__.load({
       'compaction.loading': '正在加载压缩设置…',
       'compaction.error': '无法连接 DSH 设置服务，请重试。',
       'compaction.invalidStored': '存储的策略无效。请检查并保存有效策略以替换它。',
+    }
+
+    const modelFavoritesEn = {
+      'option.label': 'Favorite models',
+      'option.value': '{count} favorites',
+      'pane.title': 'Favorite models',
+      'pane.loadingFavorites': 'Loading favorites…',
+      'pane.loadFavoritesError': 'Could not load favorites: {message}',
+      'pane.loading': 'Loading models…',
+      'pane.loadError': 'Could not load models: {message}',
+      'pane.loadErrorPlain': 'Could not load models.',
+      'pane.providerFailure': '{name}: {message}',
+      'pane.retry': 'Retry',
+      'pane.heading.favorites': 'Favorites',
+      'pane.heading.all': 'All models',
+      'pane.empty': 'No favorite models yet. Manage favorites to pin models here.',
+      'pane.noAvailableFavorites': 'None of your favorite models are available right now.',
+      'pane.emptyCatalog': 'No models are available.',
+      'pane.manage': 'Manage favorites',
+      'pane.back': 'Back to favorites',
+      'action.favorite': 'Add {model} to favorites',
+      'action.unfavorite': 'Remove {model} from favorites',
+      'error.limit': 'You can save up to {count} favorite models.',
+      'error.saveFailed': 'Could not save favorites: {message}',
+      'error.selectFailed': 'Could not switch model: {message}',
+      'error.unavailable': 'Model selection is unavailable in this session.',
+    }
+    const modelFavoritesZh = {
+      'option.label': '收藏的模型',
+      'option.value': '{count} 个收藏',
+      'pane.title': '收藏的模型',
+      'pane.loadingFavorites': '正在加载收藏…',
+      'pane.loadFavoritesError': '无法加载收藏：{message}',
+      'pane.loading': '正在加载模型…',
+      'pane.loadError': '无法加载模型：{message}',
+      'pane.loadErrorPlain': '无法加载模型。',
+      'pane.providerFailure': '{name}：{message}',
+      'pane.retry': '重试',
+      'pane.heading.favorites': '收藏',
+      'pane.heading.all': '全部模型',
+      'pane.empty': '还没有收藏的模型。打开管理收藏即可固定常用模型。',
+      'pane.noAvailableFavorites': '当前没有可用的收藏模型。',
+      'pane.emptyCatalog': '当前没有可用的模型。',
+      'pane.manage': '管理收藏',
+      'pane.back': '返回收藏',
+      'action.favorite': '收藏 {model}',
+      'action.unfavorite': '取消收藏 {model}',
+      'error.limit': '最多只能收藏 {count} 个模型。',
+      'error.saveFailed': '无法保存收藏：{message}',
+      'error.selectFailed': '无法切换模型：{message}',
+      'error.unavailable': '当前会话无法选择模型。',
     }
 
     function sessionFileOf(address) {
@@ -663,6 +760,359 @@ window.__ModuleLoader__.load({
         open ? h(ImportDialog, { api, t, onClose: () => setOpen(false) }) : null)
     }
 
+    function createModelFavoritesApi({ timeoutMs = 15_000 } = {}) {
+      const request = async (options = {}) => {
+        const controller = new AbortController()
+        const timer = setTimeout(() => controller.abort(), timeoutMs)
+        try {
+          const response = await fetchDsh(MODEL_FAVORITES_PATH, { ...options, signal: controller.signal })
+          if (!response.ok) {
+            const value = await response.json().catch(() => ({}))
+            const error = new Error(value.error ?? `HTTP ${response.status}`)
+            error.status = response.status
+            throw error
+          }
+          return await response.json()
+        } finally { clearTimeout(timer) }
+      }
+      return {
+        get: () => request(),
+        put: (favorites) => request({
+          method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ favorites }),
+        }),
+      }
+    }
+
+    const favoritesErrorText = (error) => error !== null && error !== undefined && typeof error.message === 'string' ? error.message : String(error)
+    const favoritesKey = (provider, model) => `${provider}\0${model}`
+    const isFavorite = (favorites, providerId, modelId) =>
+      favorites.some((entry) => entry.provider === providerId && entry.model === modelId)
+    const isCurrentModel = (current, providerId, modelId) =>
+      current !== null && current !== undefined && current.provider === providerId && current.model === modelId
+    const normalizeFavorites = (value) => {
+      if (!Array.isArray(value)) return []
+      const seen = new Set()
+      const favorites = []
+      for (const entry of value) {
+        if (!entry || typeof entry !== 'object') continue
+        const { provider, model } = entry
+        if (typeof provider !== 'string' || provider.length === 0 || typeof model !== 'string' || model.length === 0) continue
+        const id = favoritesKey(provider, model)
+        if (seen.has(id) || favorites.length >= MODEL_FAVORITE_LIMIT) continue
+        seen.add(id)
+        favorites.push({ provider, model })
+      }
+      return favorites
+    }
+    const orderModelProviders = (groups) => {
+      const rank = (id) => id === 'deepseek-account' ? 0 : id === 'deepseek-official' ? 1 : 2
+      return groups.slice().sort((left, right) => rank(left.id) - rank(right.id))
+    }
+
+    function createModelFavoritesStore(api) {
+      let snapshot = { favorites: [], loaded: false, loading: false, error: null }
+      const listeners = new Set()
+      let queue = Promise.resolve()
+      const notify = () => { for (const listener of [...listeners]) listener() }
+      const set = (patch) => {
+        snapshot = { ...snapshot, ...patch }
+        notify()
+      }
+      const enqueue = (run) => {
+        const result = queue.then(run, run)
+        queue = result.then(() => {}, () => {})
+        return result
+      }
+      const loadNow = async () => {
+        set({ loading: true, error: null })
+        try {
+          const value = await api.get()
+          set({ favorites: normalizeFavorites(value?.favorites), loaded: true, loading: false, error: null })
+          return { ok: true }
+        } catch (error) {
+          const message = favoritesErrorText(error)
+          set({ loaded: false, loading: false, error: message })
+          return { ok: false, message }
+        }
+      }
+      const load = ({ refresh = false } = {}) => enqueue(async () => {
+        if (snapshot.loaded && !refresh) return { ok: true }
+        return await loadNow()
+      })
+      const toggle = (provider, model) => enqueue(async () => {
+        if (!snapshot.loaded) {
+          const failure = await loadNow()
+          if (!failure.ok) return failure
+        }
+        const before = snapshot.favorites
+        const exists = isFavorite(before, provider, model)
+        if (!exists && before.length >= MODEL_FAVORITE_LIMIT) return { ok: false, limit: true }
+        const next = exists
+          ? before.filter((entry) => !(entry.provider === provider && entry.model === model))
+          : [...before, { provider, model }]
+        set({ favorites: next, error: null })
+        try {
+          const value = await api.put(next)
+          const saved = value?.modelFavorites?.favorites
+          set({ favorites: Array.isArray(saved) ? normalizeFavorites(saved) : next, error: null, loaded: true })
+          return { ok: true }
+        } catch (error) {
+          const message = favoritesErrorText(error)
+          set({ favorites: before, error: message })
+          return { ok: false, message }
+        }
+      })
+      return {
+        getSnapshot: () => snapshot,
+        subscribe(listener) {
+          listeners.add(listener)
+          return () => { listeners.delete(listener) }
+        },
+        load,
+        toggle,
+        dispose() { listeners.clear() },
+      }
+    }
+
+    function useSnapshot(store) {
+      const [snapshot, setSnapshot] = React.useState(() => store.getSnapshot())
+      React.useEffect(() => {
+        let active = true
+        setSnapshot(store.getSnapshot())
+        const unsubscribe = store.subscribe(() => { if (active) setSnapshot(store.getSnapshot()) })
+        return () => { active = false; unsubscribe() }
+      }, [store])
+      return snapshot
+    }
+
+    function StarGlyph({ filled }) {
+      return h('svg', { viewBox: '0 0 16 16', width: 14, height: 14, 'aria-hidden': 'true', focusable: 'false' },
+        h('path', {
+          d: 'M8 1.6l1.9 4 4.4.6-3.2 3.1.8 4.4L8 11.6 4.1 13.7l.8-4.4L1.7 6.2l4.4-.6z',
+          fill: filled ? 'currentColor' : 'none',
+          stroke: 'currentColor',
+          strokeWidth: 1.3,
+          strokeLinejoin: 'round',
+        }))
+    }
+
+    function ModelFavoriteLabel({ provider, model, placement, favorites, resolveText }) {
+      const snapshot = useSnapshot(favorites)
+      const starred = placement === 'option' && isFavorite(snapshot.favorites, provider.id, model.id)
+      const badge = model.badge === undefined ? null
+        : h(Tag, { tone: model.badge.tone, className: 'dsh-linux-fav-badge' }, resolveText(model.badge.text))
+      const parts = []
+      if (starred) parts.push(h('span', { className: 'dsh-linux-fav-marker', 'aria-hidden': 'true' }, '*'))
+      if (badge !== null && placement === 'trigger') parts.push(badge)
+      parts.push(h('span', { className: 'dsh-linux-fav-name' }, model.name))
+      if (badge !== null && placement !== 'trigger') parts.push(badge)
+      return h('span', { className: 'dsh-linux-fav-label' }, ...parts)
+    }
+
+    function ModelFavoritesSummary({ locked, openPane, favorites, selectable, t }) {
+      const snapshot = useSnapshot(favorites)
+      React.useEffect(() => {
+        const current = favorites.getSnapshot()
+        if (!current.loaded && !current.loading) void favorites.load()
+      }, [])
+      if (!selectable) return null
+      return h('button', {
+        type: 'button', role: 'menuitem', className: 'dsh-linux-fav-summary',
+        'data-model-menu-pane': MODEL_FAVORITES_PANE_KEY,
+        disabled: locked,
+        onClick: () => { openPane({ key: MODEL_FAVORITES_PANE_KEY, title: t('pane.title') }) },
+      },
+        h('span', { className: 'dsh-linux-fav-summary-label' }, t('option.label')),
+        h('span', { className: 'dsh-linux-fav-summary-state' }, t('option.value', { count: snapshot.favorites.length })),
+        h(IconChevronRightOutlineRegular, { className: 'dsh-linux-fav-chevron', 'aria-hidden': true }))
+    }
+
+    function ModelFavoritesPane(props) {
+      if (!props.selectable || props.directory === null) return null
+      return h(ModelFavoritesPaneBody, props)
+    }
+
+    function ModelFavoritesPaneBody({
+      locked, dismiss, reportFailure, favorites, directory, loadModels, selectModel, resolveText, t,
+    }) {
+      const [view, setView] = React.useState('favorites')
+      const containerRef = React.useRef(null)
+      const favoritesSnapshot = useSnapshot(favorites)
+      const state = useSnapshot(directory)
+      React.useEffect(() => {
+        const snapshot = favorites.getSnapshot()
+        if (!snapshot.loaded && !snapshot.loading) void favorites.load()
+      }, [])
+      React.useEffect(() => {
+        if (directory.getSnapshot().status === 'idle') loadModels()
+      }, [])
+      React.useEffect(() => {
+        const root = containerRef.current
+        if (root === null || typeof root.querySelector !== 'function') return
+        const target = root.querySelector('button[role="menuitemradio"]:not([disabled]), button[role="menuitem"]:not([disabled]), button[role="switch"]:not([disabled])')
+        if (typeof target?.focus === 'function') target.focus()
+      }, [view])
+      const groups = orderModelProviders(state.groups)
+      const busy = locked || state.status === 'selecting'
+      const favoritesList = favoritesSnapshot.favorites
+      const favoriteModels = []
+      for (const group of groups) {
+        for (const model of group.models) {
+          if (isFavorite(favoritesList, group.id, model.id)) favoriteModels.push({ provider: group, model })
+        }
+      }
+      const chooseModel = (providerId, modelId) => {
+        if (busy) return
+        if (isCurrentModel(state.current, providerId, modelId)) {
+          dismiss()
+          return
+        }
+        void Promise.resolve()
+          .then(() => selectModel({ provider: providerId, model: modelId }))
+          .then((result) => {
+            if (result === undefined) {
+              reportFailure(t('error.unavailable'))
+              return
+            }
+            if (result.ok) {
+              dismiss()
+              return
+            }
+            reportFailure(t('error.selectFailed', { message: `${result.error.code}: ${result.error.message}` }))
+          }, (error) => {
+            const message = favoritesErrorText(error)
+            reportFailure(t('error.selectFailed', { message }))
+          })
+      }
+      const toggleFavorite = (providerId, modelId) => {
+        if (locked || !favoritesSnapshot.loaded) return
+        void favorites.toggle(providerId, modelId).then((result) => {
+          if (result.ok) return
+          if (result.limit) reportFailure(t('error.limit', { count: MODEL_FAVORITE_LIMIT }))
+          else reportFailure(t('error.saveFailed', { message: result.message }))
+        })
+      }
+      const badgeOf = (model) => model.badge === undefined ? null
+        : h(Tag, { tone: model.badge.tone, className: 'dsh-linux-fav-badge' }, resolveText(model.badge.text))
+      const favoritesStatusNode = () => {
+        if (favoritesSnapshot.error !== null && !favoritesSnapshot.loaded) {
+          return h('div', { className: 'dsh-linux-fav-error' },
+            h('span', null, t('pane.loadFavoritesError', { message: favoritesSnapshot.error })),
+            h('button', {
+              type: 'button', role: 'menuitem', className: 'dsh-linux-fav-retry',
+              onClick: () => { void favorites.load() },
+            }, t('pane.retry')))
+        }
+        return h('div', { className: 'dsh-linux-fav-status', role: 'status' }, t('pane.loadingFavorites'))
+      }
+      const directoryProblemNodes = () => {
+        const nodes = []
+        if (state.status === 'error') {
+          const message = state.error === null
+            ? t('pane.loadErrorPlain')
+            : t('pane.loadError', { message: state.error })
+          nodes.push(h('div', { className: 'dsh-linux-fav-error', key: 'directory-error' },
+            h('span', null, message),
+            h('button', {
+              type: 'button', role: 'menuitem', className: 'dsh-linux-fav-retry',
+              onClick: () => loadModels(),
+            }, t('pane.retry'))))
+        }
+        for (const failure of state.failures) {
+          nodes.push(h('div', { className: 'dsh-linux-fav-warning', key: `failure:${failure.id}` },
+            h('span', null, t('pane.providerFailure', { name: failure.name, message: failure.message })),
+            h('button', {
+              type: 'button', role: 'menuitem', className: 'dsh-linux-fav-retry',
+              onClick: () => loadModels(),
+            }, t('pane.retry'))))
+        }
+        return nodes
+      }
+      const directoryLoading = (state.status === 'idle' || state.status === 'loading') && groups.length === 0
+      const manageRow = (autoFocus) => h('button', {
+        key: 'manage', type: 'button', role: 'menuitem', className: 'dsh-linux-fav-action',
+        disabled: busy, autoFocus, onClick: () => setView('manage'),
+      }, t('pane.manage'))
+      const backRow = () => h('button', {
+        key: 'back', type: 'button', role: 'menuitem', className: 'dsh-linux-fav-action',
+        disabled: busy, autoFocus: groups.length === 0, onClick: () => setView('favorites'),
+      }, t('pane.back'))
+      const favoriteRow = (provider, model, index) => {
+        const selected = isCurrentModel(state.current, provider.id, model.id)
+        return h('button', {
+          key: favoritesKey(provider.id, model.id),
+          type: 'button', role: 'menuitemradio', 'aria-checked': selected,
+          className: 'dsh-linux-fav-row', disabled: busy, autoFocus: index === 0,
+          onClick: () => chooseModel(provider.id, model.id),
+        },
+          h('span', { className: 'dsh-linux-fav-row-copy' },
+            h('span', { className: 'dsh-linux-fav-model' },
+              h('span', { className: 'dsh-linux-fav-marker', 'aria-hidden': 'true' }, '*'),
+              h('span', { className: 'dsh-linux-fav-model-name' }, model.name),
+              badgeOf(model)),
+            h('span', { className: 'dsh-linux-fav-provider' }, provider.name)),
+          h('span', { className: 'dsh-linux-fav-check' }, selected ? h(IconCheckOutlineRegular, { 'aria-hidden': true }) : null))
+      }
+      const manageRowFor = (group, model) => {
+        const selected = isCurrentModel(state.current, group.id, model.id)
+        const favorited = isFavorite(favoritesList, group.id, model.id)
+        return h('div', { className: 'dsh-linux-fav-manage-row', key: favoritesKey(group.id, model.id) },
+          h('button', {
+            type: 'button', role: 'menuitemradio', 'aria-checked': selected,
+            className: 'dsh-linux-fav-row', disabled: busy,
+            onClick: () => chooseModel(group.id, model.id),
+          },
+            h('span', { className: 'dsh-linux-fav-model' },
+              h('span', { className: 'dsh-linux-fav-model-name' }, model.name),
+              badgeOf(model)),
+            h('span', { className: 'dsh-linux-fav-check' }, selected ? h(IconCheckOutlineRegular, { 'aria-hidden': true }) : null)),
+          h('button', {
+            type: 'button', role: 'switch', 'aria-checked': favorited,
+            'aria-label': t(favorited ? 'action.unfavorite' : 'action.favorite', { model: model.name }),
+            className: 'dsh-linux-fav-toggle', disabled: busy,
+            onClick: () => toggleFavorite(group.id, model.id),
+          }, h(StarGlyph, { filled: favorited })))
+      }
+      const renderFavoritesView = () => {
+        if (!favoritesSnapshot.loaded) return [favoritesStatusNode()]
+        const nodes = [...directoryProblemNodes()]
+        if (favoriteModels.length === 0) {
+          if (favoritesList.length > 0 && directoryLoading) {
+            nodes.push(h('div', { key: 'directory-loading', className: 'dsh-linux-fav-status', role: 'status' }, t('pane.loading')))
+          } else if (favoritesList.length > 0) {
+            nodes.push(h('p', { key: 'empty', className: 'dsh-linux-fav-hint' }, t('pane.noAvailableFavorites')))
+          } else {
+            nodes.push(h('p', { key: 'empty', className: 'dsh-linux-fav-hint' }, t('pane.empty')))
+          }
+          nodes.push(manageRow(true))
+          return nodes
+        }
+        nodes.push(h('div', { key: 'heading', className: 'dsh-linux-fav-heading' }, t('pane.heading.favorites')))
+        favoriteModels.forEach(({ provider, model }, index) => { nodes.push(favoriteRow(provider, model, index)) })
+        nodes.push(manageRow(false))
+        return nodes
+      }
+      const renderManageView = () => {
+        if (!favoritesSnapshot.loaded) return [favoritesStatusNode()]
+        const nodes = [...directoryProblemNodes()]
+        if (directoryLoading) {
+          nodes.push(h('div', { key: 'directory-loading', className: 'dsh-linux-fav-status', role: 'status' }, t('pane.loading')))
+        }
+        if (groups.length === 0 && state.status === 'ready') {
+          nodes.push(h('p', { key: 'empty-catalog', className: 'dsh-linux-fav-hint' }, t('pane.emptyCatalog')))
+        }
+        nodes.push(h('div', { key: 'heading', className: 'dsh-linux-fav-heading' }, t('pane.heading.all')))
+        for (const group of groups) {
+          nodes.push(h('div', { key: `group:${group.id}`, className: 'dsh-linux-fav-heading' }, group.name))
+          for (const model of group.models) nodes.push(manageRowFor(group, model))
+        }
+        nodes.push(backRow())
+        return nodes
+      }
+      return h('div', { className: 'dsh-linux-fav-pane', ref: containerRef },
+        view === 'favorites' ? renderFavoritesView() : renderManageView())
+    }
+
     return {
       inject: ['slots', 'locale', 'sessions', 'remote', 'remote.workspaceFiles'],
       apply(ctx) {
@@ -670,11 +1120,29 @@ window.__ModuleLoader__.load({
         const compactionApi = createCompactionApi()
         const recapApi = createRecapApi()
         const recapStore = createRecapStore()
+        const modelFavorites = createModelFavoritesStore(createModelFavoritesApi())
         const readSource = createDocumentSourceReader(ctx.remote)
         ctx.locale.register(NS, { en, zh })
         ctx.locale.register(COMPACTION_NS, { en: compactionEn, zh: compactionZh })
         ctx.locale.register(DOCUMENT_NS, { en: documentEn, zh: documentZh })
         ctx.locale.register(RECAP_NS, { en: recapEn, zh: recapZh })
+        ctx.locale.register(MODEL_FAVORITES_NS, { en: modelFavoritesEn, zh: modelFavoritesZh })
+        const resolveText = (text) => (typeof ctx.locale.resolveText === 'function'
+          ? ctx.locale.resolveText(text)
+          : typeof text === 'string' ? text : text?.en ?? '')
+        const resolveSessionModelAccess = (sessionId) => {
+          const address = typeof ctx.sessions.subagentAddress === 'function'
+            ? ctx.sessions.subagentAddress(sessionId)
+            : undefined
+          if (address !== undefined && address.mode !== 'continuable') return { selectable: false, directory: null }
+          try {
+            const directories = typeof ctx.get === 'function' ? ctx.get('modelDirectories') : ctx.modelDirectories
+            const directory = directories?.directoryFor?.(sessionId) ?? null
+            return { selectable: directory !== null, directory }
+          } catch {
+            return { selectable: false, directory: null }
+          }
+        }
         const disposeCompaction = ctx.slots.inject('settings.general.group.display.item', () => ctx.slots.register({
           name: 'settings.general.group.display.item', id: 'dsh-linux-compaction', order: 50, locale: COMPACTION_NS,
           inject: () => ({ api: compactionApi }),
@@ -689,13 +1157,49 @@ window.__ModuleLoader__.load({
           name: 'conversation.input.dock', id: 'dsh-linux-recap', order: 5, locale: RECAP_NS,
           inject: () => ({ recapApi, recapStore }),
         }, RecapDock))
+        const disposeModelFavoritesLabel = ctx.slots.inject('conversation.input.model.label', () => ctx.slots.register({
+          name: 'conversation.input.model.label',
+          inject: () => ({ favorites: modelFavorites, resolveText }),
+        }, ModelFavoriteLabel))
+        const disposeModelFavoritesSummary = ctx.slots.inject('conversation.input.model.options', () => ctx.slots.register({
+          name: 'conversation.input.model.options', id: MODEL_FAVORITES_PANE_KEY, order: -10, locale: MODEL_FAVORITES_NS,
+          inject: (sessionId) => ({
+            favorites: modelFavorites,
+            selectable: resolveSessionModelAccess(sessionId).selectable,
+          }),
+        }, ModelFavoritesSummary))
+        const disposeModelFavoritesPane = ctx.slots.inject('conversation.input.model.pane', () => ctx.slots.register({
+          name: 'conversation.input.model.pane', key: MODEL_FAVORITES_PANE_KEY, locale: MODEL_FAVORITES_NS,
+          inject: (sessionId) => {
+            const access = resolveSessionModelAccess(sessionId)
+            return {
+              favorites: modelFavorites,
+              selectable: access.selectable,
+              directory: access.directory?.store ?? null,
+              loadModels: () => {
+                try { access.directory?.load?.()?.catch?.(() => {}) } catch {}
+              },
+              selectModel: (selection) => access.directory.select(selection),
+              resolveText,
+            }
+          },
+        }, ModelFavoritesPane))
         const messageActions = document.createElement('style')
         messageActions.dataset.dshLinux = 'message-actions'
         messageActions.textContent = MESSAGE_ACTIONS_CSS
         document.head.append(messageActions)
+        const modelFavoritesStyle = document.createElement('style')
+        modelFavoritesStyle.dataset.dshLinux = 'model-favorites'
+        modelFavoritesStyle.textContent = MODEL_FAVORITES_CSS
+        document.head.append(modelFavoritesStyle)
         return () => {
           messageActions.remove()
+          modelFavoritesStyle.remove()
+          modelFavorites.dispose()
           disposeCompaction(); disposeDocumentCopy(); disposeImport(); disposeRecap()
+          disposeModelFavoritesLabel()
+          disposeModelFavoritesSummary()
+          disposeModelFavoritesPane()
           recapStore.clear()
         }
       },
@@ -715,6 +1219,16 @@ window.__ModuleLoader__.load({
       _RecapLine: RecapLine,
       _recapEn: recapEn,
       _recapZh: recapZh,
+      _modelFavoritesCss: MODEL_FAVORITES_CSS,
+      _modelFavoritesEn: modelFavoritesEn,
+      _modelFavoritesZh: modelFavoritesZh,
+      _createModelFavoritesApi: createModelFavoritesApi,
+      _createModelFavoritesStore: createModelFavoritesStore,
+      _ModelFavoritesLabel: ModelFavoriteLabel,
+      _ModelFavoritesSummary: ModelFavoritesSummary,
+      _ModelFavoritesPane: ModelFavoritesPane,
+      _ModelFavoritesPaneBody: ModelFavoritesPaneBody,
+      _MODEL_FAVORITES_PANE_KEY: MODEL_FAVORITES_PANE_KEY,
     }
   },
 })

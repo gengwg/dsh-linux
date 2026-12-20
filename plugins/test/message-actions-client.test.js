@@ -43,8 +43,8 @@ test('message action rows stay visible while the client plugin runs', async () =
   const document = fakeDocument()
   const module = loadClient(document)
   const dispose = await module.apply(ctx)
-  assert.equal(document.styles.length, 1)
-  const [style] = document.styles
+  const style = document.styles.find((entry) => entry.dataset.dshLinux === 'message-actions')
+  assert.ok(style)
   assert.equal(style.tag, 'style')
   assert.equal(style.textContent, module._messageActionsCss)
   assert.match(style.textContent, /\[data-clock\]\s*\{\s*opacity:\s*1\s*!important;?\s*\}/)
