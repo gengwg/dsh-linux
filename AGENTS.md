@@ -27,5 +27,19 @@
 - Never `--no-sandbox`; keep dsh's bwrap/Landlock sandbox fail-closed;
   loopback-only listener; launch token out of argv and logs; secrets in the
   keyring.
-- Prefer plugins and profile layers over patching upstream; any local patch
-  stays small and removable, with a documented upstream removal condition.
+
+
+## Development
+
+- Prefer upstream: build on dsh's documented surfaces (`dsh web` CLI,
+  profile/bundle format, plugin compatibility preflight) and upstream's own
+  bundles and tools (standard preset, preset generator, market index
+  generator) before writing our own.
+- Raise gaps upstream first. Prefer plugins and profile layers over patching
+  upstream; keep any local patch small, tested, and removable, with a
+  documented upstream condition that retires it.
+- When an upstream release ships equivalent behavior, verify it and remove
+  our local plugin, patch, installer hooks and docs together rather than
+  keeping two implementations.
+- Never edit `runtime/node_modules/` or `vendor/` by hand; change sources and
+  reinstall/regenerate.
