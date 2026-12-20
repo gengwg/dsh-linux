@@ -8,7 +8,7 @@ import { launchApp } from '../test/support/cdp.mjs'
 import { startMockLlm } from '../test/support/mock-llm.mjs'
 import { approveImports, have, makeHome, mockProviderPatch } from '../test/support/dsh-env.mjs'
 import { clickExpr, fakeZenity, openWorkspace, sendMessage } from '../test/support/app-ui.mjs'
-import { keyringSeed } from '../test/support/keyring.mjs'
+import { keyringProbe, keyringSeed } from '../test/support/keyring.mjs'
 import settings from '../plugins/src/settings.cjs'
 
 const repo = resolve(import.meta.dirname, '..')
@@ -31,9 +31,7 @@ if (!keyringTools.every(have)) {
   throw new Error(`screenshots need ${keyringTools.join(', ')}; install xvfb dbus-x11 gnome-keyring libsecret-tools`)
 }
 
-const keyringSetup = keyringSeed(
-  'printf probe | secret-tool store --label=dsh-screenshot-probe app dsh-linux-screenshot kind probe >/dev/null && [ "$(secret-tool lookup app dsh-linux-screenshot kind probe)" = probe ] || { echo "keyring probe failed" >&2; exit 1; }',
-)
+const keyringSetup = keyringSeed(keyringProbe)
 
 const files = {
   'proj/.git/HEAD': 'ref: refs/heads/main\n',
@@ -157,11 +155,13 @@ const files = {
     await openWorkspace(page)
     await sendMessage(page, 'Plan the release')
     await page.waitFor('document.body.innerText.includes("Release checklist")', { what: 'the reply' })
-    // Upstream labels the trigger "Select model, current <name>" once a model is selected.
+    // Upstream labels the trigger "Select model, current <name>" once a model is selected;
+    // test/e2e/model-favorites.test.mjs uses the same selector.
     const trigger = `[...document.querySelectorAll('button')].find((button) => (button.getAttribute('aria-label') || '').includes('Select model'))`
     await page.waitFor(`!!(${trigger})`, { what: 'the model trigger' })
     await page.evaluate(`(${trigger}).click()`)
     await page.waitFor('!!document.querySelector("[data-model-menu]")', { what: 'the model menu' })
+    // Data hooks come from plugins/src/client.js and are exercised by test/e2e/model-favorites.test.mjs.
     const favoritesEntry = '[data-model-menu] [data-dsh-linux-favorites-count]'
     await page.waitFor(`!!document.querySelector(${JSON.stringify(favoritesEntry)})`, { what: 'the Favorite models entry' })
     await page.evaluate(`document.querySelector(${JSON.stringify(favoritesEntry)}).click()`)
