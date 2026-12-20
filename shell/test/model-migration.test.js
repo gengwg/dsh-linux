@@ -138,6 +138,16 @@ test('symlinked settings files are not rewritten', (t) => {
   assert.equal(existsSync(join(dshHome, 'settings.yaml.bak')), false)
 })
 
+test('a restored settings.yaml is left alone once the import marker exists', (t) => {
+  const dshHome = stage(t, {
+    'settings.yaml': LEGACY,
+    'settings.yaml.imported': LEGACY,
+  })
+  assert.equal(migrateImportedModelList({ dshHome, runtimeDir }), false)
+  assert.equal(readFileSync(join(dshHome, 'settings.yaml'), 'utf8'), LEGACY)
+  assert.equal(existsSync(join(dshHome, 'settings.yaml.bak')), false)
+})
+
 test('a missing legacy file or a non-patching profile is a quiet no-op', (t) => {
   const dshHome = stage(t, { 'profiles/linux/cordis.patch.yml': PROFILE })
   assert.equal(migrateImportedModelList({ dshHome, runtimeDir }), false)

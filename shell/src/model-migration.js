@@ -4,23 +4,25 @@
 // models added since then (including the app's 1214 catalog patch) disappear
 // from the picker. Drop only the OpenRouter pin while the list is still the
 // imported one; lists later edited in the profile layer are the user's.
-import { lstatSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, fchmodSync, fsyncSync, lstatSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync, writeSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { PROFILE } from './profile.js'
 
 const LEGACY_SETTINGS = 'settings.yaml'
 const IMPORTED_SETTINGS = 'settings.yaml.imported'
 
-function openrouterRoute(YAML, row) {
-  if (!YAML.isMap(row)) return undefined
-  const config = row.get('config')
-  if (!YAML.isMap(config)) return undefined
-  const providers = config.get('providers')
+function openrouterFrom(YAML, entry) {
+  if (!YAML.isMap(entry)) return undefined
+  const providers = entry.get('providers')
   if (!YAML.isMap(providers)) return undefined
   const openrouter = providers.get('openrouter')
   return YAML.isMap(openrouter) ? openrouter : undefined
+}
+
+function openrouterRoute(YAML, row) {
+  return YAML.isMap(row) ? openrouterFrom(YAML, row.get('config')) : undefined
 }
 
 function openrouterModels(YAML, doc) {
@@ -36,12 +38,7 @@ function openrouterModels(YAML, doc) {
 
 function legacyOpenrouterRoute(YAML, doc) {
   if (!YAML.isMap(doc.contents)) return undefined
-  const entry = doc.contents.get('llm-pi-ai')
-  if (!YAML.isMap(entry)) return undefined
-  const providers = entry.get('providers')
-  if (!YAML.isMap(providers)) return undefined
-  const openrouter = providers.get('openrouter')
-  return YAML.isMap(openrouter) ? openrouter : undefined
+  return openrouterFrom(YAML, doc.contents.get('llm-pi-ai'))
 }
 
 function legacyModels(YAML, text) {
@@ -52,6 +49,7 @@ function legacyModels(YAML, text) {
 }
 
 function backupOnce(path, text, mode) {
+  // The first copy before migration is the recovery point; later runs never replace it.
   try {
     writeFileSync(`${path}.bak`, text, { mode, flag: 'wx' })
   } catch (error) {
@@ -61,10 +59,20 @@ function backupOnce(path, text, mode) {
 
 function writeAtomic(path, text, mode) {
   const tmp = `${path}.${process.pid}.tmp`
+  let fd
   try {
-    writeFileSync(tmp, text, { mode })
+    try { unlinkSync(tmp) } catch (error) { if (error?.code !== 'ENOENT') throw error }
+    fd = openSync(tmp, 'w', mode)
+    fchmodSync(fd, mode)
+    writeSync(fd, text)
+    fsyncSync(fd)
+    closeSync(fd)
+    fd = undefined
     renameSync(tmp, path)
+    const dir = openSync(dirname(path), 'r')
+    try { fsyncSync(dir) } finally { closeSync(dir) }
   } catch (error) {
+    if (fd !== undefined) try { closeSync(fd) } catch {}
     try { unlinkSync(tmp) } catch (cleanup) { if (cleanup.code !== 'ENOENT') throw cleanup }
     throw error
   }
@@ -112,14 +120,18 @@ export function migrateImportedModelList({ dshHome, runtimeDir }) {
     if (error?.code !== 'ENOENT') throw error
   }
   if (settingsStat?.isFile()) {
-    const settingsText = readFileSync(settingsPath, 'utf8')
-    const doc = YAML.parseDocument(settingsText)
-    const route = doc.errors.length === 0 ? legacyOpenrouterRoute(YAML, doc) : undefined
-    if (doc.errors.length === 0 && YAML.isMap(route) && route.has('models')) {
-      backupOnce(settingsPath, settingsText, settingsStat.mode & 0o777)
-      route.delete('models')
-      writeAtomic(settingsPath, String(doc), settingsStat.mode & 0o777)
-      changed = true
+    // Only trim the file dsh is about to import; after the one-time import its
+    // .imported marker exists and a freshly restored settings.yaml is the user's.
+    if (!existsSync(join(dshHome, IMPORTED_SETTINGS))) {
+      const settingsText = readFileSync(settingsPath, 'utf8')
+      const doc = YAML.parseDocument(settingsText)
+      const route = doc.errors.length === 0 ? legacyOpenrouterRoute(YAML, doc) : undefined
+      if (doc.errors.length === 0 && YAML.isMap(route) && route.has('models')) {
+        backupOnce(settingsPath, settingsText, settingsStat.mode & 0o777)
+        route.delete('models')
+        writeAtomic(settingsPath, String(doc), settingsStat.mode & 0o777)
+        changed = true
+      }
     }
   }
 
