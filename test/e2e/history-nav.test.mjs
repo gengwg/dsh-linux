@@ -89,7 +89,9 @@ test('app: history navigation goes back and forward across sessions and panels',
             delete window.__historyNavKeySettle
             delete window.__historyNavKey
           })()`)
-        } catch {}
+        } catch (cleanupError) {
+          console.warn('history-nav: listener cleanup failed', cleanupError)
+        }
       }
     }
     const clickVisible = async (label) => {
@@ -155,13 +157,15 @@ test('app: history navigation goes back and forward across sessions and panels',
         document.body.appendChild(host)
         button.focus()
       })()`)
-      await page.waitFor(`document.activeElement?.id === ${JSON.stringify(SHADOW_WIDGET_ID)} || document.getElementById(${JSON.stringify(SHADOW_WIDGET_ID)})?.shadowRoot?.activeElement?.textContent === 'shadow widget'`, { what: 'focus inside the shadow widget', timeoutMs: WAIT_MS })
+      await page.waitFor(`document.getElementById(${JSON.stringify(SHADOW_WIDGET_ID)})?.shadowRoot?.activeElement?.textContent === 'shadow widget'`, { what: 'focus on the button inside the shadow widget', timeoutMs: WAIT_MS })
       await pressKey('Backspace')
       await expectCurrent('HISTORY-FIRST-REPLY', 'HISTORY-SECOND-REPLY')
     } finally {
       try {
         await page.evaluate(`document.getElementById(${JSON.stringify(SHADOW_WIDGET_ID)})?.remove()`)
-      } catch {}
+      } catch (cleanupError) {
+        console.warn('history-nav: shadow widget cleanup failed', cleanupError)
+      }
     }
 
     // Global panels join the same stack: session -> panel -> back -> forward.
