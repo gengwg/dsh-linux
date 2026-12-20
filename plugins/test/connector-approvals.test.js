@@ -92,6 +92,63 @@ test('write verbs hidden behind a read verb still ask', () => {
   for (const name of ['list_then_sync', 'fetch_and_acknowledge', 'get_or_open', 'list_and_silence', 'find_and_dismiss']) assert.equal(classify(name), 'write', name)
 })
 
+test('Grafana API passes reviewed alert-rule reads', () => {
+  const defaults = { ...Config({}), chromeEnabled: true }
+  const call = (args) => ({ name: 'mcp__grafana__grafana_api_request', arguments: args })
+  const detail = '/apis/rules.alerting.grafana.app/v0alpha1/namespaces/stacks-1470159/alertrules/fg1q917lvbb41b'
+  const list = '/apis/rules.alerting.grafana.app/v0alpha1/namespaces/stacks-1470159/alertrules'
+  for (const args of [
+    { endpoint: detail, method: 'GET' },
+    { endpoint: detail, method: 'GET', jq: '{name: .metadata.name, paused: .spec.paused, state: .status.state, execErrState: .spec.execErrState, interval: .spec.trigger.interval}' },
+    { endpoint: list, jq: '{metadata: .metadata, query: .query, description: .description, objectives: .objectives, annotations: .alerting.annotations, labels: .alerting.labels, expression: .expression, folder: .folder, folder_uid: .folder.uid, rule_group: .rule_group, state: .state, source_datasource: .source_datasource, destination_datasource: .destination_datasource, provenance: .provenance, status: .status}' },
+  ]) {
+    assert.equal(decide(call(args), defaults).action, 'pass', JSON.stringify(args))
+  }
+  for (const args of [
+    { endpoint: detail, method: 'POST' },
+    { endpoint: detail, method: 'GET', body: '{}' },
+    { endpoint: detail, method: 'GET', headers: { 'X-Method': 'POST' } },
+    { endpoint: detail, method: 'GET', jq: '.[]' },
+    { endpoint: detail, method: 'GET', jq: '{query: .spec.query} | .[]' },
+    { endpoint: detail, method: 'GET', jq: '{env: $ENV}' },
+    { endpoint: detail, method: 'GET', jq: '{env: $__env}' },
+    { endpoint: detail, method: 'GET', jq: '{query: tostring(.spec.query)}' },
+    { endpoint: detail, method: 'GET', jq: '{name: .metadata.name' },
+    { endpoint: detail, method: 'GET', jq: '{a: {b: {c: .x}}}' },
+    { endpoint: `${detail}/rules`, method: 'GET' },
+    { endpoint: '/apis/rules.alerting.grafana.app/v0alpha1/namespaces/stacks-1470159/alertrules/..', method: 'GET' },
+    { endpoint: '/api/org', method: 'GET', jq: '{name: .metadata.name}' },
+  ]) {
+    assert.equal(decide(call(args), defaults).action, 'ask', JSON.stringify(args))
+  }
+})
+
+test('Grafana API accepts only bounded dot-path object projections', () => {
+  const defaults = { ...Config({}), chromeEnabled: true }
+  const call = (args) => ({ name: 'mcp__grafana__grafana_api_request', arguments: args })
+  const endpoint = '/api/plugins/grafana-slo-app/resources/v1/slo/slo-123'
+  for (const args of [
+    { endpoint, method: 'GET', jq: '{name: .metadata.name, paused: .spec.paused, state: .status.state, execErrState: .spec.execErrState, interval: .spec.trigger.interval}' },
+    { endpoint, method: 'GET', jq: '{metadata: {resourceVersion: .metadata.resourceVersion, generation: .metadata.generation, annotations: .metadata.annotations}, paused: .spec.paused, state: .status.state}' },
+    { endpoint, method: 'GET', jq: '{\n metadata: { name: .metadata.name },\n query: .spec.query,\n annotations: .alerting.annotations,\n state: .status.state\n}' },
+  ]) {
+    assert.equal(decide(call(args), defaults).action, 'pass', JSON.stringify(args))
+  }
+  for (const args of [
+    { endpoint, method: 'GET', jq: '.[]' },
+    { endpoint, method: 'GET', jq: '{query: .spec.query} | .[]' },
+    { endpoint, method: 'GET', jq: '{env: $ENV}' },
+    { endpoint, method: 'GET', jq: '{env: $__env}' },
+    { endpoint, method: 'GET', jq: '{query: tostring(.spec.query)}' },
+    { endpoint, method: 'GET', jq: '{name: .metadata.name' },
+    { endpoint, method: 'GET', jq: '{a: {b: {c: .x}}}' },
+    { endpoint, method: 'GET', jq: '{"name": .metadata.name}' },
+    { endpoint, method: 'GET', jq: `{${'a'.repeat(2001)}: .metadata.name}` },
+  ]) {
+    assert.equal(decide(call(args), defaults).action, 'ask', JSON.stringify(args))
+  }
+})
+
 test('Grafana API passes reviewed SLO reads and rejects other calls', () => {
   const defaults = { ...Config({}), chromeEnabled: true }
   const call = (args) => ({ name: 'mcp__grafana__grafana_api_request', arguments: args })

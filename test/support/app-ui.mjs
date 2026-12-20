@@ -22,6 +22,18 @@ export const UI = {
   zh: { notice: '预览版说明', continue: '继续', choose: '选择工作区' },
 }
 
+export const COMPACTION_UI = {
+  // English-only: compaction-settings.test.mjs pins LANG/LANGUAGE to en_US.
+  automatic: 'Automatic compaction',
+  trigger: 'Trigger at context window',
+  headroom: 'Headroom (tokens)',
+  retain: 'Keep recent context',
+  save: 'Save changes',
+  send: 'Send message',
+  saved: 'Saved. Quit DSH with Stop tasks and quit',
+  compactedPrefix: 'Compacted ',
+}
+
 // dsh shows a one-time preview notice; it can appear before or after the
 // workspace opens, and it sits over the composer until dismissed.
 export async function dismissNotice(page, ui = UI.en) {

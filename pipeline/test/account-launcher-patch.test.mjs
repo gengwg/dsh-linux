@@ -193,6 +193,9 @@ test('development install patches only after its runtime install finishes', (t) 
     'node scripts/patch-workspace-activity-order.mjs runtime',
     'node scripts/patch-session-workspace-move.mjs runtime',
     'node scripts/patch-model-failover.mjs runtime',
+    'node scripts/patch-provider-error-classification.mjs runtime',
+    'node scripts/patch-settings-expressions.mjs runtime',
+    'node scripts/patch-openrouter-models.mjs runtime',
   ])
 })
 

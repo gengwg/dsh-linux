@@ -6,7 +6,8 @@
 // CommonJS on purpose: the bundle's !!js expressions require() it while the
 // context plugin imports it, and Node refuses require() of an ES module that
 // is still loading (ERR_REQUIRE_ESM_RACE_CONDITION).
-const { readFileSync, writeFileSync, mkdirSync, renameSync } = require('node:fs')
+const { closeSync, existsSync, fsyncSync, openSync, readFileSync, readdirSync, writeFileSync, mkdirSync, renameSync, rmdirSync, unlinkSync } = require('node:fs')
+const { randomUUID } = require('node:crypto')
 const { homedir } = require('node:os')
 const { dirname, isAbsolute, join } = require('node:path')
 
@@ -45,20 +46,140 @@ function settingsPath(env = process.env) {
 }
 
 function readSettings(env = process.env) {
-  // A hand-edited file holding null, a list or a number must not break the profile's !!js rows.
+  try { return readSettingsStrict(env) } catch (error) {
+    if (error?.code === 'ERR_SETTINGS_INVALID' || error?.code === 'ENOENT') return {}
+    throw error
+  }
+}
+
+function readSettingsStrict(env = process.env) {
+  // Writes use strict reads so malformed content is backed up rather than lost.
   let value
-  try { value = JSON.parse(readFileSync(settingsPath(env), 'utf8')) } catch { return {} }
-  return value && typeof value === 'object' && !Array.isArray(value) ? value : {}
+  try { value = JSON.parse(readFileSync(settingsPath(env), 'utf8')) }
+  catch (error) {
+    if (error?.code === 'ENOENT') return {}
+    if (error instanceof SyntaxError) {
+      const wrapped = new Error(`Unable to parse dsh-linux settings.json: ${error.message}`)
+      wrapped.code = 'ERR_SETTINGS_INVALID'
+      throw wrapped
+    }
+    throw error
+  }
+  if (value && typeof value === 'object' && !Array.isArray(value)) return value
+  const error = new Error('dsh-linux settings.json must contain a JSON object')
+  error.code = 'ERR_SETTINGS_INVALID'
+  throw error
+}
+
+const SETTINGS_LOCK_WAIT_ARRAY = new Int32Array(new SharedArrayBuffer(4))
+
+function acquireSettingsLock(path, writeOwner = (owner, token) => writeFileSync(owner, token, { mode: 0o600 })) {
+  // Atomics.wait blocks this thread. Settings writes run off the request path
+  // (the Host's route calls are serialized by the fetch registry), so the
+  // bounded ~1s retry budget is acceptable; keep writeSettings off hot paths.
+  const lockPath = `${path}.lock`
+  const ownerPath = join(lockPath, 'owner')
+  for (let attempt = 0; attempt < SETTINGS_LOCK_ATTEMPTS; attempt++) {
+    const tempPath = `${lockPath}.${process.pid}.${randomUUID()}.tmp`
+    const tempOwnerPath = join(tempPath, 'owner')
+    const token = `${process.pid}:${randomUUID()}`
+    const cleanupTemp = () => {
+      try { unlinkSync(tempOwnerPath) } catch {}
+      try { rmdirSync(tempPath) } catch {}
+    }
+    let tempCreated = false
+    try {
+      mkdirSync(tempPath, { mode: 0o700 })
+      tempCreated = true
+      writeOwner(tempOwnerPath, token)
+      if (!existsSync(lockPath)) {
+        renameSync(tempPath, lockPath)
+        return () => {
+          try {
+            if (readFileSync(ownerPath, 'utf8') === token) {
+              unlinkSync(ownerPath)
+              rmdirSync(lockPath)
+            }
+          } catch (error) {
+            if (error?.code !== 'ENOENT') console.warn('dsh-linux: settings lock cleanup failed')
+          }
+        }
+      }
+      cleanupTemp()
+    } catch (error) {
+      if (tempCreated) cleanupTemp()
+      if (error?.code !== 'EEXIST' && error?.code !== 'ENOTEMPTY') throw error
+    }
+    Atomics.wait(SETTINGS_LOCK_WAIT_ARRAY, 0, 0, Math.min(2 ** attempt, SETTINGS_LOCK_WAIT_CAP_MS))
+  }
+  throw new Error('settings.json.lock is held by another writer or a crashed writer; after confirming no writer is running, remove it and retry')
+}
+
+let corruptBackupSequence = 0
+function backupCorruptSettings(path) {
+  const backup = `${path}.corrupt-${Date.now()}-${++corruptBackupSequence}-${randomUUID()}`
+  const tmp = `${backup}.tmp`
+  try {
+    const fd = openSync(tmp, 'w', 0o600)
+    try {
+      writeFileSync(fd, readFileSync(path))
+      fsyncSync(fd)
+    } finally { closeSync(fd) }
+    renameSync(tmp, backup)
+  } catch (error) {
+    try { unlinkSync(tmp) } catch {}
+    throw error
+  }
+  const directory = openSync(dirname(path), 'r')
+  try { fsyncSync(directory) } finally { closeSync(directory) }
+  const MAX_CORRUPT_BACKUPS = 3 // Keep three recovery copies, then discard older ones.
+  const CORRUPT_BACKUP = /^settings\.json\.corrupt-(\d+)-(\d+)-/
+  const backups = readdirSync(dirname(path))
+    .filter((file) => file.startsWith('settings.json.corrupt-'))
+    .sort((a, b) => {
+      const am = CORRUPT_BACKUP.exec(a)
+      const bm = CORRUPT_BACKUP.exec(b)
+      if (am && bm) return Number(am[1]) - Number(bm[1]) || Number(am[2]) - Number(bm[2])
+      if (am) return -1
+      if (bm) return 1
+      return a < b ? -1 : a > b ? 1 : 0
+    })
+  for (const file of backups.slice(0, Math.max(0, backups.length - MAX_CORRUPT_BACKUPS))) {
+    try { unlinkSync(join(dirname(path), file)) } catch (error) { if (error?.code !== 'ENOENT') throw error }
+  }
+  // This shared module has no Cordis logger; the shell and Host both use console.warn.
+  console.warn(`dsh-linux: moved unreadable settings.json to ${backup}; other settings were reset and must be recovered from that file`)
 }
 
 function writeSettings(change, env = process.env) {
   const path = settingsPath(env)
-  const next = { ...readSettings(env), ...change }
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
-  const tmp = `${path}.${process.pid}.tmp`
-  writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 })
-  renameSync(tmp, path)
-  return next
+  const release = acquireSettingsLock(path)
+  try {
+    let current
+    try { current = readSettingsStrict(env) }
+    catch (error) {
+      if (error?.code !== 'ERR_SETTINGS_INVALID') throw error
+      backupCorruptSettings(path)
+      current = {}
+    }
+    const next = { ...current, ...change }
+    const tmp = `${path}.${process.pid}.${randomUUID()}.tmp`
+    try {
+      const fd = openSync(tmp, 'w', 0o600)
+      try {
+        writeFileSync(fd, `${JSON.stringify(next, null, 2)}\n`)
+        fsyncSync(fd)
+      } finally { closeSync(fd) }
+      renameSync(tmp, path)
+      const directory = openSync(dirname(path), 'r')
+      try { fsyncSync(directory) } finally { closeSync(directory) }
+    } catch (error) {
+      try { unlinkSync(tmp) } catch {}
+      throw error
+    }
+    return next
+  } finally { release() }
 }
 
 /** A local Ollama server's OpenAI-compatible route, serving the chosen model. */
@@ -78,6 +199,72 @@ function llmProviders(env = process.env) {
 function defaultModel(env = process.env) {
   const m = readSettings(env).defaultModel
   return m && typeof m.provider === 'string' && typeof m.model === 'string' ? m : DEFAULT_MODEL
+}
+
+const DEFAULT_COMPACTION_SETTINGS = Object.freeze({ auto: true, thresholdRatio: 0.75, headroomTokens: 65536, retainRatio: 0.16 })
+const COMPACTION_FIELDS = ['auto', 'thresholdRatio', 'headroomTokens', 'retainRatio']
+const MAX_HEADROOM_TOKENS = 1_000_000
+class CompactionSettingsValidationError extends TypeError {}
+const SETTINGS_LOCK_ATTEMPTS = 10
+const SETTINGS_LOCK_WAIT_CAP_MS = 50
+// Lock conflicts fail closed; another writer's lock is never reclaimed.
+const lastCompactionWarnings = new Map()
+
+function validateCompactionSettings(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new CompactionSettingsValidationError('compaction settings must be an object')
+  const keys = Object.keys(value)
+  if (keys.length !== COMPACTION_FIELDS.length || COMPACTION_FIELDS.some((key) => !Object.hasOwn(value, key))) {
+    throw new CompactionSettingsValidationError(`compaction settings must contain exactly ${COMPACTION_FIELDS.join(', ')}`)
+  }
+  for (const key of keys) if (!COMPACTION_FIELDS.includes(key)) throw new CompactionSettingsValidationError(`unknown compaction setting "${key}"`)
+  if (typeof value.auto !== 'boolean') throw new CompactionSettingsValidationError('compaction auto must be a boolean')
+  for (const key of ['thresholdRatio', 'retainRatio']) {
+    if (typeof value[key] !== 'number' || !Number.isFinite(value[key]) || value[key] <= 0 || value[key] > 1) {
+      throw new CompactionSettingsValidationError(`compaction ${key} must be a number in (0, 1]`)
+    }
+  }
+  if (!Number.isSafeInteger(value.headroomTokens) || value.headroomTokens < 1 || value.headroomTokens > MAX_HEADROOM_TOKENS) {
+    throw new CompactionSettingsValidationError('compaction headroomTokens must be a positive integer no greater than 1000000')
+  }
+  if (value.retainRatio >= value.thresholdRatio) throw new CompactionSettingsValidationError('compaction retainRatio must be less than thresholdRatio')
+  return {
+    auto: value.auto,
+    thresholdRatio: value.thresholdRatio,
+    headroomTokens: value.headroomTokens,
+    retainRatio: value.retainRatio,
+  }
+}
+
+function compactionSettingsStatus(env = process.env, { onInvalid } = {}) {
+  try {
+    const stored = readSettingsStrict(env).compaction
+    const valid = validateCompactionSettings(stored === undefined ? DEFAULT_COMPACTION_SETTINGS : stored)
+    lastCompactionWarnings.delete(settingsPath(env))
+    return { ...valid, invalid: false }
+  }
+  catch (error) {
+    const invalid = error instanceof CompactionSettingsValidationError || error?.code === 'ERR_SETTINGS_INVALID'
+    if (!invalid) throw error
+    const message = 'dsh-linux: invalid compaction settings, using defaults'
+    if (onInvalid) onInvalid(message)
+    else if (lastCompactionWarnings.get(settingsPath(env)) !== message) {
+      lastCompactionWarnings.set(settingsPath(env), message)
+      console.warn(message)
+    }
+    return { ...DEFAULT_COMPACTION_SETTINGS, auto: false, invalid: true, warning: 'Invalid stored compaction settings; automatic compaction is disabled until you save a valid policy.' }
+  }
+}
+
+function compactionSettings(env = process.env, options = {}) {
+  // Callers that need to surface invalid policy should use compactionSettingsStatus().
+  const status = compactionSettingsStatus(env, options)
+  return { auto: status.auto, thresholdRatio: status.thresholdRatio, headroomTokens: status.headroomTokens, retainRatio: status.retainRatio }
+}
+
+function writeCompactionSettings(value, env = process.env) {
+  const candidate = validateCompactionSettings(value)
+  writeSettings({ compaction: candidate }, env)
+  return candidate
 }
 
 // ssh host names as ~/.ssh/config knows them; never an option.
@@ -114,4 +301,4 @@ function grafanaUrl(value) {
   return url.href.replace(/\/+$/, '')
 }
 
-module.exports = { grafanaUrl, isHostName, oncallSettings, PROVIDERS, DEFAULT_MODEL, detectProvider, settingsPath, readSettings, writeSettings, ollamaRoute, llmProviders, defaultModel }
+module.exports = { grafanaUrl, isHostName, oncallSettings, PROVIDERS, DEFAULT_MODEL, detectProvider, settingsPath, readSettings, writeSettings, ollamaRoute, llmProviders, defaultModel, DEFAULT_COMPACTION_SETTINGS, compactionSettings, compactionSettingsStatus, validateCompactionSettings, writeCompactionSettings, CompactionSettingsValidationError, acquireSettingsLock }
