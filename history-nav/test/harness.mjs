@@ -1,12 +1,7 @@
 // Loads client.js the way DSH's module system does (window.__ModuleLoader__),
 // with fake observables, navigation services, and window key listeners.
 import { readFileSync } from 'node:fs'
-import { afterEach, beforeEach } from 'node:test'
 import { runInNewContext } from 'node:vm'
-
-let originalDocument
-beforeEach(() => { originalDocument = globalThis.document })
-afterEach(() => { globalThis.document = originalDocument })
 
 // Test-only: evaluates the local client.js source as DSH's loader does.
 // Never used in production code.
@@ -23,8 +18,8 @@ export function loadClient(window, extras = {}) {
 }
 
 /**
- * Callers dispose() in try/finally; the module's afterEach also restores the
- * previous document defensively so a failed assertion cannot leak it.
+ * Callers must dispose() in try/finally; dispose() and apply failures restore
+ * the previous document.
  * @param {object} o
  * @param {string[]} o.sessions - session ids in the catalog.
  * @param {string} o.current - session retained by the main view.
@@ -57,6 +52,9 @@ export function setup({
   let archivedIds = new Set(archived)
   let failSnapshot = false
   let failSlots = false
+  let failOpenNow = failOpen
+  let failSelectPanelNow = failSelectPanel
+  let failOpenAfterNow = failOpenAfter
   const registeredPanels = [...panels]
 
   const sessionSnapshot = () => {
@@ -124,7 +122,7 @@ export function setup({
         selectPanel(id) {
           panelCalls.push(id)
           if (id !== null && !registeredPanels.includes(id)) throw new Error(`layout.selectPanel: main panel "${id}" is not registered`)
-          if (id !== null && failSelectPanel) throw new Error('layout.selectPanel failed')
+          if (id !== null && failSelectPanelNow) throw new Error('layout.selectPanel failed')
           if (id !== panelId) {
             panelId = id
             notifyPanel()
@@ -141,7 +139,7 @@ export function setup({
       uiWorkspace: {
         openSession(id) {
           openCalls += 1
-          if (failOpen || openCalls > failOpenAfter) throw new Error('open failed')
+          if (failOpenNow || openCalls > failOpenAfterNow) throw new Error('open failed')
           opened.push(['session', id])
           setLocation({ sessionId: id, panelId: null })
         },
@@ -205,6 +203,11 @@ export function setup({
     setMenuOpen(value) { menu = value },
     setSnapshotError(value) { failSnapshot = value },
     setSlotsError(value) { failSlots = value },
+    setFailures(next = {}) {
+      if ('failOpen' in next) failOpenNow = next.failOpen
+      if ('failSelectPanel' in next) failSelectPanelNow = next.failSelectPanel
+      if ('failOpenAfter' in next) failOpenAfterNow = next.failOpenAfter
+    },
     opened,
     panelCalls,
     listeners,

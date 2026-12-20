@@ -300,6 +300,31 @@ test('when rollback fails, the reached location becomes a new entry', async () =
   } finally { s.dispose() }
 })
 
+test('rollback failure keeps the forward branch reachable', async () => {
+  const s = setup({ sessions: ['a', 'b', 'c'], current: 'a', failSelectPanel: true, failOpenAfter: 2 })
+  try {
+    await s.flush()
+    s.selectPanel('plugins')
+    await s.flush()
+    s.openSession('b')
+    await s.flush()
+    s.openSession('c')
+    await s.flush()
+
+    assert.equal(s.press('ArrowLeft'), true)
+    await s.flush()
+    assert.deepEqual(s.opened.at(-1), ['session', 'b'])
+
+    assert.equal(s.press('ArrowLeft'), true)
+    assert.deepEqual(s.opened.at(-1), ['session', 'a'])
+    await s.flush()
+
+    s.setFailures({ failOpen: false, failSelectPanel: false, failOpenAfter: Infinity })
+    assert.equal(s.press('ArrowRight'), true)
+    assert.deepEqual(s.opened.at(-1), ['session', 'c'])
+  } finally { s.dispose() }
+})
+
 test('navigation stops at both ends without preventing the default key action', async () => {
   const s = setup({ sessions: ['a', 'b'], current: 'a' })
   try {

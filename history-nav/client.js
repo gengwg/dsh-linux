@@ -29,21 +29,21 @@ window.__ModuleLoader__.load({
     // Lookup was transiently unavailable; keep the entry and move past it.
     const SKIP = Symbol('skip')
 
+    // Apple platforms bind Option+Arrow to word movement in editable fields,
+    // so Alt+Arrow must yield there; Linux and Windows have no such default.
+    const applePlatform = (() => {
+      if (typeof navigator === 'undefined') return false
+      const platform = navigator.userAgentData?.platform ?? navigator.platform
+      return typeof platform === 'string' && /mac|ipod|iphone|ipad/i.test(platform)
+    })()
+
     function entryKey(entry) {
       return `${entry.panelId ?? ''}|${entry.sessionId ?? ''}`
     }
 
-    // Apple platforms bind Option+Arrow to word movement in editable fields,
-    // so Alt+Arrow must yield there; Linux and Windows have no such default.
-    function isApplePlatform() {
-      if (typeof navigator === 'undefined') return false
-      const platform = navigator.userAgentData?.platform ?? navigator.platform
-      return typeof platform === 'string' && /mac|ipod|iphone|ipad/i.test(platform)
-    }
-
     function apply(ctx) {
       const entries = []
-      const lookupFailures = new WeakMap()
+      const lookupFailures = new Map()
       const warned = new Set()
       let index = -1
       let applying = false
@@ -82,14 +82,20 @@ window.__ModuleLoader__.load({
         return location.panelId !== null || location.sessionId !== null
       }
 
+      function removeEntries(start, count) {
+        const removed = entries.splice(start, count)
+        for (const entry of removed) lookupFailures.delete(entryKey(entry))
+        return removed.length
+      }
+
       function pushCurrent() {
         const location = readLocation()
         if (!hasLocation(location)) return
         const top = entries[index]
         if (top !== undefined && entryKey(top) === entryKey(location)) return
-        entries.length = index + 1
+        removeEntries(index + 1, entries.length - index - 1)
         entries.push(location)
-        if (entries.length > MAX_ENTRIES) entries.splice(0, entries.length - MAX_ENTRIES)
+        if (entries.length > MAX_ENTRIES) removeEntries(0, entries.length - MAX_ENTRIES)
         index = entries.length - 1
       }
 
@@ -177,13 +183,17 @@ window.__ModuleLoader__.load({
             partial = readLocation()
           }
           if (hasLocation(partial) && entryKey(partial) !== entryKey(before)) {
-            // Rollback failed too; record that actual location as a new entry
-            // instead of silently leaving the stack out of sync.
-            const top = entries[index]
-            if (top === undefined || entryKey(top) !== entryKey(partial)) {
-              entries.length = index + 1
-              entries.push(partial)
-              index = entries.length - 1
+            // Rollback failed too; record the actual landing right after the
+            // current entry while keeping any existing forward branch intact.
+            const next = entries[index + 1]
+            lookupFailures.delete(entryKey(partial))
+            if (next === undefined || entryKey(next) !== entryKey(partial)) {
+              let inserted = index + 1
+              entries.splice(inserted, 0, partial)
+              if (entries.length > MAX_ENTRIES) inserted -= removeEntries(0, entries.length - MAX_ENTRIES)
+              index = inserted
+            } else {
+              index += 1
             }
             return RESYNCED
           }
@@ -203,25 +213,26 @@ window.__ModuleLoader__.load({
         let target = index + direction
         while (target >= 0 && target < entries.length) {
           const entry = entries[target]
+          const key = entryKey(entry)
           const applied = applyEntry(entry, target)
           if (applied === true) {
-            lookupFailures.delete(entry)
+            lookupFailures.delete(key)
             index = target
             return true
           }
           if (applied === RESYNCED) return true
           if (applied === SKIP) {
-            const failures = (lookupFailures.get(entry) ?? 0) + 1
+            const failures = (lookupFailures.get(key) ?? 0) + 1
             if (failures < MAX_LOOKUP_FAILURES) {
-              lookupFailures.set(entry, failures)
+              lookupFailures.set(key, failures)
               target += direction
               continue
             }
-            lookupFailures.delete(entry)
+            lookupFailures.delete(key)
           } else {
-            lookupFailures.delete(entry)
+            lookupFailures.delete(key)
           }
-          entries.splice(target, 1)
+          removeEntries(target, 1)
           if (target < index) index -= 1
           if (direction < 0) target -= 1
         }
@@ -259,7 +270,7 @@ window.__ModuleLoader__.load({
         let direction
         if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
           if (!event.altKey || event.shiftKey) return
-          if (isApplePlatform() && editingEvent(event)) return
+          if (applePlatform && editingEvent(event)) return
           direction = event.key === 'ArrowLeft' ? -1 : 1
         } else if (event.key === 'Backspace') {
           if (event.altKey || event.shiftKey) return
@@ -268,7 +279,8 @@ window.__ModuleLoader__.load({
         } else {
           return
         }
-        // Only inspect open menus for keys this listener could handle.
+        // Overlay detection runs only after key-shape filtering so unrelated
+        // keys never trigger the menu DOM scan.
         if (inOverlay(event)) return
         let handled = false
         try {
