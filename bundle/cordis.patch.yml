@@ -56,6 +56,10 @@
     - id: dsh-linux-rename-command
       name: dsh-linux-plugins/rename-command
 
+    # /recap and the away recap strip summarize the session in one short line.
+    - id: dsh-linux-recap
+      name: dsh-linux-plugins/recap
+
     # File tools refuse credential locations (~/.ssh, keyrings, CLI tokens; the
     # list is in dsh-linux-plugins/secret-paths.cjs). The sandbox row below
     # hides the same paths from commands.
