@@ -127,3 +127,19 @@ test('a parent expression with secret descendants rejects the edit', async (t) =
     value: 7,
   }), /Cannot edit beneath a !!js expression with secret fields/)
 })
+
+test('a secret inside a union or tuple wrapper still rejects an edit beneath an expression', async (t) => {
+  for (const wrapper of [
+    z.union([z.object({ apiKey: z.string().role('secret') }), z.string()]),
+    z.tuple([z.object({ apiKey: z.string().role('secret') })]),
+  ]) {
+    const schema = z.object({ auth: wrapper, maxUses: z.number() }).volatile()
+    await assert.rejects(mutate(t, {
+      schema,
+      raw: { __jsExpr: 'wholeConfig' },
+      scope: { wholeConfig: { auth: { apiKey: 'sk-must-not-be-written' }, maxUses: 5 } },
+      path: ['maxUses'],
+      value: 7,
+    }), /Cannot edit beneath a !!js expression with secret fields/)
+  }
+})
