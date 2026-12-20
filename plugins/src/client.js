@@ -615,6 +615,8 @@ window.__ModuleLoader__.load({
 
     function RecapDock({ sessionId, useSession, recapApi, recapStore, t }) {
       const running = useSession((snapshot) => snapshot.running)
+      const runningRef = React.useRef(running)
+      runningRef.current = running
       const [recap, setRecap] = React.useState(null)
       const controllerRef = React.useRef(null)
       React.useEffect(() => {
@@ -622,6 +624,7 @@ window.__ModuleLoader__.load({
         const controller = createRecapController({
           api: recapApi, sessionId, store: recapStore, onRecap: setRecap,
         })
+        controller.setRunning(runningRef.current)
         controllerRef.current = controller
         return () => {
           controller.dispose()

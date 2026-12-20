@@ -92,6 +92,7 @@ test('recap output is one normalized line capped at a word boundary', () => {
   assert.equal(normalizeRecap(' **recap:** "We are testing the build." '), 'We are testing the build.')
   assert.equal(normalizeRecap('```\nSummary: done\n```'), 'done')
   assert.equal(normalizeRecap('  multiple\n\nlines  '), 'multiple lines')
+  assert.equal(normalizeRecap('回顾：我们正在测试。'), '我们正在测试。')
   assert.equal(normalizeRecap(null), '')
   const long = Array.from({ length: 80 }, (_, index) => `word${index}`).join(' ')
   const capped = normalizeRecap(long, 40)
@@ -203,6 +204,11 @@ test('the automatic recap route dedupes markers and validates input', async () =
 
   const duplicate = await fetch(jsonRequest({ sessionId: 'one', auto: true, lastMarker: 2 }))
   assert.equal(duplicate.status, 204)
+  assert.equal(llmCalls.length, 1)
+
+  const cached = await fetch(jsonRequest({ sessionId: 'one', auto: true, lastMarker: 999 }))
+  assert.equal(cached.status, 200)
+  assert.deepEqual(await cached.json(), { recap: 'One turn summarized.', marker: 2 })
   assert.equal(llmCalls.length, 1)
 
   assert.equal((await fetch(jsonRequest({ sessionId: 'missing', auto: true }))).status, 404)

@@ -106,7 +106,7 @@ export function normalizeRecap(raw, maxChars = RECAP_LIMITS.maxChars) {
   text = text.replace(/^```[^\n]*\n?/u, '').replace(/\n?```$/u, '')
   text = text.replace(/\s+/gu, ' ').trim()
   text = text.replace(/^[-*•]\s*/u, '')
-  text = text.replace(/^(?:\*{1,2})?(?:recap|summary)\s*[:：]\s*(?:\*{1,2})?\s*/iu, '')
+  text = text.replace(/^(?:\*{1,2})?(?:recap|summary|回顾)\s*[:：]\s*(?:\*{1,2})?\s*/iu, '')
   text = text.replace(/^["'`“”‘’](.*)["'`“”‘’]$/su, '$1').trim()
   text = text.replace(/\*\*(.+?)\*\*/gu, '$1').replace(/`([^`]+)`/gu, '$1')
   if (text.length > maxChars) {
@@ -159,9 +159,8 @@ const leastEffort = (controls, model) => {
 export async function generateRecap(deps, options) {
   const seams = deps.seams ?? DEFAULT_SEAMS
   const limits = options.limits ?? RECAP_LIMITS
-  let budget
   try {
-    budget = seams.deadline(options.signal, limits.timeoutMs, 'RECAP_TIMEOUT')
+    using budget = seams.deadline(options.signal, limits.timeoutMs, 'RECAP_TIMEOUT')
     const call = await deps.llm.prepareCall({
       ...options.route,
       maxTokens: limits.maxOutputTokens,
@@ -198,9 +197,6 @@ export async function generateRecap(deps, options) {
   } catch (error) {
     if (typeof error?.code === 'string' && error.code !== '') return { ok: false, reason: error.code }
     return { ok: false, reason: error?.name === 'AbortError' ? 'aborted' : 'error' }
-  } finally {
-    const dispose = budget?.[Symbol.dispose]
-    if (typeof dispose === 'function') dispose.call(budget)
   }
 }
 
@@ -234,6 +230,13 @@ export async function runRecapCommand(ctx, invocation) {
 }
 
 export function createRecapFetch({ sessions, llm, logger, limits = RECAP_LIMITS } = {}) {
+  const cached = new Map()
+  const inflight = new Set()
+  const remember = (sessionId, marker, recap) => {
+    cached.delete(sessionId)
+    cached.set(sessionId, { marker, recap })
+    if (cached.size > 100) cached.delete(cached.keys().next().value)
+  }
   return async (request) => {
     try {
       const path = new URL(request.url).pathname
@@ -250,23 +253,34 @@ export function createRecapFetch({ sessions, llm, logger, limits = RECAP_LIMITS 
       if (body.auto === true && Number.isInteger(body.lastMarker) && body.lastMarker === context.marker) {
         return new Response(null, { status: 204 })
       }
+      const prior = cached.get(session.id)
+      if (prior?.marker === context.marker) {
+        return json({ recap: prior.recap, marker: context.marker })
+      }
       if (context.transcript === '') return new Response(null, { status: 204 })
       const route = resolveRecapRoute(session)
       if (route === undefined) return new Response(null, { status: 204 })
-      const result = await generateRecap({ llm }, {
-        route,
-        transcript: context.transcript,
-        sessionId: session.id,
-        signal: request.signal,
-        limits,
-      })
-      if (!result.ok) {
-        if (result.reason !== 'aborted' && result.reason !== 'RECAP_TIMEOUT') {
-          logger?.warn?.(`dsh-linux recap skipped: ${result.reason}`)
+      if (inflight.has(session.id)) return new Response(null, { status: 204 })
+      inflight.add(session.id)
+      try {
+        const result = await generateRecap({ llm }, {
+          route,
+          transcript: context.transcript,
+          sessionId: session.id,
+          signal: request.signal,
+          limits,
+        })
+        if (!result.ok) {
+          if (result.reason !== 'aborted' && result.reason !== 'RECAP_TIMEOUT') {
+            logger?.warn?.(`dsh-linux recap skipped: ${result.reason}`)
+          }
+          return new Response(null, { status: 204 })
         }
-        return new Response(null, { status: 204 })
+        remember(session.id, context.marker, result.recap)
+        return json({ recap: result.recap, marker: context.marker })
+      } finally {
+        inflight.delete(session.id)
       }
-      return json({ recap: result.recap, marker: context.marker })
     } catch (error) {
       if (error instanceof HttpError) return json({ error: error.message }, error.status)
       if (error?.name === 'AbortError') return new Response(null, { status: 204 })
@@ -288,6 +302,8 @@ export function apply(ctx) {
     recordInput: false,
     handler: (invocation) => runRecapCommand(ctx, invocation),
   }), 'dsh-linux-recap: command')
+  // Exact connection.fetch routes accept owner Peers only, so only the local
+  // app (or its signed-in owner) can ask for a session recap.
   ctx.effect(() => ctx.connection.fetch.register({
     path: RECAP_PATH,
     methods: ['POST'],
