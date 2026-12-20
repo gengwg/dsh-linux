@@ -13,7 +13,7 @@ import {
 } from './settings.js'
 
 export const name = 'dsh-linux-prompt-suggestion'
-export const inject = ['connection', 'llm', 'sessions']
+export const inject = ['connection', 'llm', 'sessions', 'agents']
 
 export const PROMPT_SUGGESTION_SETTINGS_PATH = '/api/dsh-linux-settings/prompt-suggestion'
 export const PROMPT_SUGGESTION_PATH = '/api/dsh-linux-prompt-suggestion'
@@ -301,7 +301,7 @@ export function apply(ctx) {
   const suggestionFetch = createPromptSuggestionFetch({
     sessions: ctx.sessions,
     llm: ctx.llm,
-    agents: ctx.get('agents'),
+    agents: ctx.agents,
     logger: ctx.logger,
   })
   ctx.effect(() => ctx.connection.fetch.register({
