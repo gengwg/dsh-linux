@@ -150,7 +150,8 @@ test('worktree base patch rejects upstream drift without partial writes', (t) =>
   writeFileSync(changed, readFileSync(changed, 'utf8').replace('  private editableWorktree(session: Session): ForgeWorktreeState {', '  private changedEditableWorktree(session: Session): ForgeWorktreeState {'))
   const before = snapshot(runtime)
   assert.throws(() => patchWorktreeBase(runtime), /default worktree base method anchor not found/)
-  assert.throws(() => patchWorktreeBase(runtime), /0\.3\.0-rc\.4/)
+  const version = JSON.parse(readFileSync(join(runtime, PACKAGE, 'package.json'), 'utf8')).version
+  assert.throws(() => patchWorktreeBase(runtime), new RegExp(version.replace(/\./g, '\\.')))
   assert.deepEqual(snapshot(runtime), before)
 })
 

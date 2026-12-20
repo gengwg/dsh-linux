@@ -31,7 +31,7 @@ function canonicalPath(value, env) {
   const trimmed = value.trim()
   if (trimmed === '') return null
   const absolute = resolve(expandHome(trimmed, env))
-  try { return realpathSync(absolute) } catch { return absolute }
+  try { return realpathSync(absolute) } catch { return null }
 }
 
 /** Full ref of a configured base: a local branch name, or a full local/remote-tracking ref. */

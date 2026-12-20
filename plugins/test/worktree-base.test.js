@@ -57,6 +57,9 @@ test('worktreeBase maps a repository path, including ~ and symlinks, to a branch
   const link = join(home, 'projects', 'link')
   symlinkSync(repo, link)
   assert.equal(worktreeBaseRef({ worktreeBase: { [link]: 'main' } }, realpathSync(repo), env), 'refs/heads/main')
+  const broken = join(home, 'projects', 'broken')
+  symlinkSync(join(home, 'projects', 'missing'), broken)
+  assert.equal(worktreeBaseRef({ worktreeBase: { [broken]: 'main' } }, repo, env), null)
 })
 
 test('the service reads settings on every request and checks local base branches', async (t) => {
