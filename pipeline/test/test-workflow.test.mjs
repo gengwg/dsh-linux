@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import { createRequire } from 'node:module'
 
 const repo = resolve(import.meta.dirname, '../..')
@@ -73,7 +73,7 @@ function spawnSyncCalls(source) {
 
 function upgradeSpawnTimeouts(source) {
   return spawnSyncCalls(source)
-    .filter((call) => call.args.includes('pipeline/upgrade.mjs'))
+    .filter((call) => call.args.includes('upgrade.mjs'))
     .map((call) => call.timeout)
 }
 
@@ -123,6 +123,11 @@ test('upgrade spawn timeout extraction handles nested delimiters and strings', (
   assert.deepEqual(upgradeSpawnTimeouts(source), ['60_000'])
 })
 
+test('upgrade spawn timeout extraction handles split path segments', () => {
+  const source = "spawnSync(process.execPath, [join(tree, 'pipeline', 'upgrade.mjs')], { timeout: 60_000 })"
+  assert.deepEqual(upgradeSpawnTimeouts(source), ['60_000'])
+})
+
 test('upgrade spawn timeout extraction ignores timeout text in nested env strings', () => {
   const source = `
     spawnSync(process.execPath, ['pipeline/upgrade.mjs'], {
@@ -150,7 +155,7 @@ test('each upgrade.mjs spawn has a literal timeout within the npm runner timeout
   const runner = Number(runnerMatch[1])
   const testDir = join(repo, 'pipeline/test')
   // This guard's own spawn strings are focused fixtures, not executable call sites.
-  const files = readdirSync(testDir).filter((file) => file.endsWith('.test.mjs') && file !== 'test-workflow.test.mjs')
+  const files = readdirSync(testDir).filter((file) => file.endsWith('.test.mjs') && file !== basename(import.meta.filename))
   const calls = files.flatMap((file) => {
     const source = readFileSync(join(testDir, file), 'utf8')
     return upgradeSpawnTimeouts(source).map((timeout) => ({ file, timeout }))
