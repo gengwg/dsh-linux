@@ -622,10 +622,15 @@ window.__ModuleLoader__.load({
       React.useEffect(() => {
         setRecap(null)
         const controller = createRecapController({
-          api: recapApi, sessionId, store: recapStore, onRecap: setRecap,
+          api: recapApi,
+          sessionId,
+          store: recapStore,
+          onRecap: (next) => {
+            if (controllerRef.current === controller) setRecap(next)
+          },
         })
-        controller.setRunning(runningRef.current)
         controllerRef.current = controller
+        controller.setRunning(runningRef.current)
         return () => {
           controller.dispose()
           controllerRef.current = null

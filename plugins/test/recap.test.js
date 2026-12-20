@@ -42,11 +42,12 @@ function fakeLlm(text = 'recap from model', seen = []) {
   }
 }
 
-function jsonRequest(body, method = 'POST', path = RECAP_PATH) {
+function jsonRequest(body, method = 'POST', path = RECAP_PATH, signal) {
   return new Request(`http://localhost${path}`, {
     method,
     headers: { 'content-type': 'application/json' },
     ...(method === 'GET' ? {} : { body: JSON.stringify(body) }),
+    ...(signal === undefined ? {} : { signal }),
   })
 }
 
@@ -313,6 +314,48 @@ test('a newer marker waits for an in-flight recap and then refreshes', async () 
   assert.equal(secondResponse.status, 200)
   assert.deepEqual(await secondResponse.json(), { recap: 'Second recap.', marker: 5 })
   assert.equal(calls, 2)
+})
+
+test('aborting one caller does not cancel a shared recap', async () => {
+  const session = sessionWith([
+    userEvent(0, 'one'), assistantEvent(1, [{ type: 'text', text: 'ok' }]), turnEnd(2),
+  ], { id: 'one' })
+  let release
+  let started
+  const startedPromise = new Promise((resolve) => { started = resolve })
+  const gate = new Promise((resolve) => { release = resolve })
+  let calls = 0
+  const fetch = createRecapFetch({
+    sessions: { get: () => session },
+    llm: {
+      async prepareCall(config) {
+        calls += 1
+        return {
+          config,
+          async *stream() {
+            started()
+            await gate
+            yield { type: 'text-delta', index: 0, text: 'Shared recap.' }
+            yield { type: 'finish', reason: { kind: 'stop' } }
+          },
+        }
+      },
+    },
+    logger: { warn() {} },
+  })
+  const abort = new AbortController()
+  const first = fetch(jsonRequest({ sessionId: 'one', auto: true }, 'POST', RECAP_PATH, abort.signal))
+  await startedPromise
+  const second = fetch(jsonRequest({ sessionId: 'one', auto: true }))
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  abort.abort()
+  const firstResponse = await first
+  assert.equal(firstResponse.status, 204)
+  release()
+  const secondResponse = await second
+  assert.equal(secondResponse.status, 200)
+  assert.deepEqual(await secondResponse.json(), { recap: 'Shared recap.', marker: 2 })
+  assert.equal(calls, 1)
 })
 
 test('concurrent automatic requests share one model call', async () => {
