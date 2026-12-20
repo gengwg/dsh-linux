@@ -99,3 +99,76 @@ test('app: OpenRouter 1214 is available and model edits Apply', { skip }, async 
     h.cleanup()
   }
 })
+
+test('app: a legacy settings.yaml model pin is migrated before the catalog loads', { skip }, async () => {
+  const h = makeHome({ bundles: BUNDLES, files: { 'proj/README.md': 'hello\n' } })
+  mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
+  writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true, providers: ['openrouter'] }))
+  writeFileSync(join(h.dshHome, 'settings.yaml'), [
+    'ui-onboarding:',
+    '  welcomeNoticeVersion: 2026-08-13.1',
+    'llm-pi-ai:',
+    '  providers:',
+    '    openrouter:',
+    '      apiKeyEnv: OPENROUTER_API_KEY',
+    '      api: openai-completions',
+    '      models:',
+    '        - id: moonshotai/kimi-k2',
+    '',
+  ].join('\n'))
+  const env = {
+    ...h.env(),
+    PATH: fakeZenity(h),
+    DSH_LINUX_CREDENTIALS_OVERRIDE: 'file',
+    OPENROUTER_API_KEY: 'mock',
+  }
+  delete env.DISPLAY
+  const app = await launchApp({ env, command: appCommand })
+  try {
+    const page = await app.attach((url) => url.startsWith('http://127.0.0.1'))
+    await openWorkspace(page)
+    let imported = ''
+    for (let i = 0; i < 100 && !imported; i++) {
+      const path = join(h.dshHome, 'settings.yaml.imported')
+      if (existsSync(path)) imported = readFileSync(path, 'utf8')
+      else await new Promise((r) => setTimeout(r, 100))
+    }
+    assert.ok(imported, 'dsh never imported the legacy settings.yaml')
+    assert.doesNotMatch(imported, /models:/)
+    assert.match(readFileSync(join(h.dshHome, 'settings.yaml.bak'), 'utf8'), /models:/)
+    let saved = ''
+    for (let i = 0; i < 100 && !saved.includes('llm-pi-ai'); i++) {
+      saved = readFileSync(join(h.dir, 'cordis.patch.yml'), 'utf8')
+      if (!saved.includes('llm-pi-ai')) await new Promise((r) => setTimeout(r, 100))
+    }
+    assert.match(saved, /llm-pi-ai/)
+    assert.doesNotMatch(saved, /models:/)
+    let response
+    let ids = new Set()
+    for (let i = 0; i < 50; i++) {
+      response = await page.evaluate(`(async () => {
+        const response = await fetch('api/llm/discoverModels', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            type: 'client-request',
+            rpcId: 'legacy-model-check',
+            method: 'llm/discoverModels',
+            payload: { args: { settingsNs: 'llm-pi-ai', request: { provider: 'openrouter' } } },
+          }),
+        })
+        return await response.json()
+      })()`)
+      ids = new Set(response.result?.ok ? response.result.value.map((model) => model.id) : [])
+      if (ids.has('moonshotai/kimi-k3.1-pro') && ids.has('deepseek/deepseek-v4.1-flash-1214')) break
+      await new Promise((r) => setTimeout(r, 200))
+    }
+    assert.equal(response.result?.ok, true, JSON.stringify(response).slice(0, 500))
+    for (const id of ['moonshotai/kimi-k3.1-pro', '~moonshotai/kimi-pro-latest', 'deepseek/deepseek-v4.1-flash-1214']) {
+      assert.ok(ids.has(id), `${id} missing from the migrated OpenRouter catalog`)
+    }
+  } finally {
+    await app.kill()
+    h.cleanup()
+  }
+})

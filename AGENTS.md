@@ -43,3 +43,10 @@
   keeping two implementations.
 - Never edit `runtime/node_modules/` or `vendor/` by hand; change sources and
   reinstall/regenerate.
+- The shipped model catalog is the source of truth. Never ship or generate an
+  explicit OpenRouter `models` list for a catalog-backed route in defaults or
+  profile layers; add missing models through `scripts/patch-openrouter-models.mjs`
+  and leave per-model edits to `modelOverrides`.
+- User state is part of compatibility. When upstream changes profile or
+  settings semantics, migrate existing homes once (backup plus marker) and
+  test from a seeded old home, not only a fresh `$DSH_HOME`.
