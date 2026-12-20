@@ -1,11 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { migrateImportedModelList } from '../src/model-migration.js'
 
 const runtimeDir = resolve(import.meta.dirname, '../../runtime')
+const marker = '.legacy-openrouter-models-migrated'
 
 const PROFILE = `# Your patch layer for the DSH for Linux profile, applied after every bundle.
 - id: auto-review
@@ -103,9 +104,15 @@ test('an exact imported OpenRouter list is removed while YAML comments and expre
   assert.equal(migrateImportedModelList({ dshHome, runtimeDir }), true)
   assert.equal(readFileSync(patch, 'utf8'), PROFILE_MIGRATED)
   assert.equal(readFileSync(`${patch}.bak`, 'utf8'), PROFILE)
+  assert.equal(statSync(`${patch}.bak`).mode & 0o777, 0o600)
+  assert.equal(existsSync(join(dshHome, 'profiles/linux', marker)), true)
   assert.equal(readFileSync(join(dshHome, 'settings.yaml.imported'), 'utf8'), importedBefore)
   assert.equal(migrateImportedModelList({ dshHome, runtimeDir }), false)
   assert.equal(readFileSync(`${patch}.bak`, 'utf8'), PROFILE)
+  // The migration runs once: a user who re-enters the same list keeps it.
+  writeFileSync(patch, PROFILE)
+  assert.equal(migrateImportedModelList({ dshHome, runtimeDir }), false)
+  assert.equal(readFileSync(patch, 'utf8'), PROFILE)
 })
 
 test('a model list edited in the profile layer is left alone', (t) => {
@@ -116,6 +123,7 @@ test('a model list edited in the profile layer is left alone', (t) => {
   })
   assert.equal(migrateImportedModelList({ dshHome, runtimeDir }), false)
   assert.equal(readFileSync(join(dshHome, 'profiles/linux/cordis.patch.yml'), 'utf8'), edited)
+  assert.equal(existsSync(join(dshHome, 'profiles/linux', marker)), true)
 })
 
 test('a regular legacy settings.yaml loses only its OpenRouter pin before import', (t) => {
@@ -123,6 +131,7 @@ test('a regular legacy settings.yaml loses only its OpenRouter pin before import
   assert.equal(migrateImportedModelList({ dshHome, runtimeDir }), true)
   assert.equal(readFileSync(join(dshHome, 'settings.yaml'), 'utf8'), LEGACY_MIGRATED)
   assert.equal(readFileSync(join(dshHome, 'settings.yaml.bak'), 'utf8'), LEGACY)
+  assert.equal(statSync(join(dshHome, 'settings.yaml.bak')).mode & 0o777, 0o600)
   assert.equal(migrateImportedModelList({ dshHome, runtimeDir }), false)
 })
 

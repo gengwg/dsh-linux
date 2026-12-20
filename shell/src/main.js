@@ -327,7 +327,9 @@ async function launchHost(useKeyring) {
         shellLog('removed an OpenRouter model list imported from the legacy settings.yaml')
       }
     } catch (error) {
-      shellLog(`could not migrate the legacy OpenRouter model list: ${error.message}`)
+      const message = `could not migrate the legacy OpenRouter model list: ${error.message}`
+      shellLog(message)
+      throw new Error(message)
     }
   }
   const started = await startHost({
