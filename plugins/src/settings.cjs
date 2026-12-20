@@ -202,17 +202,20 @@ function defaultModel(env = process.env) {
 }
 
 const DEFAULT_COMPACTION_SETTINGS = Object.freeze({ auto: true, thresholdRatio: 0.75, headroomTokens: 65536, retainRatio: 0.16 })
+const DEFAULT_PROMPT_SUGGESTION_SETTINGS = Object.freeze({ enabled: false })
 const COMPACTION_FIELDS = ['auto', 'thresholdRatio', 'headroomTokens', 'retainRatio']
 const MAX_HEADROOM_TOKENS = 1_000_000
 const DEFAULT_MODEL_FAVORITES_SETTINGS = Object.freeze({ favorites: [] })
 const MODEL_FAVORITE_LIMIT = 50
 const MODEL_FAVORITE_FIELD_LIMIT = 200
 class CompactionSettingsValidationError extends TypeError {}
+class PromptSuggestionSettingsValidationError extends TypeError {}
 class ModelFavoritesSettingsValidationError extends TypeError {}
 const SETTINGS_LOCK_ATTEMPTS = 10
 const SETTINGS_LOCK_WAIT_CAP_MS = 50
 // Lock conflicts fail closed; another writer's lock is never reclaimed.
 const lastCompactionWarnings = new Map()
+const lastPromptSuggestionWarnings = new Map()
 const lastModelFavoritesWarnings = new Map()
 
 function validateCompactionSettings(value) {
@@ -240,24 +243,42 @@ function validateCompactionSettings(value) {
   }
 }
 
-function compactionSettingsStatus(env = process.env, { onInvalid } = {}) {
+// Invalid stored content fails closed: callers get invalidValue plus a warning,
+// so a corrupted policy can never silently enable a feature.
+function storedSettingsStatus({
+  env, field, validate, ValidationError, defaultValue, invalidValue,
+  warningMap, warning, warningText, onInvalid,
+}) {
   try {
-    const stored = readSettingsStrict(env).compaction
-    const valid = validateCompactionSettings(stored === undefined ? DEFAULT_COMPACTION_SETTINGS : stored)
-    lastCompactionWarnings.delete(settingsPath(env))
+    const stored = readSettingsStrict(env)[field]
+    const valid = validate(stored === undefined ? defaultValue : stored)
+    warningMap.delete(settingsPath(env))
     return { ...valid, invalid: false }
-  }
-  catch (error) {
-    const invalid = error instanceof CompactionSettingsValidationError || error?.code === 'ERR_SETTINGS_INVALID'
+  } catch (error) {
+    const invalid = error instanceof ValidationError || error?.code === 'ERR_SETTINGS_INVALID'
     if (!invalid) throw error
-    const message = 'dsh-linux: invalid compaction settings, using defaults'
-    if (onInvalid) onInvalid(message)
-    else if (lastCompactionWarnings.get(settingsPath(env)) !== message) {
-      lastCompactionWarnings.set(settingsPath(env), message)
-      console.warn(message)
+    if (onInvalid) onInvalid(warning)
+    else if (warningMap.get(settingsPath(env)) !== warning) {
+      warningMap.set(settingsPath(env), warning)
+      console.warn(warning)
     }
-    return { ...DEFAULT_COMPACTION_SETTINGS, auto: false, invalid: true, warning: 'Invalid stored compaction settings; automatic compaction is disabled until you save a valid policy.' }
+    return { ...invalidValue, invalid: true, warning: warningText }
   }
+}
+
+function compactionSettingsStatus(env = process.env, { onInvalid } = {}) {
+  return storedSettingsStatus({
+    env,
+    field: 'compaction',
+    validate: validateCompactionSettings,
+    ValidationError: CompactionSettingsValidationError,
+    defaultValue: DEFAULT_COMPACTION_SETTINGS,
+    invalidValue: { ...DEFAULT_COMPACTION_SETTINGS, auto: false },
+    warningMap: lastCompactionWarnings,
+    warning: 'dsh-linux: invalid compaction settings, using defaults',
+    warningText: 'Invalid stored compaction settings; automatic compaction is disabled until you save a valid policy.',
+    onInvalid,
+  })
 }
 
 function compactionSettings(env = process.env, options = {}) {
@@ -269,6 +290,48 @@ function compactionSettings(env = process.env, options = {}) {
 function writeCompactionSettings(value, env = process.env) {
   const candidate = validateCompactionSettings(value)
   writeSettings({ compaction: candidate }, env)
+  return candidate
+}
+
+function validatePromptSuggestionSettings(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new PromptSuggestionSettingsValidationError('prompt suggestion settings must be an object')
+  }
+  const keys = Object.keys(value)
+  if (keys.length !== 1 || !Object.hasOwn(value, 'enabled')) {
+    throw new PromptSuggestionSettingsValidationError('prompt suggestion settings must contain exactly enabled')
+  }
+  if (typeof value.enabled !== 'boolean') {
+    throw new PromptSuggestionSettingsValidationError('prompt suggestion enabled must be a boolean')
+  }
+  return { enabled: value.enabled }
+}
+
+function promptSuggestionSettingsStatus(env = process.env, { onInvalid } = {}) {
+  // Only invalid stored content fails closed; other filesystem errors propagate,
+  // matching compactionSettingsStatus.
+  return storedSettingsStatus({
+    env,
+    field: 'promptSuggestion',
+    validate: validatePromptSuggestionSettings,
+    ValidationError: PromptSuggestionSettingsValidationError,
+    defaultValue: DEFAULT_PROMPT_SUGGESTION_SETTINGS,
+    invalidValue: DEFAULT_PROMPT_SUGGESTION_SETTINGS,
+    warningMap: lastPromptSuggestionWarnings,
+    warning: 'dsh-linux: invalid prompt suggestion settings, keeping prompt suggestions off',
+    warningText: 'Invalid stored prompt suggestion settings; prompt suggestions stay off until a valid value is saved.',
+    onInvalid,
+  })
+}
+
+function promptSuggestionSettings(env = process.env, options = {}) {
+  const status = promptSuggestionSettingsStatus(env, options)
+  return { enabled: status.enabled }
+}
+
+function writePromptSuggestionSettings(value, env = process.env) {
+  const candidate = validatePromptSuggestionSettings(value)
+  writeSettings({ promptSuggestion: candidate }, env)
   return candidate
 }
 
@@ -313,22 +376,18 @@ function validateModelFavoritesSettings(value) {
 }
 
 function modelFavoritesSettingsStatus(env = process.env, { onInvalid } = {}) {
-  try {
-    const stored = readSettingsStrict(env).modelFavorites
-    const valid = validateModelFavoritesSettings(stored === undefined ? DEFAULT_MODEL_FAVORITES_SETTINGS : stored)
-    lastModelFavoritesWarnings.delete(settingsPath(env))
-    return { ...valid, invalid: false }
-  } catch (error) {
-    const invalid = error instanceof ModelFavoritesSettingsValidationError || error?.code === 'ERR_SETTINGS_INVALID'
-    if (!invalid) throw error
-    const message = 'dsh-linux: invalid model favorites settings, ignoring favorites'
-    if (onInvalid) onInvalid(message)
-    else if (lastModelFavoritesWarnings.get(settingsPath(env)) !== message) {
-      lastModelFavoritesWarnings.set(settingsPath(env), message)
-      console.warn(message)
-    }
-    return { ...DEFAULT_MODEL_FAVORITES_SETTINGS, invalid: true, warning: 'Invalid stored model favorites; favorites stay empty until a valid list is saved.' }
-  }
+  return storedSettingsStatus({
+    env,
+    field: 'modelFavorites',
+    validate: validateModelFavoritesSettings,
+    ValidationError: ModelFavoritesSettingsValidationError,
+    defaultValue: DEFAULT_MODEL_FAVORITES_SETTINGS,
+    invalidValue: DEFAULT_MODEL_FAVORITES_SETTINGS,
+    warningMap: lastModelFavoritesWarnings,
+    warning: 'dsh-linux: invalid model favorites settings, ignoring favorites',
+    warningText: 'Invalid stored model favorites; favorites stay empty until a valid list is saved.',
+    onInvalid,
+  })
 }
 
 function writeModelFavoritesSettings(value, env = process.env) {
@@ -371,4 +430,4 @@ function grafanaUrl(value) {
   return url.href.replace(/\/+$/, '')
 }
 
-module.exports = { grafanaUrl, isHostName, oncallSettings, PROVIDERS, DEFAULT_MODEL, detectProvider, settingsPath, readSettings, writeSettings, ollamaRoute, llmProviders, defaultModel, DEFAULT_COMPACTION_SETTINGS, compactionSettings, compactionSettingsStatus, validateCompactionSettings, writeCompactionSettings, CompactionSettingsValidationError, DEFAULT_MODEL_FAVORITES_SETTINGS, MODEL_FAVORITE_LIMIT, modelFavoritesSettingsStatus, validateModelFavoritesSettings, writeModelFavoritesSettings, ModelFavoritesSettingsValidationError, acquireSettingsLock }
+module.exports = { grafanaUrl, isHostName, oncallSettings, PROVIDERS, DEFAULT_MODEL, detectProvider, settingsPath, readSettings, writeSettings, ollamaRoute, llmProviders, defaultModel, DEFAULT_COMPACTION_SETTINGS, compactionSettings, compactionSettingsStatus, validateCompactionSettings, writeCompactionSettings, CompactionSettingsValidationError, DEFAULT_PROMPT_SUGGESTION_SETTINGS, promptSuggestionSettings, promptSuggestionSettingsStatus, validatePromptSuggestionSettings, writePromptSuggestionSettings, PromptSuggestionSettingsValidationError, DEFAULT_MODEL_FAVORITES_SETTINGS, MODEL_FAVORITE_LIMIT, modelFavoritesSettingsStatus, validateModelFavoritesSettings, writeModelFavoritesSettings, ModelFavoritesSettingsValidationError, acquireSettingsLock }
