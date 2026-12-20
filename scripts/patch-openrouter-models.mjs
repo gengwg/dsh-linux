@@ -1,4 +1,4 @@
-import { readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
@@ -23,6 +23,9 @@ export function patchOpenRouterModels(runtimeRoot) {
   if (!models || typeof models !== 'object' || Array.isArray(models)) throw new Error(`${CATALOG}: openai-completions catalog is missing`)
   const source = models[SOURCE]
   if (!source || typeof source !== 'object') throw new Error(`${CATALOG}: ${SOURCE} source entry is missing`)
+  const valid = typeof source.api === 'string' && typeof source.baseUrl === 'string' && Number.isFinite(source.contextWindow)
+    && Array.isArray(source.input) && typeof source.reasoning === 'boolean'
+  if (!valid) throw new Error(`${CATALOG}: ${SOURCE} source entry has an unexpected shape`)
   const expected = {
     ...structuredClone(source),
     id: TARGET.slice('chat:'.length),
@@ -40,8 +43,13 @@ export function patchOpenRouterModels(runtimeRoot) {
   models[TARGET] = expected
   // Rename so a failed write cannot leave the shared catalog truncated.
   const tmp = `${path}.${process.pid}.tmp`
-  writeFileSync(tmp, JSON.stringify(catalog))
-  renameSync(tmp, path)
+  try {
+    writeFileSync(tmp, JSON.stringify(catalog))
+    renameSync(tmp, path)
+  } catch (error) {
+    try { unlinkSync(tmp) } catch {}
+    throw error
+  }
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

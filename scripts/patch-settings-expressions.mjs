@@ -1,4 +1,4 @@
-import { readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -141,10 +141,18 @@ export function patchSettingsExpressions(runtimeRoot) {
       file)
   })
 
-  for (const [path, text] of updates) {
-    const tmp = `${path}.${process.pid}.tmp`
-    writeFileSync(tmp, text)
-    renameSync(tmp, path)
+  // Stage every file first so a failed write cannot leave only one of them patched.
+  const staged = []
+  try {
+    for (const [path, text] of updates) {
+      const tmp = `${path}.${process.pid}.tmp`
+      staged.push([tmp, path])
+      writeFileSync(tmp, text)
+    }
+    for (const [tmp, path] of staged) renameSync(tmp, path)
+  } catch (error) {
+    for (const [tmp] of staged) { try { unlinkSync(tmp) } catch {} }
+    throw error
   }
 }
 

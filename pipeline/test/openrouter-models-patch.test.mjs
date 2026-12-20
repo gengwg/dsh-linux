@@ -1,20 +1,39 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
 import { patchOpenRouterModels } from '../../scripts/patch-openrouter-models.mjs'
 
-const repo = resolve(import.meta.dirname, '../..')
 const CATALOG = 'node_modules/@earendil-works/pi-ai/dist/providers/data/openrouter.json'
+const SOURCE = 'chat:deepseek/deepseek-v4.1-flash-1017'
 const TARGET = 'chat:deepseek/deepseek-v4.1-flash-1214'
+const MESSAGE = /existing chat:deepseek\/deepseek-v4\.1-flash-1214 entry differs from the expected 1214 metadata/
 
-function stage(t) {
-  const runtime = mkdtempSync(join(repo, 'runtime', '.openrouter-models-'))
+// A minimal catalog, so the test needs no installed runtime.
+const FIXTURE = {
+  'openai-completions': {
+    [SOURCE]: {
+      id: 'deepseek/deepseek-v4.1-flash-1017',
+      name: 'DeepSeek: DeepSeek V4.1 Flash 1017',
+      api: 'openai-completions',
+      provider: 'openrouter',
+      baseUrl: 'https://openrouter.ai/api/v1',
+      reasoning: true,
+      input: ['text', 'image'],
+      cost: { input: 0.1, output: 0.4, cacheRead: 0.002, cacheWrite: 0 },
+      contextWindow: 1048576,
+      maxTokens: 65536,
+      compat: { thinkingFormat: 'deepseek' },
+    },
+  },
+}
+
+function stage(t, catalog = FIXTURE) {
+  const runtime = mkdtempSync(join(tmpdir(), 'openrouter-models-'))
   t.after(() => { rmSync(runtime, { recursive: true, force: true }) })
   const target = join(runtime, CATALOG)
   mkdirSync(dirname(target), { recursive: true })
-  const catalog = JSON.parse(readFileSync(join(repo, 'runtime', CATALOG), 'utf8'))
-  delete catalog['openai-completions'][TARGET]
   writeFileSync(target, JSON.stringify(catalog))
   return { runtime, target }
 }
@@ -59,7 +78,7 @@ test('OpenRouter 1214 patch rejects a stale or unrecognized existing entry', (t)
   const catalog = JSON.parse(readFileSync(target, 'utf8'))
   catalog['openai-completions'][TARGET].maxTokens = 1
   writeFileSync(target, JSON.stringify(catalog))
-  assert.throws(() => patchOpenRouterModels(runtime), /1214.*differs|differs.*1214/)
+  assert.throws(() => patchOpenRouterModels(runtime), MESSAGE)
   assert.equal(entry(target).maxTokens, 1, 'a rejected existing entry is not overwritten')
 })
 
@@ -69,6 +88,19 @@ test('OpenRouter 1214 patch validates cloned compatibility metadata', (t) => {
   const catalog = JSON.parse(readFileSync(target, 'utf8'))
   catalog['openai-completions'][TARGET].compat.thinkingFormat = 'stale'
   writeFileSync(target, JSON.stringify(catalog))
-  assert.throws(() => patchOpenRouterModels(runtime), /1214.*differs|differs.*1214/)
+  assert.throws(() => patchOpenRouterModels(runtime), MESSAGE)
   assert.equal(entry(target).compat.thinkingFormat, 'stale', 'a rejected compatibility override is not overwritten')
+})
+
+test('OpenRouter 1214 patch rejects a source entry of an unexpected shape', (t) => {
+  const broken = structuredClone(FIXTURE)
+  delete broken['openai-completions'][SOURCE].input
+  const { runtime } = stage(t, broken)
+  assert.throws(() => patchOpenRouterModels(runtime), /source entry has an unexpected shape/)
+})
+
+test('OpenRouter 1214 patch names the catalog when it is missing', (t) => {
+  const runtime = mkdtempSync(join(tmpdir(), 'openrouter-models-'))
+  t.after(() => { rmSync(runtime, { recursive: true, force: true }) })
+  assert.throws(() => patchOpenRouterModels(runtime), /cannot read the pi-ai OpenRouter catalog \(ENOENT\)/)
 })

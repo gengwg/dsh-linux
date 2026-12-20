@@ -14,8 +14,19 @@ const canRun = have('xvfb-run') && (!!process.env.DSH_LINUX_APP || existsSync(re
 const skip = canRun ? false : 'needs xvfb-run and the Electron binary (npm run setup)'
 const appCommand = process.env.DSH_LINUX_APP ? [process.env.DSH_LINUX_APP] : undefined
 
-// Added to the built-in catalog by scripts/patch-openrouter-models.mjs.
+// Only the built-in catalog is under test: scripts/patch-openrouter-models.mjs adds this model
+// (display name 'DeepSeek: DeepSeek V4.1 Flash 1214'); without the patch the picker never lists it.
 const modelId = 'deepseek/deepseek-v4.1-flash-1214'
+
+// Add the page text to a failure so a missing control is diagnosable.
+async function withVisibleText(page, run) {
+  try {
+    await run()
+  } catch (error) {
+    const visible = await page.evaluate('document.body.innerText')
+    throw new Error(`${error.message}\nvisible:\n${visible.slice(-4000)}`)
+  }
+}
 
 function clickDialogButton(label) {
   return `(() => {
@@ -45,18 +56,15 @@ test('app: OpenRouter 1214 is available and model edits Apply', { skip }, async 
     await openWorkspace(page)
     await page.press(',', { code: 'Comma', keyCode: 188, modifiers: MODIFIERS.CTRL })
     await page.waitFor(clickDialogButton('Models'), { what: 'the Models settings page' })
-    try {
+    await withVisibleText(page, async () => {
       await page.waitFor(`(() => {
         const button = document.querySelector('button[aria-label="Edit openrouter"]')
         if (!button) return false
         button.click()
         return true
       })()`, { what: 'the OpenRouter editor', timeoutMs: 15_000 })
-    } catch (error) {
-      const visible = await page.evaluate('document.body.innerText')
-      throw new Error(`${error.message}\nvisible:\n${visible.slice(-4000)}`)
-    }
-    try {
+    })
+    await withVisibleText(page, async () => {
       await page.waitFor(clickDialogButton('Fetch available models'), { what: 'the model catalog fetch button' })
       await page.waitFor(`!!document.querySelector('input[aria-label="Search models"]')`, { what: 'the model catalog picker', timeoutMs: 15_000 })
       await page.typeInto('input[aria-label="Search models"]', modelId)
@@ -69,19 +77,18 @@ test('app: OpenRouter 1214 is available and model edits Apply', { skip }, async 
         button.click()
         return true
       })()`, { what: 'the built-in DeepSeek 1214 model row', timeoutMs: 15_000 })
-    } catch (error) {
-      const visible = await page.evaluate('document.body.innerText')
-      throw new Error(`${error.message}\nvisible:\n${visible.slice(-4000)}`)
-    }
+    })
     await page.typeInto('input[aria-label^="Display name"][value^="DeepSeek: DeepSeek V4.1 Flash 1214"]', ' (pinned)')
     assert.ok(await page.evaluate(clickDialogButton('Apply')))
-    try {
+    await withVisibleText(page, async () => {
       await page.waitFor(`document.body.innerText.includes('Saved openrouter.')`, { what: 'the OpenRouter save to complete', timeoutMs: 15_000 })
-    } catch (error) {
-      const visible = await page.evaluate('document.body.innerText')
-      throw new Error(`${error.message}\nvisible:\n${visible.slice(-4000)}`)
+    })
+    // The UI notice can precede the file write, so poll for the content.
+    let saved = ''
+    for (let i = 0; i < 150 && !saved.includes('(pinned)'); i++) {
+      saved = existsSync(join(h.dir, 'cordis.patch.yml')) ? readFileSync(join(h.dir, 'cordis.patch.yml'), 'utf8') : ''
+      if (!saved.includes('(pinned)')) await new Promise((r) => setTimeout(r, 100))
     }
-    const saved = readFileSync(join(h.dir, 'cordis.patch.yml'), 'utf8')
     assert.match(saved, /deepseek\/deepseek-v4\.1-flash-1214/)
     assert.match(saved, /DeepSeek: DeepSeek V4\.1 Flash 1214 \(pinned\)/)
     assert.match(saved, /~deepseek\/deepseek-flash-latest/)
