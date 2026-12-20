@@ -49,7 +49,7 @@ async function waitForRequests(path, predicate, timeoutMs = PROMPT_SUGGESTION_LI
     } catch (error) {
       // A live mock may be halfway through appending a line; retry until complete.
       if (!(error instanceof SyntaxError)) throw error
-      lastSeen = `partial read: ${error.message.slice(0, 80)}`
+      lastSeen = `partial read: ${error.message}`
     }
     if (Date.now() >= deadline) throw new Error(`request log did not reach its expected state within ${timeoutMs}ms (${lastSeen})`)
     await new Promise((resolve) => setTimeout(resolve, 50))
@@ -83,6 +83,7 @@ test('app: prompt suggestions default off and save from General Settings', { ski
       const page = await app.attach((url) => url.startsWith('http://127.0.0.1'))
       await openWorkspace(page)
       await sendMessage(page, 'first question')
+      await page.waitFor(anchorStateExpr('running'), { what: 'the suggestion engine to see the running turn' })
       await page.waitFor('document.body.innerText.includes("E2E-FIRST-REPLY")', { what: 'the first reply' })
       await page.waitFor(anchorStateExpr('disabled'), { what: 'the settled turn to be processed with suggestions disabled' })
       assert.equal(await page.evaluate(ghostExpr), '', 'a disabled prompt suggestion must not show a ghost')
@@ -90,9 +91,10 @@ test('app: prompt suggestions default off and save from General Settings', { ski
 
       await page.press(',', { code: 'Comma', keyCode: 188, modifiers: MODIFIERS.CTRL })
       const toggle = `document.querySelector(${JSON.stringify(PROMPT_SUGGESTION_UI.settingsSwitch)})`
+      const toggleAttr = (name) => `${toggle}?.getAttribute(${JSON.stringify(name)})`
       await page.waitFor(`!!${toggle}`, { what: 'the prompt suggestion settings row' })
       await page.waitFor(`${toggle} && ${toggle}.getAttribute('aria-disabled') !== 'true' && ${toggle}.disabled !== true`, { what: 'the prompt suggestion settings read to finish' })
-      assert.equal(await page.evaluate(`${toggle}.getAttribute('aria-checked')`), 'false')
+      assert.equal(await page.evaluate(toggleAttr('aria-checked')), 'false')
       await page.evaluate(`${toggle}.click()`)
       await page.waitFor(`!!document.querySelector(${JSON.stringify(PROMPT_SUGGESTION_UI.saved)})`, { what: 'the saved prompt suggestion setting' })
       assert.equal(JSON.parse(readFileSync(settingsPath(h), 'utf8')).promptSuggestion?.enabled, true)
@@ -140,7 +142,7 @@ test('app: enabled prompt suggestion appears after a turn, Tab accepts it withou
       await page.waitFor(`${ghostExpr} === ''`, { what: 'the ghost to close after accepting' })
       assert.ok((await page.evaluate(`document.querySelector('[contenteditable=true]')?.textContent ?? ''`)).includes(NEXT_STEP_HINT), 'the accepted suggestion must remain an editable draft')
       await assertSuggestionCountStays(log, expectedSystem, 1)
-      assert.equal(readJsonl(log).some((request) => Array.isArray(request.tools) && JSON.stringify(request.messages).includes(NEXT_STEP_HINT)), false, 'accepting must not submit the suggestion')
+      assert.equal(readJsonl(log).some((request) => JSON.stringify(request.messages ?? '').includes(NEXT_STEP_HINT)), false, 'accepting must not submit the suggestion')
       assert.equal(readJsonl(log).filter((request) => isSuggestionRequest(request, expectedSystem)).length, 1, 'accepting must not request another suggestion')
     } finally {
       await app.kill()

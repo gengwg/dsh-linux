@@ -23,7 +23,7 @@ window.__ModuleLoader__.load({
     // Upstream hides the copy/rate/read-aloud row under every message but the
     // latest until hover. data-clock marks only that row; its class names are
     // hashed per release. !important outranks upstream's (0,3,0) user-row rule.
-    const MESSAGE_ACTIONS_CSS = '[data-clock] { opacity: 1 !important; }'
+    const MESSAGE_ACTIONS_CSS = '[data-clock] { opacity: 1 !important; } .dsh-linux-prompt-suggestion-key { margin-left: 8px; padding: 0 6px; border-radius: 6px; border: 1px solid var(--dsw-alias-border-l2); font-size: 11px; opacity: 0.8; }'
     const key = (entry) => `${entry.source}\0${entry.id}`
     const fetchDsh = (path, options = {}) => {
       const carrier = globalThis.__DSH_TRANSPORT__?.fetch ?? globalThis.fetch
@@ -344,9 +344,29 @@ window.__ModuleLoader__.load({
       listeners: new Set(),
       reelect: null,
     }
-    const promptHintStyle = {
-      marginLeft: '8px', padding: '0 6px', borderRadius: '6px',
-      border: '1px solid var(--dsw-alias-border-l2)', fontSize: '11px', opacity: '0.8',
+    const promptListenerHubs = new WeakMap()
+
+    function registerPromptListeners(doc, handlers) {
+      let hub = promptListenerHubs.get(doc)
+      if (hub === undefined) {
+        hub = {
+          handlers: new Set(),
+          keydown: (event) => { for (const handler of [...hub.handlers]) handler.onKeyDown(event) },
+          composition: () => { for (const handler of [...hub.handlers]) handler.onCompositionStart() },
+        }
+        doc.addEventListener('keydown', hub.keydown, true)
+        doc.addEventListener('compositionstart', hub.composition, true)
+        promptListenerHubs.set(doc, hub)
+      }
+      hub.handlers.add(handlers)
+      return () => {
+        const current = promptListenerHubs.get(doc)
+        if (current === undefined || !current.handlers.delete(handlers)) return
+        if (current.handlers.size > 0) return
+        doc.removeEventListener('keydown', current.keydown, true)
+        doc.removeEventListener('compositionstart', current.composition, true)
+        promptListenerHubs.delete(doc)
+      }
     }
 
     function publishPromptSuggestion() {
@@ -661,8 +681,7 @@ window.__ModuleLoader__.load({
         if (timer !== null) { clearTimer(); requestedEpoch = -1 }
         hide('hidden')
       }
-      doc.addEventListener('keydown', onKeyDown, true)
-      doc.addEventListener('compositionstart', onCompositionStart, true)
+      const unregisterListeners = registerPromptListeners(doc, { onKeyDown, onCompositionStart })
       const offState = input.state.subscribe?.(onState)
       const offList = list?.subscribe?.(() => onRunning(readRunning()))
       const offEnabled = subscribeEnabled(onEnabled)
@@ -671,8 +690,7 @@ window.__ModuleLoader__.load({
           stopped = true
           clearTimer()
           abortRequest()
-          doc.removeEventListener('keydown', onKeyDown, true)
-          doc.removeEventListener('compositionstart', onCompositionStart, true)
+          unregisterListeners()
           offState?.()
           offList?.()
           offEnabled?.()
@@ -697,7 +715,7 @@ window.__ModuleLoader__.load({
       if (typeof text !== 'string' || text === '') return null
       return h('span', { 'data-dsh-linux-prompt-suggestion': 'ghost' },
         text,
-        h('span', { style: promptHintStyle, 'data-dsh-linux-prompt-suggestion': 'key' }, t('ghost.accept')))
+        h('span', { className: 'dsh-linux-prompt-suggestion-key', 'data-dsh-linux-prompt-suggestion': 'key' }, t('ghost.accept')))
     }
 
     async function copyDocumentText(content, read, write) {
@@ -1126,7 +1144,6 @@ window.__ModuleLoader__.load({
           messageActions.remove()
           promptSuggestionState.reelect = null
           promptSuggestionState.visible.clear()
-          promptSuggestionState.listeners.clear()
           disposeCompaction()
           disposePromptSettings()
           disposePromptHost()
