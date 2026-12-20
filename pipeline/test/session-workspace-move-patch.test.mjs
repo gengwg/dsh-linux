@@ -602,6 +602,20 @@ test('patch run sweeps interrupted-update leftovers before applying', (t) => {
   for (const path of paths) assert.ok(!existsSync(path), `leftover ${path} must be removed`)
 })
 
+test('patch respects a live lock and reclaims a stale one', (t) => {
+  const runtime = patched(t)
+  const lockDir = join(runtime, '.session-move-patch.lock')
+  const lockFile = join(lockDir, 'pid')
+  mkdirSync(lockDir)
+  writeFileSync(lockFile, String(process.pid))
+  assert.throws(() => patchSessionWorkspaceMove(runtime), /another Session move patch run is in progress/)
+  rmSync(lockDir, { recursive: true, force: true })
+  mkdirSync(lockDir)
+  writeFileSync(lockFile, '99999999')
+  patchSessionWorkspaceMove(runtime)
+  assert.ok(!existsSync(lockDir), 'the patch lock must be removed after the run')
+})
+
 test('Workspace headers accept cross-account Session drops in source and shipped client', (t) => {
   const runtime = patched(t)
   const source = readFileSync(join(runtime, UI_PACKAGE, 'src/client/index.ts'), 'utf8')
