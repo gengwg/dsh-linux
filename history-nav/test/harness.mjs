@@ -138,11 +138,8 @@ export function setup({
       if (hiddenMenu) menus.push({ hidden: true, getClientRects: () => [{ x: 0 }] })
       if (ariaHiddenMenu) menus.push({ getAttribute: name => name === 'aria-hidden' ? 'true' : null, getClientRects: () => [{ x: 0 }] })
       if (invisibleMenu) menus.push({ getClientRects: () => [] })
-      return menus.filter((entry) => {
-        if (entry.hidden && selector.includes(':not([hidden])')) return false
-        if (entry.getAttribute?.('aria-hidden') === 'true' && selector.includes(':not([aria-hidden="true"])')) return false
-        return true
-      })
+      // Selector shape is asserted above, so filter by element state here.
+      return menus.filter((entry) => !entry.hidden && entry.getAttribute?.('aria-hidden') !== 'true')
     },
   }
   let openCalls = 0

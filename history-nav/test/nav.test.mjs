@@ -486,31 +486,34 @@ test('rollback failure keeps the forward branch reachable', async () => {
 
 test('a rollback-failure insert at the history cap keeps the cursor on the landing', async () => {
   const { MAX_ENTRIES } = clientConstants()
-  // Layout after building: s0..panelSession, panelSession+plugins, currentSession.
-  // That is MAX_ENTRIES entries, with the failing panel entry one before current.
-  const panelIndex = MAX_ENTRIES - 3
-  const currentIndex = MAX_ENTRIES - 2
-  const panelSession = `s${panelIndex}`
-  const currentSession = `s${currentIndex}`
-  const sessions = Array.from({ length: currentIndex + 1 }, (_, index) => `s${index}`)
+  const sessions = Array.from({ length: MAX_ENTRIES + 2 }, (_, index) => `s${index}`)
   const s = setup({ sessions, current: 's0', failSelectPanel: true, failOpenAfter: 1 })
   try {
+    let recorded = 0
     await s.flush()
-    for (let index = 1; index <= panelIndex; index += 1) {
-      s.openSession(`s${index}`)
+    recorded += 1
+    // Build s0..lastPlain before the panel entry, then panel(+plugins), then current.
+    while (recorded < MAX_ENTRIES - 2) {
+      s.openSession(`s${recorded}`)
       await s.flush()
+      recorded += 1
     }
+    const panelSession = `s${recorded - 1}`
     s.selectPanel('plugins')
     await s.flush()
+    recorded += 1
+    const currentSession = `s${recorded}`
     s.openSession(currentSession)
     await s.flush()
+    recorded += 1
+    assert.equal(recorded, MAX_ENTRIES)
 
     assert.equal(s.press('ArrowLeft'), true)
     assert.deepEqual(s.opened.at(-1), ['session', panelSession])
     await s.flush()
 
-    // Backward resync removed the failed target and inserted the landing at
-    // s(panelIndex) after currentSession; the stack remains capped.
+    // Backward resync removed the failed target and inserted the landing
+    // after currentSession; the stack remains capped.
     s.setFailures({ failOpen: false, failSelectPanel: false, failOpenAfter: Infinity })
     assert.equal(s.press('ArrowRight'), false)
     assert.equal(s.press('ArrowLeft'), true)
@@ -607,11 +610,18 @@ test('disposal cancels a pending record microtask', async () => {
 
 test('disposal still removes the listener when a disposer throws', async () => {
   const s = setup({ sessions: ['a', 'b'], current: 'a', failDispose: true })
+  let disposed = false
   try {
     await s.flush()
     assert.equal(s.listeners.has('keydown'), true)
+    assert.throws(() => {
+      disposed = true
+      s.dispose()
+    }, /dispose failed/)
   } finally {
-    assert.throws(() => s.dispose(), /dispose failed/)
+    if (!disposed) {
+      try { s.dispose() } catch {}
+    }
   }
   assert.equal(s.listeners.has('keydown'), false)
 })

@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import settings from '../../plugins/src/settings.cjs'
 
 const repo = resolve(import.meta.dirname, '../..')
 // The runtime directory holds the pinned dsh plus this repo's bundle and
@@ -69,9 +70,6 @@ export function previewNoticeSeenPatch() {
     welcomeNoticeVersion: ${version}`
 }
 
-const SETTINGS_APP_DIR = 'dsh-linux'
-const SETTINGS_FILE = 'settings.json'
-
 export function makeHome({ profile = 'linux', bundles, patch = '[]', files = {} } = {}) {
   const home = mkdtempSync(join(scratchRoot(), 'home-'))
   const dshHome = join(home, '.dsh')
@@ -81,12 +79,12 @@ export function makeHome({ profile = 'linux', bundles, patch = '[]', files = {} 
   writeFileSync(join(dir, 'package.json'), JSON.stringify({
     name: `dsh-profile-${profile}`, private: true, dependencies: {}, dsh: { profile: { bundles } },
   }, null, 2))
-  // Linux-only settings path: keep in sync with settingsPath() in
-  // plugins/src/settings.cjs; shell/src/main.js reads readSettings(env).setupDone.
+  // Resolve the path from the settings module the app reads; shell/src/main.js
+  // checks readSettings(env).setupDone at startup.
   function markSetupDone(extra = {}) {
-    const configDir = join(configHome, SETTINGS_APP_DIR)
-    mkdirSync(configDir, { recursive: true })
-    writeFileSync(join(configDir, SETTINGS_FILE), JSON.stringify({ setupDone: true, ...extra }))
+    const file = settings.settingsPath({ XDG_CONFIG_HOME: configHome, HOME: home })
+    mkdirSync(dirname(file), { recursive: true })
+    writeFileSync(file, JSON.stringify({ setupDone: true, ...extra }))
   }
   writeFileSync(join(dir, 'cordis.yml'), '[]\n')
   writeFileSync(join(dir, 'cordis.patch.yml'), `${patch}\n`)

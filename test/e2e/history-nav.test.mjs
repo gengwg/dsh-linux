@@ -38,6 +38,7 @@ test('app: history navigation goes back and forward across sessions and panels',
     ] })
     h = makeHome({ bundles: BUNDLES, patch: mockProviderPatch(llm.url), files: { 'proj/README.md': 'hello\n' } })
     h.markSetupDone()
+    // Headless CDP run: drop DISPLAY and use file credentials so no system keyring is needed.
     const env = { ...h.env(), ...LOCALE.env, PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
     delete env.DISPLAY
     app = await launchApp({ env, command: appCommand })
