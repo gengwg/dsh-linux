@@ -179,45 +179,36 @@ test('/recap returns one line and rejects arguments or empty sessions', async ()
   assert.match(invoked[0].text, /no model is selected/i)
 })
 
-test('the away recap route enforces minimum turns, dedupes markers and validates input', async () => {
+test('the automatic recap route dedupes markers and validates input', async () => {
   const llmCalls = []
   const oneTurn = sessionWith([
     userEvent(0, 'one'), assistantEvent(1, [{ type: 'text', text: 'ok' }]), turnEnd(2),
   ], { id: 'one' })
-  const threeTurns = sessionWith([
-    userEvent(0, 'one'), assistantEvent(1, [{ type: 'text', text: 'first' }]), turnEnd(2, 1),
-    userEvent(3, 'two'), assistantEvent(4, [{ type: 'text', text: 'second' }]), turnEnd(5, 2),
-    userEvent(6, 'three'), assistantEvent(7, [{ type: 'text', text: 'third' }]), turnEnd(8, 3),
-  ], { id: 'three' })
-  const sessions = new Map([['one', oneTurn], ['three', threeTurns]])
+  const sessions = new Map([['one', oneTurn]])
   const fetch = createRecapFetch({
     sessions: { get: (id) => sessions.get(id) },
     llm: {
       async prepareCall(config, signal, configure) {
         llmCalls.push('prepare')
-        return fakeLlm('Three turns summarized.').prepareCall(config, signal, configure)
+        return fakeLlm('One turn summarized.').prepareCall(config, signal, configure)
       },
     },
     logger: { warn() {} },
   })
 
-  const tooFew = await fetch(jsonRequest({ sessionId: 'one', auto: true }))
-  assert.equal(tooFew.status, 204)
-  assert.equal(llmCalls.length, 0)
-
-  const ok = await fetch(jsonRequest({ sessionId: 'three', auto: true }))
+  const ok = await fetch(jsonRequest({ sessionId: 'one', auto: true }))
   assert.equal(ok.status, 200)
-  assert.deepEqual(await ok.json(), { recap: 'Three turns summarized.', marker: 8 })
+  assert.deepEqual(await ok.json(), { recap: 'One turn summarized.', marker: 2 })
   assert.equal(llmCalls.length, 1)
 
-  const duplicate = await fetch(jsonRequest({ sessionId: 'three', auto: true, lastMarker: 8 }))
+  const duplicate = await fetch(jsonRequest({ sessionId: 'one', auto: true, lastMarker: 2 }))
   assert.equal(duplicate.status, 204)
   assert.equal(llmCalls.length, 1)
 
   assert.equal((await fetch(jsonRequest({ sessionId: 'missing', auto: true }))).status, 404)
   assert.equal((await fetch(jsonRequest({ auto: true }))).status, 400)
-  assert.equal((await fetch(jsonRequest({ sessionId: 'three' }, 'GET'))).status, 405)
-  assert.equal((await fetch(jsonRequest({ sessionId: 'three' }, 'POST', '/other'))).status, 404)
+  assert.equal((await fetch(jsonRequest({ sessionId: 'one' }, 'GET'))).status, 405)
+  assert.equal((await fetch(jsonRequest({ sessionId: 'one' }, 'POST', '/other'))).status, 404)
 })
 
 test('apply registers /recap and the buffered recap route', () => {

@@ -14,7 +14,6 @@ window.__ModuleLoader__.load({
     const DOCUMENT_NS = 'dshLinuxDocumentCopy'
     const RECAP_NS = 'dshLinuxRecap'
     const RECAP_PATH = '/api/dsh-linux-recap'
-    const RECAP_AWAY_MS = 3 * 60 * 1000
     const MARKDOWN_BODY_ID = '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/markdown'
     const PATH = '/api/dsh-linux-session-import'
     // Upstream hides the copy/rate/read-aloud row under every message but the
@@ -550,24 +549,11 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function createRecapController({
-      api, sessionId, store, onRecap,
-      awayMs = RECAP_AWAY_MS, now = () => Date.now(),
-      schedule = (callback, delay) => setTimeout(callback, delay),
-      cancel = (timer) => clearTimeout(timer),
-    }) {
+    function createRecapController({ api, sessionId, store, onRecap }) {
       let disposed = false
       let running = false
-      let timer
-      let awayAt
-      let requested = false
+      let initialized = false
       let pending
-
-      const clearTimer = () => {
-        if (timer === undefined) return
-        cancel(timer)
-        timer = undefined
-      }
 
       const request = async () => {
         if (disposed || running || pending !== undefined) return
@@ -584,64 +570,30 @@ window.__ModuleLoader__.load({
           store.set(sessionId, marker)
           onRecap({ text, marker })
         } catch {
-          // Away recaps are best-effort; the composer keeps working if the route fails.
+          // Automatic recaps are best-effort; the composer keeps working if the route fails.
         } finally {
           if (pending === controller) pending = undefined
         }
       }
 
-      const scheduleTimer = () => {
-        clearTimer()
-        if (disposed || awayAt === undefined || running) return
-        const delay = Math.max(0, awayMs - (now() - awayAt))
-        timer = schedule(() => {
-          timer = undefined
-          if (disposed || awayAt === undefined || running) return
-          requested = true
-          void request()
-        }, delay)
-      }
-
       return {
         setRunning(next) {
-          running = Boolean(next)
+          const value = Boolean(next)
+          const completed = initialized && running && !value
+          initialized = true
+          running = value
           if (running) {
-            clearTimer()
-            requested = false
             if (pending !== undefined) {
               pending.abort()
               pending = undefined
             }
             onRecap(null)
-          } else if (awayAt !== undefined) {
-            awayAt = now()
-            requested = false
-            scheduleTimer()
-          }
-        },
-        arm() {
-          if (disposed || awayAt !== undefined) return
-          awayAt = now()
-          requested = false
-          if (!running) scheduleTimer()
-        },
-        disarm() {
-          if (disposed || awayAt === undefined) {
-            clearTimer()
-            return
-          }
-          const elapsed = now() - awayAt
-          awayAt = undefined
-          clearTimer()
-          if (running || requested) return
-          if (elapsed >= awayMs) {
-            requested = true
+          } else if (completed) {
             void request()
           }
         },
         dispose() {
           disposed = true
-          clearTimer()
           if (pending !== undefined) {
             pending.abort()
             pending = undefined
@@ -671,19 +623,7 @@ window.__ModuleLoader__.load({
           api: recapApi, sessionId, store: recapStore, onRecap: setRecap,
         })
         controllerRef.current = controller
-        const onBlur = () => controller.arm()
-        const onFocus = () => controller.disarm()
-        const onVisibility = () => {
-          if (document.visibilityState === 'hidden') controller.arm()
-          else controller.disarm()
-        }
-        window.addEventListener('blur', onBlur)
-        window.addEventListener('focus', onFocus)
-        document.addEventListener('visibilitychange', onVisibility)
         return () => {
-          window.removeEventListener('blur', onBlur)
-          window.removeEventListener('focus', onFocus)
-          document.removeEventListener('visibilitychange', onVisibility)
           controller.dispose()
           controllerRef.current = null
         }

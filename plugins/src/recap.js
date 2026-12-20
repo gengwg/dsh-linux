@@ -1,4 +1,4 @@
-// One-line session recap for `/recap` and the composer's away recap strip.
+// One-line session recap for `/recap` and the composer's automatic recap strip.
 // The model request is auxiliary: it never appends a user turn or changes the
 // conversation history.
 import { BlockAssembler, createUserMessage } from '@deepseek-ai/dsh-llm'
@@ -11,7 +11,6 @@ export const inject = ['commands', 'connection', 'llm', 'sessions']
 
 export const RECAP_PATH = '/api/dsh-linux-recap'
 export const RECAP_LIMITS = Object.freeze({
-  minTurns: 3,
   maxChars: 400,
   maxMessageChars: 1200,
   maxTranscriptChars: 12_000,
@@ -248,11 +247,8 @@ export function createRecapFetch({ sessions, llm, logger, limits = RECAP_LIMITS 
       const session = sessions.get(body.sessionId)
       if (session === undefined) return json({ error: 'session not found' }, 404)
       const context = await readRecapContext(session, limits)
-      if (body.auto === true) {
-        if (context.humanTurns < limits.minTurns) return new Response(null, { status: 204 })
-        if (Number.isInteger(body.lastMarker) && body.lastMarker === context.marker) {
-          return new Response(null, { status: 204 })
-        }
+      if (body.auto === true && Number.isInteger(body.lastMarker) && body.lastMarker === context.marker) {
+        return new Response(null, { status: 204 })
       }
       if (context.transcript === '') return new Response(null, { status: 204 })
       const route = resolveRecapRoute(session)

@@ -50,30 +50,6 @@ const text = (tree) => {
 }
 const flush = async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve() }
 
-function fakeTimers() {
-  let now = 0
-  let nextId = 1
-  const timers = new Map()
-  return {
-    now: () => now,
-    schedule(callback, delay) {
-      const id = nextId++
-      timers.set(id, { callback, at: now + delay })
-      return id
-    },
-    cancel(id) { timers.delete(id) },
-    advance(ms) {
-      now += ms
-      for (const [id, timer] of [...timers]) {
-        if (timer.at > now) continue
-        timers.delete(id)
-        timer.callback()
-      }
-    },
-    pending: () => timers.size,
-  }
-}
-
 test('the recap dock registers in the composer input dock and disposes cleanly', async () => {
   const { module } = await loadClient()
   const registrations = []
@@ -138,9 +114,8 @@ test('a stalled recap request aborts', async () => {
   await assert.rejects(module._createRecapApi({ timeoutMs: 1 }).generate('s1'), (error) => error.name === 'AbortError')
 })
 
-test('the away recap controller waits for the away window and never repeats a marker', async () => {
+test('the automatic recap controller requests after a completed turn and dedupes markers', async () => {
   const { module } = await loadClient()
-  const timers = fakeTimers()
   const store = module._createRecapStore()
   const shown = []
   const calls = []
@@ -159,61 +134,61 @@ test('the away recap controller waits for the away window and never repeats a ma
     sessionId: 's1',
     store,
     onRecap: (recap) => shown.push(recap === null ? null : JSON.parse(JSON.stringify(recap))),
-    awayMs: 1000,
-    now: timers.now,
-    schedule: timers.schedule,
-    cancel: timers.cancel,
   })
 
   controller.setRunning(false)
-  controller.arm()
-  assert.equal(timers.pending(), 1)
-  timers.advance(999)
-  await flush()
   assert.equal(calls.length, 0)
-  timers.advance(1)
+  controller.setRunning(true)
+  controller.setRunning(false)
   await flush()
   assert.equal(calls.length, 1)
-  assert.deepEqual(shown, [{ text: 'We are shipping it.', marker: 7 }])
+  assert.deepEqual(shown.filter(Boolean), [{ text: 'We are shipping it.', marker: 7 }])
   assert.equal(store.get('s1'), 7)
 
-  controller.disarm()
-  assert.equal(timers.pending(), 0)
-  controller.arm()
-  timers.advance(1000)
+  controller.setRunning(false)
+  await flush()
+  assert.equal(calls.length, 1)
+
+  controller.setRunning(true)
+  controller.setRunning(false)
   await flush()
   assert.equal(calls.length, 2)
   assert.equal(calls[1].lastMarker, 7)
-  assert.equal(shown.length, 1)
+  assert.equal(shown.filter(Boolean).length, 1)
 
-  controller.disarm()
-  controller.arm()
-  timers.advance(1000)
+  controller.setRunning(true)
+  controller.setRunning(false)
   await flush()
   assert.equal(calls.length, 3)
-  assert.deepEqual(shown[1], { text: 'A new turn is done.', marker: 8 })
+  assert.deepEqual(shown.filter(Boolean)[1], { text: 'A new turn is done.', marker: 8 })
 })
 
-test('a running turn hides the recap and stops arming timers', async () => {
+test('a running turn hides the recap and aborts a pending request', async () => {
   const { module } = await loadClient()
-  const timers = fakeTimers()
   const store = module._createRecapStore()
   const shown = []
+  let pendingSignal
+  let resolveRequest
   const controller = module._createRecapController({
-    api: { async generate() { return { recap: 'old', marker: 1 } } },
-    sessionId: 's1', store, onRecap: (recap) => shown.push(recap),
-    awayMs: 1000, now: timers.now, schedule: timers.schedule, cancel: timers.cancel,
+    api: {
+      generate(_sessionId, options) {
+        pendingSignal = options.signal
+        return new Promise((resolve) => { resolveRequest = resolve })
+      },
+    },
+    sessionId: 's1',
+    store,
+    onRecap: (recap) => shown.push(recap),
   })
   controller.setRunning(true)
-  controller.arm()
-  assert.equal(timers.pending(), 0)
-  controller.disarm()
   controller.setRunning(false)
-  controller.arm()
-  assert.equal(timers.pending(), 1)
+  assert.equal(typeof resolveRequest, 'function')
   controller.setRunning(true)
-  assert.equal(timers.pending(), 0)
-  assert.deepEqual(shown.at(-1), null)
+  assert.equal(pendingSignal.aborted, true)
+  assert.equal(shown.at(-1), null)
+  resolveRequest({ recap: 'late', marker: 1 })
+  await flush()
+  assert.equal(shown.filter(Boolean).length, 0)
 })
 
 test('the recap line shows the label, text and dismiss control', async () => {
