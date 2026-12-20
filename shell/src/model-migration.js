@@ -34,12 +34,29 @@ function openrouterModels(YAML, doc) {
   return undefined
 }
 
+function legacyOpenrouterRoute(YAML, doc) {
+  if (!YAML.isMap(doc.contents)) return undefined
+  const entry = doc.contents.get('llm-pi-ai')
+  if (!YAML.isMap(entry)) return undefined
+  const providers = entry.get('providers')
+  if (!YAML.isMap(providers)) return undefined
+  const openrouter = providers.get('openrouter')
+  return YAML.isMap(openrouter) ? openrouter : undefined
+}
+
 function legacyModels(YAML, text) {
   const doc = YAML.parseDocument(text)
   if (doc.errors.length) return undefined
-  const data = doc.toJS()
-  const models = data?.['llm-pi-ai']?.providers?.openrouter?.models
+  const models = legacyOpenrouterRoute(YAML, doc)?.get('models')?.toJSON()
   return Array.isArray(models) && models.length > 0 ? models : undefined
+}
+
+function backupOnce(path, text, mode) {
+  try {
+    writeFileSync(`${path}.bak`, text, { mode, flag: 'wx' })
+  } catch (error) {
+    if (error?.code !== 'EEXIST') throw error
+  }
 }
 
 function writeAtomic(path, text, mode) {
@@ -57,6 +74,7 @@ function writeAtomic(path, text, mode) {
  * Remove an OpenRouter model pin that arrived through dsh's legacy settings
  * import. A regular settings.yaml is trimmed before its import; an already
  * imported profile is trimmed when its list still equals settings.yaml.imported.
+ * The original file is kept beside it as .bak on the first rewrite.
  * @returns whether a pin was removed.
  */
 export function migrateImportedModelList({ dshHome, runtimeDir }) {
@@ -75,9 +93,11 @@ export function migrateImportedModelList({ dshHome, runtimeDir }) {
       if (error?.code !== 'ENOENT') throw error
     }
     if (imported) {
-      const doc = YAML.parseDocument(readFileSync(patchPath, 'utf8'))
+      const patchText = readFileSync(patchPath, 'utf8')
+      const doc = YAML.parseDocument(patchText)
       const found = doc.errors.length ? undefined : openrouterModels(YAML, doc)
       if (found && isDeepStrictEqual(found.models, imported)) {
+        backupOnce(patchPath, patchText, patchStat.mode & 0o777)
         found.route.delete('models')
         writeAtomic(patchPath, String(doc), patchStat.mode & 0o777)
         changed = true
@@ -92,10 +112,11 @@ export function migrateImportedModelList({ dshHome, runtimeDir }) {
     if (error?.code !== 'ENOENT') throw error
   }
   if (settingsStat?.isFile()) {
-    const doc = YAML.parseDocument(readFileSync(settingsPath, 'utf8'))
-    const entry = YAML.isMap(doc.contents) ? doc.contents.get('llm-pi-ai') : undefined
-    const route = YAML.isMap(entry) ? entry.get('providers')?.get?.('openrouter') : undefined
+    const settingsText = readFileSync(settingsPath, 'utf8')
+    const doc = YAML.parseDocument(settingsText)
+    const route = doc.errors.length === 0 ? legacyOpenrouterRoute(YAML, doc) : undefined
     if (doc.errors.length === 0 && YAML.isMap(route) && route.has('models')) {
+      backupOnce(settingsPath, settingsText, settingsStat.mode & 0o777)
       route.delete('models')
       writeAtomic(settingsPath, String(doc), settingsStat.mode & 0o777)
       changed = true

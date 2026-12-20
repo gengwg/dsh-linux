@@ -102,8 +102,10 @@ test('an exact imported OpenRouter list is removed while YAML comments and expre
   const importedBefore = readFileSync(join(dshHome, 'settings.yaml.imported'), 'utf8')
   assert.equal(migrateImportedModelList({ dshHome, runtimeDir }), true)
   assert.equal(readFileSync(patch, 'utf8'), PROFILE_MIGRATED)
+  assert.equal(readFileSync(`${patch}.bak`, 'utf8'), PROFILE)
   assert.equal(readFileSync(join(dshHome, 'settings.yaml.imported'), 'utf8'), importedBefore)
   assert.equal(migrateImportedModelList({ dshHome, runtimeDir }), false)
+  assert.equal(readFileSync(`${patch}.bak`, 'utf8'), PROFILE)
 })
 
 test('a model list edited in the profile layer is left alone', (t) => {
@@ -120,6 +122,7 @@ test('a regular legacy settings.yaml loses only its OpenRouter pin before import
   const dshHome = stage(t, { 'settings.yaml': LEGACY })
   assert.equal(migrateImportedModelList({ dshHome, runtimeDir }), true)
   assert.equal(readFileSync(join(dshHome, 'settings.yaml'), 'utf8'), LEGACY_MIGRATED)
+  assert.equal(readFileSync(join(dshHome, 'settings.yaml.bak'), 'utf8'), LEGACY)
   assert.equal(migrateImportedModelList({ dshHome, runtimeDir }), false)
 })
 
@@ -132,6 +135,7 @@ test('symlinked settings files are not rewritten', (t) => {
   assert.equal(migrateImportedModelList({ dshHome, runtimeDir }), false)
   assert.equal(readFileSync(target, 'utf8'), LEGACY)
   assert.equal(lstatSync(join(dshHome, 'settings.yaml')).isSymbolicLink(), true)
+  assert.equal(existsSync(join(dshHome, 'settings.yaml.bak')), false)
 })
 
 test('a missing legacy file or a non-patching profile is a quiet no-op', (t) => {
