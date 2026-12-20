@@ -62,70 +62,79 @@ test('app: history navigation goes back and forward across sessions and panels',
       await pressKey(key, modifiers)
       await expectCurrent(present, absent)
     }
-    const pressIgnored = async (key, present, absent, modifiers = MODIFIERS.ALT) => {
-      let primaryError
+    const withCleanup = async (run, cleanup, label) => {
+      let primary
       try {
-        await page.evaluate(`(() => {
-          window.__historyNavKey = { seen: false, settled: false, prevented: null }
-          const expected = ${JSON.stringify(KEYS[key].key)}
-          const seen = (event) => {
-            if (event.key !== expected) return
-            window.__historyNavKey.seen = true
-          }
-          // Registered after the plugin's window bubble listener; if a handler
-          // stops propagation, settled never turns true and the wait below fails
-          // instead of falsely reporting the key as not consumed.
-          const settle = (event) => {
-            if (event.key !== expected) return
-            window.__historyNavKey = { seen: true, settled: true, prevented: event.defaultPrevented }
-          }
-          // Store references before adding listeners so partial setup cleanup
-          // can always remove whatever was attached.
-          window.__historyNavKeySeen = seen
-          window.__historyNavKeySettle = settle
-          window.addEventListener('keydown', seen, true)
-          window.addEventListener('keydown', settle, false)
-        })()`)
-        const waitForState = async (expression, what) => {
-          try {
-            await page.waitFor(expression, { what, timeoutMs: WAIT_MS })
-          } catch (error) {
-            let state = null
-            try { state = await page.evaluate('window.__historyNavKey ?? null') } catch {}
-            if (!state) throw new Error(`history-nav: listener state missing while waiting for ${key}; page may have navigated`, { cause: error })
-            throw error
-          }
-        }
-        await pressKey(key, modifiers)
-        await waitForState('window.__historyNavKey.seen === true', `${key} to reach the window (not swallowed upstream)`)
-        await waitForState('window.__historyNavKey.settled === true', `${key} to settle at the window (a handler may have stopped propagation)`)
-        // The bubble listener runs after the plugin's bubble-phase handler and
-        // records the final prevented state plus observable navigation state.
-        assert.equal(await page.evaluate('window.__historyNavKey.prevented'), false, `${key} must not be consumed`)
-        await expectCurrent(present, absent)
+        await run()
       } catch (error) {
-        primaryError = error
+        primary = error
       }
       try {
-        const cleaned = await page.evaluate(`(() => {
-          if (!window.__historyNavKey && !window.__historyNavKeySeen && !window.__historyNavKeySettle) return false
-          if (window.__historyNavKeySeen) window.removeEventListener('keydown', window.__historyNavKeySeen, true)
-          if (window.__historyNavKeySettle) window.removeEventListener('keydown', window.__historyNavKeySettle, false)
-          delete window.__historyNavKeySeen
-          delete window.__historyNavKeySettle
-          delete window.__historyNavKey
-          return true
-        })()`)
-        if (!cleaned) throw new Error('history-nav: listener state missing during cleanup; page may have navigated')
+        const result = await cleanup()
+        if (result === false) throw new Error(`history-nav: ${label} cleanup found no state; page may have navigated`)
       } catch (cleanupError) {
-        if (primaryError) {
-          primaryError = new AggregateError([primaryError, cleanupError], 'history-nav: key check and listener cleanup both failed')
-        } else {
-          primaryError = new Error('history-nav: listener cleanup failed; later key checks would be unreliable', { cause: cleanupError })
+        primary = primary
+          ? new AggregateError([primary, cleanupError], `history-nav: ${label} check and cleanup both failed`)
+          : new Error(`history-nav: ${label} cleanup failed; later checks would be unreliable`, { cause: cleanupError })
+      }
+      if (primary) throw primary
+    }
+    const pressIgnored = (key, present, absent, modifiers = MODIFIERS.ALT) => withCleanup(async () => {
+      await page.evaluate(`(() => {
+        window.__historyNavKey = { seen: false, settled: false, prevented: null }
+        const expected = ${JSON.stringify(KEYS[key].key)}
+        const seen = (event) => {
+          if (event.key !== expected) return
+          window.__historyNavKey.seen = true
+        }
+        // Registered after the plugin's window bubble listener; if a handler
+        // stops propagation, settled never turns true and the wait below fails
+        // instead of falsely reporting the key as not consumed.
+        const settle = (event) => {
+          if (event.key !== expected) return
+          window.__historyNavKey = { seen: true, settled: true, prevented: event.defaultPrevented }
+        }
+        // Store references before adding listeners so partial setup cleanup
+        // can always remove whatever was attached.
+        window.__historyNavKeySeen = seen
+        window.__historyNavKeySettle = settle
+        window.addEventListener('keydown', seen, true)
+        window.addEventListener('keydown', settle, false)
+      })()`)
+      const waitForState = async (expression, what) => {
+        try {
+          await page.waitFor(expression, { what, timeoutMs: WAIT_MS })
+        } catch (error) {
+          let state = null
+          let probeError = null
+          try {
+            state = await page.evaluate('window.__historyNavKey ?? null')
+          } catch (probeFailure) {
+            probeError = probeFailure
+          }
+          if (probeError) {
+            throw new AggregateError([error, probeError], `history-nav: waiting for ${key} failed and state probe also failed`)
+          }
+          if (!state) throw new Error(`history-nav: listener state missing while waiting for ${key}; page may have navigated`, { cause: error })
+          throw error
         }
       }
-      if (primaryError) throw primaryError
-    }
+      await pressKey(key, modifiers)
+      await waitForState('window.__historyNavKey.seen === true', `${key} to reach the window (not swallowed upstream)`)
+      await waitForState('window.__historyNavKey.settled === true', `${key} to settle at the window (a handler may have stopped propagation)`)
+      // The bubble listener runs after the plugin's bubble-phase handler and
+      // records the final prevented state plus observable navigation state.
+      assert.equal(await page.evaluate('window.__historyNavKey.prevented'), false, `${key} must not be consumed`)
+      await expectCurrent(present, absent)
+    }, async () => page.evaluate(`(() => {
+      if (!window.__historyNavKey && !window.__historyNavKeySeen && !window.__historyNavKeySettle) return false
+      if (window.__historyNavKeySeen) window.removeEventListener('keydown', window.__historyNavKeySeen, true)
+      if (window.__historyNavKeySettle) window.removeEventListener('keydown', window.__historyNavKeySettle, false)
+      delete window.__historyNavKeySeen
+      delete window.__historyNavKeySettle
+      delete window.__historyNavKey
+      return true
+    })()`), 'listener')
     const clickVisible = async (label) => {
       try {
         await page.waitFor(clickExpr(label, { exact: true, click: false }), { what: `the visible exact "${label}" sidebar entry`, timeoutMs: WAIT_MS })
@@ -178,8 +187,7 @@ test('app: history navigation goes back and forward across sessions and panels',
     await expectCurrent(REPLIES.first, REPLIES.second)
 
     // Backspace inside a focused shadow-DOM widget yields to the widget.
-    let shadowError
-    try {
+    await withCleanup(async () => {
       await page.evaluate(`(() => {
         document.getElementById(${SHADOW_WIDGET_JSON})?.remove()
         const host = document.createElement('div')
@@ -193,23 +201,11 @@ test('app: history navigation goes back and forward across sessions and panels',
       })()`)
       await page.waitFor(`document.getElementById(${SHADOW_WIDGET_JSON})?.shadowRoot?.activeElement?.textContent === 'shadow widget'`, { what: 'focus on the button inside the shadow widget', timeoutMs: WAIT_MS })
       await pressIgnored('Backspace', REPLIES.first, REPLIES.second, 0)
-    } catch (error) {
-      shadowError = error
-    }
-    try {
-      await page.evaluate(`(() => {
-        const host = document.getElementById(${SHADOW_WIDGET_JSON})
-        host?.shadowRoot?.activeElement?.blur?.()
-        host?.remove()
-      })()`)
-    } catch (cleanupError) {
-      if (shadowError) {
-        shadowError = new AggregateError([shadowError, cleanupError], 'history-nav: shadow widget check and cleanup both failed')
-      } else {
-        shadowError = new Error('history-nav: shadow widget cleanup failed; later focus checks would be unreliable', { cause: cleanupError })
-      }
-    }
-    if (shadowError) throw shadowError
+    }, async () => page.evaluate(`(() => {
+      const host = document.getElementById(${SHADOW_WIDGET_JSON})
+      host?.shadowRoot?.activeElement?.blur?.()
+      host?.remove()
+    })()`), 'shadow widget')
     await focusComposer()
 
     // Global panels join the same stack: session -> panel -> back -> forward.

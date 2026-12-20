@@ -58,6 +58,9 @@ window.__ModuleLoader__.load({
     const RESTORE_RESYNCED = Symbol('resynced')
     // Lookup was transiently unavailable; keep entry and move past it.
     const LOOKUP_TRANSIENT = Symbol('skip')
+    const CHECK_OK = 'ok'
+    const CHECK_INVALID = 'invalid'
+    const CHECK_TRANSIENT = 'transient'
 
     // Apple platforms bind Option+Arrow to word movement in editable fields,
     // so Alt+Arrow must yield there; Linux and Windows have no such default.
@@ -84,6 +87,7 @@ window.__ModuleLoader__.load({
       let index = -1
       let applying = false
       let scheduled = false
+      let pendingRecord = false
       let disposed = false
 
       function warnOnce(key, message, error) {
@@ -146,10 +150,14 @@ window.__ModuleLoader__.load({
 
       // One navigation action can change the session and clear the panel in
       // separate synchronous writes; coalesce them to the final location.
-      // Notifications fired while a restore applies are ignored: applyEntry's
-      // landing rewrite and step's index commit already account for them.
+      // Notifications fired while a restore applies are deferred until the
+      // restore has committed its landing/index, then recorded normally.
       function scheduleRecord() {
-        if (applying || scheduled) return
+        if (applying) {
+          pendingRecord = true
+          return
+        }
+        if (scheduled) return
         scheduled = true
         queueMicrotask(() => {
           scheduled = false
@@ -161,42 +169,50 @@ window.__ModuleLoader__.load({
       function panelRegistered(panelId) {
         try {
           const mainPanels = ctx.slots.entries('main')
-          if (!Array.isArray(mainPanels)) return null
-          return mainPanels.some(entry => entry?.options?.key === panelId)
+          if (!Array.isArray(mainPanels)) return CHECK_TRANSIENT
+          return mainPanels.some(entry => entry?.options?.key === panelId) ? CHECK_OK : CHECK_INVALID
         } catch (error) {
           warnOnce('slots', 'main panel registry unavailable', error)
-          return null
+          return CHECK_TRANSIENT
         }
       }
 
-      // true: usable, false: gone or archived, null: lookup failed transiently.
       function validEntry(entry) {
         if (entry.sessionId !== null) {
           try {
             const list = ctx.sessions.list.getSnapshot()
-            if (list?.byId?.[entry.sessionId] === undefined) return false
+            if (list?.byId?.[entry.sessionId] === undefined) return CHECK_INVALID
           } catch (error) {
             warnOnce('session', 'session lookup failed', error)
-            return null
+            return CHECK_TRANSIENT
           }
           try {
             const archived = ctx.workspaces.list.getSnapshot().archivedSessionIds
-            if (Array.isArray(archived) && archived.includes(entry.sessionId)) return false
+            if (Array.isArray(archived) && archived.includes(entry.sessionId)) return CHECK_INVALID
           } catch (error) {
             warnOnce('archived', 'archived session lookup failed', error)
-            return null
+            return CHECK_TRANSIENT
           }
         }
         if (entry.panelId !== null) {
           const registered = panelRegistered(entry.panelId)
-          if (registered !== true) return registered
+          if (registered !== CHECK_OK) return registered
         }
-        return true
+        return CHECK_OK
+      }
+
+      function resetHistory() {
+        console.warn('dsh-history-nav: resync state invalid; resetting history')
+        entries.length = 0
+        index = -1
+        lookupFailures.clear()
+        scheduleRecord()
+        return RESTORE_RESYNCED
       }
 
       function resyncAfterRollbackFailure(partial, at) {
         if (index < 0 || index >= entries.length || at < 0 || at >= entries.length || at === index) {
-          throw new Error('dsh-history-nav: invalid resync position')
+          return resetHistory()
         }
         // Removing `at` shifts the cursor left when at < index.
         const current = at < index ? index - 1 : index
@@ -209,7 +225,7 @@ window.__ModuleLoader__.load({
           ? [...remaining.slice(0, landing), partial, ...remaining.slice(landing)]
           : remaining
         if (current < 0 || current >= remaining.length || landing < 0 || landing >= rebuilt.length) {
-          throw new Error('dsh-history-nav: resync landing out of bounds')
+          return resetHistory()
         }
         const failedEntry = entries[at]
         entries.length = 0
@@ -238,7 +254,8 @@ window.__ModuleLoader__.load({
       // inserted after the current entry without truncating the forward branch.
       function applyEntry(entry, at) {
         const valid = validEntry(entry)
-        if (valid !== true) return valid === null ? LOOKUP_TRANSIENT : false
+        if (valid === CHECK_INVALID) return false
+        if (valid === CHECK_TRANSIENT) return LOOKUP_TRANSIENT
         const before = readLocation()
         applying = true
         try {
@@ -273,6 +290,10 @@ window.__ModuleLoader__.load({
           return true
         } finally {
           applying = false
+          if (pendingRecord) {
+            pendingRecord = false
+            if (!disposed) scheduleRecord()
+          }
         }
       }
 
