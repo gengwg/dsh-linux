@@ -19,8 +19,8 @@ const read = rel => {
   }
 }
 
-test('DSH_NODE_MODULES is set in CI', { skip: !process.env.CI }, () => {
-  assert.ok(root, 'DSH_NODE_MODULES must be set in CI for history-nav contract tests')
+test('DSH_NODE_MODULES is set for upstream contract checks', () => {
+  assert.ok(root, 'DSH_NODE_MODULES must be set for history-nav contract tests')
 })
 
 test('uiWorkspace opens sessions and clears a global panel', { skip }, () => {

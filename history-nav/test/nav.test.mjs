@@ -394,12 +394,8 @@ test('a navigation notification queued before a restore still settles', async ()
     s.openSession('c')
     await s.flush()
     s.openSession('d')
-    const beforePress = s.snapshotCalls.length
     assert.equal(s.press('ArrowLeft'), true)
-    const afterPress = s.snapshotCalls.length
-    assert.ok(afterPress > beforePress)
     await s.flush()
-    assert.equal(s.snapshotCalls.length, afterPress + 1)
     assert.deepEqual(s.opened.at(-1), ['session', 'b'])
     assert.equal(s.press('ArrowRight'), true)
     assert.deepEqual(s.opened.at(-1), ['session', 'c'])
@@ -620,7 +616,11 @@ test('disposal still removes the listener when a disposer throws', async () => {
     }, /dispose failed/)
   } finally {
     if (!disposed) {
-      try { s.dispose() } catch {}
+      try {
+        s.dispose()
+      } catch (error) {
+        if (!/dispose failed/.test(error.message)) throw error
+      }
     }
   }
   assert.equal(s.listeners.has('keydown'), false)

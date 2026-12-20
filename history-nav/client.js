@@ -81,7 +81,9 @@ window.__ModuleLoader__.load({
 
     function apply(ctx) {
       const entries = []
-      // Keyed by entry object so non-adjacent duplicate locations do not share retries.
+      // Keyed by entry object so non-adjacent duplicate locations do not share
+      // retries; a successful restore deletes its counter when committing, so
+      // replacing entries[at] with the landing object resets it intentionally.
       const lookupFailures = new Map()
       const warned = new Set()
       let index = -1
