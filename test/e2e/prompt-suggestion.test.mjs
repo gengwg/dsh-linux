@@ -77,6 +77,10 @@ test('app: prompt suggestions default off and save from General Settings', { ski
   ] })
   const env = prepareEnv(h, llm.url)
   const expectedSystem = expectedSystemPrompt(h)
+  assert.equal(isSuggestionRequest({
+    max_completion_tokens: PROMPT_SUGGESTION_LIMITS.maxOutputTokens,
+    messages: [{ role: 'system', content: expectedSystem }],
+  }, expectedSystem), true, 'request predicate must positively identify a suggestion request')
   try {
     const app = await launchApp({ env, command: appCommand })
     try {
@@ -87,6 +91,7 @@ test('app: prompt suggestions default off and save from General Settings', { ski
       await page.waitFor('document.body.innerText.includes("E2E-FIRST-REPLY")', { what: 'the first reply' })
       await page.waitFor(anchorStateExpr('disabled'), { what: 'the settled turn to be processed with suggestions disabled' })
       assert.equal(await page.evaluate(ghostExpr), '', 'a disabled prompt suggestion must not show a ghost')
+      await assertSuggestionCountStays(log, expectedSystem, 0)
       assert.equal(readJsonl(log).filter((request) => isSuggestionRequest(request, expectedSystem)).length, 0, 'a disabled prompt suggestion must not call the model')
 
       await page.press(',', { code: 'Comma', keyCode: 188, modifiers: MODIFIERS.CTRL })

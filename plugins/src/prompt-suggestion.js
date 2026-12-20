@@ -25,6 +25,7 @@ export const PROMPT_SUGGESTION_LIMITS = Object.freeze({
   timeoutMs: 15_000,
 })
 export const PROMPT_SUGGESTION_MIN_INTERVAL_MS = 2000
+export const PROMPT_SUGGESTION_GLOBAL_BUDGET = 20
 export const PROMPT_SUGGESTION_REASON_ABORTED = 'aborted'
 export const PROMPT_SUGGESTION_REASON_TIMEOUT = 'PROMPT_SUGGESTION_TIMEOUT'
 
@@ -217,6 +218,7 @@ export function createPromptSuggestionFetch({
 } = {}) {
   const inflight = new Set()
   const lastRequestAt = new Map()
+  const recentRequests = []
   return async (request) => {
     try {
       const path = new URL(request.url).pathname
@@ -234,6 +236,11 @@ export function createPromptSuggestionFetch({
       const timestamp = now()
       const previous = lastRequestAt.get(body.sessionId)
       if (previous !== undefined && timestamp - previous < PROMPT_SUGGESTION_MIN_INTERVAL_MS) {
+        return new Response(null, { status: 204 })
+      }
+      const cutoff = timestamp - PROMPT_SUGGESTION_MIN_INTERVAL_MS
+      while (recentRequests.length > 0 && recentRequests[0] <= cutoff) recentRequests.shift()
+      if (recentRequests.length >= PROMPT_SUGGESTION_GLOBAL_BUDGET) {
         return new Response(null, { status: 204 })
       }
       const agentRunning = () => agents?.get?.(body.sessionId)?.status === 'running'
@@ -255,6 +262,7 @@ export function createPromptSuggestionFetch({
         }
       }
       lastRequestAt.set(body.sessionId, timestamp)
+      recentRequests.push(timestamp)
       inflight.add(body.sessionId)
       try {
         const result = await generatePromptSuggestion({ llm, seams, logger }, {

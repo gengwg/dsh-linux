@@ -23,7 +23,7 @@ window.__ModuleLoader__.load({
     // Upstream hides the copy/rate/read-aloud row under every message but the
     // latest until hover. data-clock marks only that row; its class names are
     // hashed per release. !important outranks upstream's (0,3,0) user-row rule.
-    const MESSAGE_ACTIONS_CSS = '[data-clock] { opacity: 1 !important; } .dsh-linux-prompt-suggestion-key { margin-left: 8px; padding: 0 6px; border-radius: 6px; border: 1px solid var(--dsw-alias-border-l2); font-size: 11px; opacity: 0.8; }'
+    const MESSAGE_ACTIONS_CSS = '[data-clock] { opacity: 1 !important; } .dsh-linux-prompt-suggestion-key { margin-left: 8px; padding: 0 6px; border-radius: 6px; border: 1px solid var(--dsw-alias-border-l2, rgba(128, 128, 128, 0.4)); font-size: 11px; opacity: 0.8; }'
     const key = (entry) => `${entry.source}\0${entry.id}`
     const fetchDsh = (path, options = {}) => {
       const carrier = globalThis.__DSH_TRANSPORT__?.fetch ?? globalThis.fetch
@@ -420,8 +420,6 @@ window.__ModuleLoader__.load({
       }
     }
 
-    const promptSuggestionErrorKey = 'promptSuggestion.error'
-
     function PromptSuggestionSettingsRow({ api, t }) {
       const [enabled, setEnabled] = React.useState(false)
       const [loading, setLoading] = React.useState(true)
@@ -448,7 +446,7 @@ window.__ModuleLoader__.load({
           setInvalidStored(policy?.invalid === true)
         }).catch(() => {
           if (!mounted.current || requestId !== requestSeq.current) return
-          setError(promptSuggestionErrorKey)
+          setError('promptSuggestion.error')
           setInitialized(false)
         }).finally(() => {
           if (mounted.current) setLoading(false)
@@ -476,7 +474,7 @@ window.__ModuleLoader__.load({
           setSaved(true)
         }).catch(() => {
           if (!mounted.current || requestId !== requestSeq.current) return
-          setError(promptSuggestionErrorKey)
+          setError('promptSuggestion.error')
         }).finally(() => {
           pending.current = false
           if (mounted.current) setSaving(false)
