@@ -322,4 +322,17 @@ test('engine leaves Tab to an open candidate menu and shows ghost text with its 
   assert.match(text(ghost), /check the build/)
   assert.match(text(ghost), /ghost\.accept/)
   assert.equal(module._PromptSuggestionGhost({ matched: null, t: (key) => key }), null)
+
+  const stale = engineFixture()
+  const staleEngine = makeEngine(module, stale)
+  stale.listState.set({ byId: { s1: { running: true } } })
+  stale.listState.set({ byId: { s1: { running: false } } })
+  await waitFor(() => stale.published.some(([, value]) => value === 'run the tests'))
+  stale.doc.activeElement = {}
+  stale.inputState.getSnapshot().phase = 'claimed'
+  let stalePrevented = false
+  stale.doc.listeners.get('keydown')[0]({ key: 'Tab', keyCode: 9, isComposing: false, preventDefault() { stalePrevented = true }, stopPropagation() {} })
+  assert.equal(stalePrevented, false, 'Tab must reach the composer when its phase is no longer plain')
+  assert.equal(stale.actions.length, 0)
+  staleEngine.stop()
 })

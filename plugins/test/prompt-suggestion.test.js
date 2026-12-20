@@ -8,9 +8,9 @@ import {
   validatePromptSuggestionSettings, writePromptSuggestionSettings,
 } from '../src/settings.js'
 import {
-  PROMPT_SUGGESTION_PATH, PROMPT_SUGGESTION_SETTINGS_PATH, apply as applyModule, buildPromptSuggestionTranscript,
-  cleanHint, createPromptSuggestionFetch, createPromptSuggestionSettingsFetch, generatePromptSuggestion,
-  resolveSuggestionRoute, suggestionSamples, systemInstruction,
+  PROMPT_SUGGESTION_MIN_INTERVAL_MS, PROMPT_SUGGESTION_PATH, PROMPT_SUGGESTION_SETTINGS_PATH, apply as applyModule,
+  buildPromptSuggestionTranscript, cleanHint, createPromptSuggestionFetch, createPromptSuggestionSettingsFetch,
+  generatePromptSuggestion, resolveSuggestionRoute, suggestionSamples, systemInstruction,
 } from '../src/prompt-suggestion.js'
 
 const SETTINGS_PATH = PROMPT_SUGGESTION_SETTINGS_PATH
@@ -291,6 +291,23 @@ test('one in-flight suggestion per session prevents duplicate auxiliary calls', 
     const firstResponse = await one
     assert.equal(firstResponse.status, 200)
     assert.deepEqual(await firstResponse.json(), { hint: 'run the tests' })
+  } finally { h.cleanup() }
+})
+
+test('per-session cooldown bounds repeated suggestion requests', async () => {
+  const h = home()
+  try {
+    writePromptSuggestionSettings({ enabled: true }, h.env)
+    let clock = 10_000
+    const { calls, llm } = fakeLlm()
+    const fetch = createPromptSuggestionFetch({ env: h.env, sessions: { get: () => session }, llm, seams, now: () => clock, logger: { warn() {} } })
+    assert.equal((await fetch(jsonRequest(PROMPT_SUGGESTION_PATH, { sessionId: 's1' }))).status, 200)
+    clock += PROMPT_SUGGESTION_MIN_INTERVAL_MS - 1
+    assert.equal((await fetch(jsonRequest(PROMPT_SUGGESTION_PATH, { sessionId: 's1' }))).status, 204)
+    assert.equal(calls.prepare.length, 1)
+    clock += 1
+    assert.equal((await fetch(jsonRequest(PROMPT_SUGGESTION_PATH, { sessionId: 's1' }))).status, 200)
+    assert.equal(calls.prepare.length, 2)
   } finally { h.cleanup() }
 })
 

@@ -24,6 +24,7 @@ export const PROMPT_SUGGESTION_LIMITS = Object.freeze({
   maxHintChars: 120,
   timeoutMs: 15_000,
 })
+export const PROMPT_SUGGESTION_MIN_INTERVAL_MS = 2000
 
 const DEFAULT_SEAMS = { BlockAssembler, createUserMessage, extractTextContent, deadline }
 const MAX_REQUEST_BODY_BYTES = 4096
@@ -200,9 +201,10 @@ export function createPromptSuggestionSettingsFetch({ env = process.env } = {}) 
 }
 
 export function createPromptSuggestionFetch({
-  env = process.env, sessions, llm, logger, seams, limits = PROMPT_SUGGESTION_LIMITS,
+  env = process.env, sessions, llm, logger, seams, limits = PROMPT_SUGGESTION_LIMITS, now = Date.now,
 } = {}) {
   const inflight = new Set()
+  const lastRequestAt = new Map()
   return async (request) => {
     try {
       const path = new URL(request.url).pathname
@@ -217,10 +219,21 @@ export function createPromptSuggestionFetch({
       const session = sessions.get(body.sessionId)
       if (session === undefined) return json({ error: 'session not found' }, 404)
       if (inflight.has(body.sessionId)) return new Response(null, { status: 204 })
+      const timestamp = now()
+      const previous = lastRequestAt.get(body.sessionId)
+      if (previous !== undefined && timestamp - previous < PROMPT_SUGGESTION_MIN_INTERVAL_MS) {
+        return new Response(null, { status: 204 })
+      }
       const transcript = buildPromptSuggestionTranscript(session.deriveMessages(), limits)
       if (transcript === '') return new Response(null, { status: 204 })
       const route = resolveSuggestionRoute(session)
       if (route === undefined) return new Response(null, { status: 204 })
+      if (lastRequestAt.size > 512) {
+        for (const [id, at] of lastRequestAt) {
+          if (timestamp - at >= PROMPT_SUGGESTION_MIN_INTERVAL_MS) lastRequestAt.delete(id)
+        }
+      }
+      lastRequestAt.set(body.sessionId, timestamp)
       inflight.add(body.sessionId)
       try {
         const result = await generatePromptSuggestion({ llm, seams, logger }, {

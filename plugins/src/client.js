@@ -591,6 +591,7 @@ window.__ModuleLoader__.load({
           return
         }
         if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return
+        if (!promptRequestable(snapshot())) { hide(); return }
         event.preventDefault?.()
         event.stopPropagation?.()
         accept()
