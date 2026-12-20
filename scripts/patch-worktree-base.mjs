@@ -34,6 +34,7 @@ const SOURCE_METHOD = `  /** Replace an implicit worktree base with the reposito
       inspection = await this.checkoutOf(session, signal)
     } catch (error) {
       if (signal.aborted) throw error
+      this.home.logger.warn(\`forge-panel: worktree base lookup failed; keeping the requested base: \${error instanceof Error ? error.message : String(error)}\`)
       return from
     }
     const configured = service.refFor(inspection.checkout.root)
@@ -70,6 +71,7 @@ const LIB_METHOD = `\t\t/** Replace an implicit worktree base with the repositor
 \t\t\t\tinspection = await this.checkoutOf(session, signal);
 \t\t\t} catch (error) {
 \t\t\t\tif (signal.aborted) throw error;
+\t\t\t\tthis.home.logger.warn(\`forge-panel: worktree base lookup failed; keeping the requested base: \${error instanceof Error ? error.message : String(error)}\`);
 \t\t\t\treturn from;
 \t\t\t}
 \t\t\tconst configured = service.refFor(inspection.checkout.root);

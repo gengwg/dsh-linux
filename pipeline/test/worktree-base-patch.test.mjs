@@ -42,6 +42,7 @@ test('patched forge host rewrites HEAD and the checked-out branch to the configu
   assert.match(source, /from = await this\.applyDefaultWorktreeBase\(session, from, signal\)/)
   assert.match(bundle, /ForgePanelController as default, defaultWorktreeBase/)
   assert.match(bundle, /from = await this\.applyDefaultWorktreeBase\(session, from, signal\);/)
+  assert.match(bundle, /worktree base lookup failed; keeping the requested base/)
 
   const { defaultWorktreeBase, ForgePanelController } = await import(pathToFileURL(join(runtime, PACKAGE, 'lib/index.js')).href)
   assert.equal(defaultWorktreeBase(null, 'feature', 'refs/heads/main'), 'refs/heads/main')
@@ -56,9 +57,13 @@ test('patched forge host rewrites HEAD and the checked-out branch to the configu
   const signal = new AbortController().signal
   let inspections = 0
   let inspected = null
+  const warnings = []
   let tree = { checkout: { root: '/repo', branch: 'feature' } }
   let failure = null
-  controller.home = { get: (key) => key === 'dshLinuxWorktreeBase' ? { refFor: () => 'refs/heads/main' } : undefined }
+  controller.home = {
+    get: (key) => key === 'dshLinuxWorktreeBase' ? { refFor: () => 'refs/heads/main' } : undefined,
+    logger: { warn: (message) => warnings.push(message) },
+  }
   controller.checkoutOf = async (...args) => {
     inspections += 1
     inspected = args
@@ -85,17 +90,23 @@ test('patched forge host rewrites HEAD and the checked-out branch to the configu
   assert.equal(await controller.applyDefaultWorktreeBase(session, 'refs/heads/feature', signal), 'refs/heads/feature')
   assert.equal(inspections, 0)
 
-  controller.home = { get: () => ({ refFor: () => null }) }
+  controller.home = {
+    get: () => ({ refFor: () => null }),
+    logger: { warn: (message) => warnings.push(message) },
+  }
   failure = null
   assert.equal(await controller.applyDefaultWorktreeBase(session, 'refs/heads/feature', signal), 'refs/heads/feature')
 
   failure = new Error('not a checkout')
   assert.equal(await controller.applyDefaultWorktreeBase(session, 'refs/heads/feature', signal), 'refs/heads/feature')
+  assert.equal(warnings.length, 1)
+  assert.match(warnings[0], /worktree base lookup failed; keeping the requested base: not a checkout/)
 
   const aborted = new AbortController()
   aborted.abort(new Error('aborted'))
   failure = aborted.signal.reason
   await assert.rejects(() => controller.applyDefaultWorktreeBase(session, 'refs/heads/feature', aborted.signal), /aborted/)
+  assert.equal(warnings.length, 1)
 })
 
 test('worktree base patch is idempotent', (t) => {
