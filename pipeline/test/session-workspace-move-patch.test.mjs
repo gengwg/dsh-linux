@@ -810,6 +810,24 @@ test('runtime patch is idempotent', (t) => {
   for (const file of uiFiles) assert.equal(readFileSync(join(runtime, UI_PACKAGE, file), 'utf8'), uiOnce[file])
 })
 
+test('a mixed patch state across packages resolves forward', (t) => {
+  const runtime = patched(t)
+  const pristine = preparePristine()
+  const mixed = [
+    'node_modules/@deepseek-ai/dsh-workspace/lib/index.js',
+    'node_modules/@deepseek-ai/dsh-api-workspace-controller/lib/index.js',
+    'node_modules/@deepseek-ai/dsh-client-ui-workspace/lib/client.js',
+    'node_modules/@deepseek-ai/dsh-working-directory/lib/index.js',
+  ]
+  for (const file of mixed) cpSync(join(pristine, file), join(runtime, file))
+  patchWorkspaceActivityOrder(runtime)
+  patchSessionWorkspaceMove(runtime)
+  const resolved = Object.fromEntries(mixed.map(file => [file, readFileSync(join(runtime, file), 'utf8')]))
+  patchWorkspaceActivityOrder(runtime)
+  patchSessionWorkspaceMove(runtime)
+  for (const file of mixed) assert.equal(readFileSync(join(runtime, file), 'utf8'), resolved[file])
+})
+
 test('drift rejection makes no partial writes', (t) => {
   const runtime = stage(t)
   const spec = join(runtime, PACKAGE, 'src/spec.ts')

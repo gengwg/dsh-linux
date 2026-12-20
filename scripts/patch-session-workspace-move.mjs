@@ -1151,11 +1151,12 @@ function replaceEntityMoveMethods(text, file) {
 }
 
 function patchEntity(text, file) {
-  const getterBefore = text.includes('this.pendingMoveSessionIds.has(id)')
-    ? '    return this.record.sessionIds.filter(id => this.host.candidateMatches(id, this.record.path) || (this.pendingMoveSessionIds.has(id) && this.record.movedSessionIds.includes(id)))'
-    : text.includes('this.pendingMoveSessionId === id && this.record.movedSessionIds.includes(id)')
-      ? '    return this.record.sessionIds.filter(id => this.host.candidateMatches(id, this.record.path) || (this.pendingMoveSessionId === id && this.record.movedSessionIds.includes(id)))'
-      : '    return this.record.sessionIds.filter(id => this.host.candidateMatches(id, this.record.path))'
+  let getterBefore = '    return this.record.sessionIds.filter(id => this.host.candidateMatches(id, this.record.path))'
+  if (text.includes('this.pendingMoveSessionIds.has(id)')) {
+    getterBefore = '    return this.record.sessionIds.filter(id => this.host.candidateMatches(id, this.record.path) || (this.pendingMoveSessionIds.has(id) && this.record.movedSessionIds.includes(id)))'
+  } else if (text.includes('this.pendingMoveSessionId === id && this.record.movedSessionIds.includes(id)')) {
+    getterBefore = '    return this.record.sessionIds.filter(id => this.host.candidateMatches(id, this.record.path) || (this.pendingMoveSessionId === id && this.record.movedSessionIds.includes(id)))'
+  }
   text = replaceOnce(text,
     getterBefore,
     `    return this.projectSessionIds(this.record)
@@ -1581,11 +1582,12 @@ function detachAccount(record, sessionId) {
 }
 
 function patchBundle(text, file) {
-  const getterBefore = text.includes('this.pendingMoveSessionIds.has(id)')
-    ? 'return this.record.sessionIds.filter((id) => this.host.candidateMatches(id, this.record.path) || (this.pendingMoveSessionIds.has(id) && this.record.movedSessionIds.includes(id)));'
-    : text.includes('this.pendingMoveSessionId === id && this.record.movedSessionIds.includes(id)')
-      ? 'return this.record.sessionIds.filter((id) => this.host.candidateMatches(id, this.record.path) || (this.pendingMoveSessionId === id && this.record.movedSessionIds.includes(id)));'
-      : 'return this.record.sessionIds.filter((id) => this.host.candidateMatches(id, this.record.path));'
+  let getterBefore = 'return this.record.sessionIds.filter((id) => this.host.candidateMatches(id, this.record.path));'
+  if (text.includes('this.pendingMoveSessionIds.has(id)')) {
+    getterBefore = 'return this.record.sessionIds.filter((id) => this.host.candidateMatches(id, this.record.path) || (this.pendingMoveSessionIds.has(id) && this.record.movedSessionIds.includes(id)));'
+  } else if (text.includes('this.pendingMoveSessionId === id && this.record.movedSessionIds.includes(id)')) {
+    getterBefore = 'return this.record.sessionIds.filter((id) => this.host.candidateMatches(id, this.record.path) || (this.pendingMoveSessionId === id && this.record.movedSessionIds.includes(id)));'
+  }
   text = replaceOnce(text,
     getterBefore,
     `return this.projectSessionIds(this.record);
