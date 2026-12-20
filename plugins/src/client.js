@@ -1444,10 +1444,12 @@ window.__ModuleLoader__.load({
       const directoryLoading = (state.status === 'idle' || state.status === 'loading') && groups.length === 0
       const manageRow = (autoFocus) => h('button', {
         key: 'manage', type: 'button', role: 'menuitem', className: 'dsh-linux-fav-action',
+        'data-dsh-linux-favorites-action': 'manage',
         disabled: busy, autoFocus, onClick: () => setView('manage'),
       }, t('pane.manage'))
       const backRow = () => h('button', {
         key: 'back', type: 'button', role: 'menuitem', className: 'dsh-linux-fav-action',
+        'data-dsh-linux-favorites-action': 'back',
         disabled: busy, autoFocus: groups.length === 0, onClick: () => setView('favorites'),
       }, t('pane.back'))
       const favoriteRow = (provider, model, index) => {
@@ -1455,6 +1457,7 @@ window.__ModuleLoader__.load({
         return h('button', {
           key: favoritesKey(provider.id, model.id),
           type: 'button', role: 'menuitemradio', 'aria-checked': selected,
+          'data-dsh-linux-favorite-provider': provider.id, 'data-dsh-linux-favorite-model': model.id,
           className: 'dsh-linux-fav-row', disabled: busy, autoFocus: index === 0,
           onClick: () => chooseModel(provider.id, model.id),
         },
@@ -1472,6 +1475,7 @@ window.__ModuleLoader__.load({
         return h('div', { className: 'dsh-linux-fav-manage-row', key: favoritesKey(group.id, model.id) },
           h('button', {
             type: 'button', role: 'menuitemradio', 'aria-checked': selected,
+            'data-dsh-linux-favorite-provider': group.id, 'data-dsh-linux-favorite-model': model.id,
             className: 'dsh-linux-fav-row', disabled: busy,
             onClick: () => chooseModel(group.id, model.id),
           },
@@ -1482,6 +1486,7 @@ window.__ModuleLoader__.load({
           h('button', {
             type: 'button', role: 'switch', 'aria-checked': favorited,
             'aria-label': t(favorited ? 'action.unfavorite' : 'action.favorite', { model: model.name }),
+            'data-dsh-linux-favorite-provider': group.id, 'data-dsh-linux-favorite-model': model.id,
             className: 'dsh-linux-fav-toggle', disabled: busy,
             onClick: () => toggleFavorite(group.id, model.id),
           }, h(StarGlyph, { filled: favorited })))
@@ -1522,7 +1527,10 @@ window.__ModuleLoader__.load({
         nodes.push(backRow())
         return nodes
       }
-      return h('div', { className: 'dsh-linux-fav-pane', ref: containerRef },
+      return h('div', {
+        className: 'dsh-linux-fav-pane', ref: containerRef,
+        'data-dsh-linux-favorites-view': view,
+      },
         view === 'favorites' ? renderFavoritesView() : renderManageView())
     }
 
@@ -1548,9 +1556,11 @@ window.__ModuleLoader__.load({
         ctx.locale.register(DOCUMENT_NS, { en: documentEn, zh: documentZh })
         ctx.locale.register(RECAP_NS, { en: recapEn, zh: recapZh })
         ctx.locale.register(MODEL_FAVORITES_NS, { en: modelFavoritesEn, zh: modelFavoritesZh })
-        const resolveText = (text) => (typeof ctx.locale.resolveText === 'function'
-          ? ctx.locale.resolveText(text)
-          : typeof text === 'string' ? text : text?.en ?? '')
+        const resolveText = (text) => {
+          if (typeof ctx.locale.resolveText === 'function') return ctx.locale.resolveText(text)
+          if (typeof text === 'string') return text
+          return text?.en ?? ''
+        }
         const resolveSessionModelAccess = (sessionId) => {
           const address = typeof ctx.sessions.subagentAddress === 'function'
             ? ctx.sessions.subagentAddress(sessionId)
@@ -1632,7 +1642,10 @@ window.__ModuleLoader__.load({
               loadModels: () => {
                 try { access.directory?.load?.()?.catch?.(() => {}) } catch {}
               },
-              selectModel: (selection) => access.directory.select(selection),
+              selectModel: (selection) => {
+                if (access.directory === null) throw new Error('model selection unavailable')
+                return access.directory.select(selection)
+              },
               resolveText,
             }
           },
