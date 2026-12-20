@@ -25,7 +25,7 @@ function stage(t, installerStatus) {
 test('same-pin retry verifies the checkout runtime before reporting up to date', (t) => {
   const tree = stage(t, 1)
   const result = spawnSync(process.execPath, [join(tree, 'pipeline/upgrade.mjs'), '--candidate', pinned, '--only-compat'], {
-    env: { ...process.env, XDG_STATE_HOME: join(tree, 'state') }, encoding: 'utf8',
+    env: { ...process.env, XDG_STATE_HOME: join(tree, 'state') }, encoding: 'utf8', timeout: 900_000,
   })
   assert.equal(result.status, 1)
   assert.match(result.stdout + result.stderr, /runtime synchronization failed/)
