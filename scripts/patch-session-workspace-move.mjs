@@ -44,8 +44,10 @@ function sweepUpdateLeftovers(root) {
     const stat = statSync(path, { throwIfNoEntry: false })
     if (stat === undefined) continue
     if (stat.isDirectory()) sweepUpdateLeftovers(path)
-    else if (/\.session-move-(\d+)-\d+\.(tmp|bak)$/.test(entry)) {
-      const owner = Number(RegExp.$1)
+    else {
+      const match = /\.session-move-(\d+)-\d+\.(tmp|bak)$/.exec(entry)
+      if (match === null) continue
+      const owner = Number(match[1])
       // PID-only ownership is conservative: a reused pid can keep a leftover
       // longer, but an in-flight backup is never deleted.
       if (!Number.isSafeInteger(owner) || !processAlive(owner)) rmSync(path, { force: true })
