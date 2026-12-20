@@ -226,6 +226,22 @@ test('a partial restore rolls back and drops the failed entry', async () => {
   } finally { s.dispose() }
 })
 
+test('when rollback fails, the reached location becomes a new entry', async () => {
+  const s = setup({ sessions: ['a', 'b'], current: 'a', failSelectPanel: true, failOpenAfter: 1 })
+  try {
+    await s.flush()
+    s.selectPanel('plugins')
+    await s.flush()
+    s.openSession('b')
+    await s.flush()
+
+    assert.equal(s.press('ArrowLeft'), true)
+    assert.deepEqual(s.opened, [['session', 'a']])
+    await s.flush()
+    assert.equal(s.press('ArrowRight'), false)
+  } finally { s.dispose() }
+})
+
 test('navigation stops at both ends without preventing the default key action', async () => {
   const s = setup({ sessions: ['a', 'b'], current: 'a' })
   try {

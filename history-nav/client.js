@@ -32,16 +32,24 @@ window.__ModuleLoader__.load({
 
     function apply(ctx) {
       const entries = []
+      const warned = new Set()
       let index = -1
       let applying = false
       let scheduled = false
+
+      function warnOnce(key, message, error) {
+        if (warned.has(key)) return
+        warned.add(key)
+        console.warn(`dsh-history-nav: ${message}`, error)
+      }
 
       function readLocation() {
         let panelId = null
         try {
           const active = ctx.layout.panelInfo.getSnapshot().activePanelId
           if (typeof active === 'string' && active !== '') panelId = active
-        } catch {
+        } catch (error) {
+          warnOnce('layout', 'layout panel state unavailable', error)
           panelId = null
         }
         let sessionId = null
@@ -50,7 +58,8 @@ window.__ModuleLoader__.load({
           const list = ctx.sessions.list.getSnapshot()
           const current = Object.values(list.byId).find(s => (s?.retainedBy?.mainView ?? 0) > 0)
           if (typeof current?.id === 'string' && current.id !== '') sessionId = current.id
-        } catch {
+        } catch (error) {
+          warnOnce('sessions', 'session list unavailable', error)
           sessionId = null
         }
         return { panelId, sessionId }
@@ -95,7 +104,8 @@ window.__ModuleLoader__.load({
           const mainPanels = ctx.slots.entries('main')
           if (!Array.isArray(mainPanels)) return false
           return mainPanels.some(entry => entry?.options?.key === panelId)
-        } catch {
+        } catch (error) {
+          warnOnce('slots', 'main panel registry unavailable', error)
           return false
         }
       }
@@ -107,7 +117,8 @@ window.__ModuleLoader__.load({
             if (list?.byId?.[entry.sessionId] === undefined) return false
             const archived = ctx.workspaces.list.getSnapshot().archivedSessionIds
             if (Array.isArray(archived) && archived.includes(entry.sessionId)) return false
-          } catch {
+          } catch (error) {
+            warnOnce('entry', 'history entry validation failed', error)
             return false
           }
         }
@@ -151,9 +162,12 @@ window.__ModuleLoader__.load({
           if (hasLocation(partial) && entryKey(partial) !== entryKey(before)) {
             // Rollback failed too; record that actual location as a new entry
             // instead of silently leaving the stack out of sync.
-            entries.length = index + 1
-            entries.push(partial)
-            index = entries.length - 1
+            const top = entries[index]
+            if (top === undefined || entryKey(top) !== entryKey(partial)) {
+              entries.length = index + 1
+              entries.push(partial)
+              index = entries.length - 1
+            }
             return RESYNCED
           }
           return false
@@ -238,6 +252,7 @@ window.__ModuleLoader__.load({
       name: 'dsh-history-nav',
       inject: ['sessions', 'workspaces', 'uiWorkspace', 'layout', 'slots'],
       apply,
+      selectors: { OVERLAY, MENU, EDITING, TERMINAL },
     }
   },
 })

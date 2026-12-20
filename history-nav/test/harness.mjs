@@ -8,11 +8,6 @@ let originalDocument
 beforeEach(() => { originalDocument = globalThis.document })
 afterEach(() => { globalThis.document = originalDocument })
 
-const OVERLAY = '[role="dialog"], [role="alertdialog"], [role="menu"], [data-menu-popup], [role="listbox"]'
-const MENU = '[role="menu"], [data-menu-popup]'
-const EDITING = 'input, textarea, select, [role="textbox"], [role="searchbox"], [role="combobox"], [contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"], .xterm'
-const TERMINAL = '.xterm'
-
 // Test-only: evaluates the local client.js source as DSH's loader does.
 // Never used in production code.
 export function loadClient(window, extras = {}) {
@@ -37,10 +32,12 @@ export function loadClient(window, extras = {}) {
  * @param {string} o.platform - navigator.platform inside the client module.
  * @param {boolean} o.hiddenMenu - whether a hidden persisted menu is in the document.
  * @param {boolean} o.failSelectPanel - whether non-null panel selection throws.
+ * @param {number} o.failOpenAfter - number of openSession calls allowed before throwing.
  */
 export function setup({
   sessions = ['a', 'b'], current = 'a', panels = ['plugins'], panel = null, archived = [],
-  platform = 'Linux x86_64', menuOpen = false, hiddenMenu = false, failOpen = false, failSelectPanel = false, failDispose = false,
+  platform = 'Linux x86_64', menuOpen = false, hiddenMenu = false, failOpen = false, failSelectPanel = false,
+  failOpenAfter = Infinity, failDispose = false,
 } = {}) {
   const listeners = new Map()
   const sessionListeners = new Set()
@@ -77,10 +74,12 @@ export function setup({
 
   const previousDocument = globalThis.document
   const disposers = []
+  let selectors
+  let openCalls = 0
   try {
     globalThis.document = {
       querySelectorAll(selector) {
-        expectSelector(selector === MENU, selector)
+        expectSelector(selector === selectors.MENU, selector)
         const menus = []
         if (menu) menus.push({ getClientRects: () => [{ x: 0 }] })
         if (hiddenMenu) menus.push({ hidden: true, getClientRects: () => [{ x: 0 }] })
@@ -91,6 +90,7 @@ export function setup({
       addEventListener(type, fn) { listeners.set(type, fn) },
       removeEventListener(type, fn) { if (listeners.get(type) === fn) listeners.delete(type) },
     }, { navigator: { platform } })
+    selectors = exports.selectors
     const ctx = {
       effect(fn) { disposers.push(failDispose ? () => { throw new Error('dispose failed') } : fn()) },
       sessions: {
@@ -123,7 +123,8 @@ export function setup({
       },
       uiWorkspace: {
         openSession(id) {
-          if (failOpen) throw new Error('open failed')
+          openCalls += 1
+          if (failOpen || openCalls > failOpenAfter) throw new Error('open failed')
           opened.push(['session', id])
           setLocation({ sessionId: id, panelId: null })
         },
@@ -146,9 +147,9 @@ export function setup({
       preventDefault() { defaultPrevented = true },
       target: {
         closest(selector) {
-          if (selector === OVERLAY) return inDialog ? {} : null
-          if (selector === TERMINAL) return terminal ? {} : null
-          if (selector === EDITING) return editing || terminal ? {} : null
+          if (selector === selectors.OVERLAY) return inDialog ? {} : null
+          if (selector === selectors.TERMINAL) return terminal ? {} : null
+          if (selector === selectors.EDITING) return editing || terminal ? {} : null
           throw new Error(`unexpected selector ${selector}`)
         },
       },
