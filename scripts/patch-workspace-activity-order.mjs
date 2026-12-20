@@ -142,7 +142,9 @@ export function patchWorkspaceActivityOrder(runtimeRoot) {
         'const activeSessionOrders=(0,react.useMemo)(()=>Object.fromEntries([...orderedWorkspaces.map(workspace=>[workspace.workspaceId,workspace.sessionIds]),[``,orderedUngroupedSessionIds],[FLAT_SESSION_ORDER_KEY,orderedFlatSessionIds]]),[orderedFlatSessionIds,orderedUngroupedSessionIds,orderedWorkspaces]);const reorderWorkspace=(0,react.useCallback)(async(workspaceId,beforeWorkspaceId)=>{if(orderBy===`updated`){const desired=workspaceOrderAfterDrop(recencyWorkspaces,workspaceId,beforeWorkspaceId);try{await applyWorkspaceOrder(desired,insertWorkspaceBefore)}catch(error){try{await applyWorkspaceOrder(storedWorkspaces,insertWorkspaceBefore)}catch(rollbackError){console.warn(`Workspace order rollback failed:`,rollbackError)}throw error}actions.setOrderBy(`manual`,activeSessionOrders);return}return insertWorkspaceBefore(workspaceId,beforeWorkspaceId)},[actions,activeSessionOrders,insertWorkspaceBefore,orderBy,recencyWorkspaces,storedWorkspaces]);(0,react.useEffect)(()=>{',
         file, 'bundle Manual drag wrapper')
     }
-    // The Session move patch runs after this patch and adds moveSessionToWorkspace; keep the exact binding as the idempotence guard.
+    // The guard is intentional: the Session move patch runs after this patch and
+    // adds moveSessionToWorkspace, so two exact bindings mark the upgraded states;
+    // replaceOnce alone would treat the unpatched binding as already done.
     if (!text.includes('insertWorkspaceBefore:reorderWorkspace,revealSessionId,onSessionRevealed:acknowledgeSessionReveal')
       && !text.includes('insertWorkspaceBefore:reorderWorkspace,moveSessionToWorkspace,revealSessionId,onSessionRevealed:acknowledgeSessionReveal')) {
       text = replaceOnce(text,

@@ -46,14 +46,17 @@ function sweepUpdateLeftovers(root) {
     if (stat.isDirectory()) sweepUpdateLeftovers(path)
     else if (/\.session-move-(\d+)-\d+\.(tmp|bak)$/.test(entry)) {
       const owner = Number(RegExp.$1)
-      // A leftover whose owner is still alive is another run's in-flight
-      // rollback copy; only sweep files whose owners are gone.
+      // PID-only ownership is conservative: a reused pid can keep a leftover
+      // longer, but an in-flight backup is never deleted.
       if (!Number.isSafeInteger(owner) || !processAlive(owner)) rmSync(path, { force: true })
     }
   }
 }
 
 const PATCH_LOCK = '.session-move-patch.lock'
+// Long enough for a lock winner to publish its pid after mkdirSync; an older
+// pid-less lock directory is treated as abandoned.
+const UNPUBLISHED_LOCK_STALE_MS = 30_000
 
 const processAlive = pid => {
   try {
@@ -107,7 +110,7 @@ function acquirePatchLock(runtimeRoot) {
         ? !Number.isSafeInteger(owner)
           || !processAlive(owner)
           || (started !== '' && processStartTime(owner) !== started)
-        : age > 30_000
+        : age > UNPUBLISHED_LOCK_STALE_MS
       if (stale) {
         rmSync(lockDir, { recursive: true, force: true })
         continue
