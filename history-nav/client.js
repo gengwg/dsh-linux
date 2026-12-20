@@ -20,6 +20,7 @@ window.__ModuleLoader__.load({
     const EDITING = 'input, textarea, select, [role="textbox"], [role="searchbox"], [role="combobox"], [contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"], .xterm'
     const TERMINAL = '.xterm'
     const MAX_ENTRIES = 100
+    const RESYNCED = 'resynced'
 
     function entryKey(entry) {
       return `${entry.panelId ?? ''}|${entry.sessionId ?? ''}`
@@ -129,12 +130,31 @@ window.__ModuleLoader__.load({
           }
         } catch (error) {
           console.warn('dsh-history-nav: restore failed', error)
-          // The restore may have moved the session before the panel change
-          // failed; keep the stack on the location the UI actually reached.
-          const partial = readLocation()
+          // If the session moved before the panel failed, put the UI back so
+          // the failed entry can be dropped without rewriting or consuming it.
+          let partial = readLocation()
           if (hasLocation(partial) && entryKey(partial) !== entryKey(before)) {
-            entries[at] = partial
-            return true
+            try {
+              if (before.sessionId !== null && partial.sessionId !== before.sessionId) {
+                ctx.uiWorkspace.openSession(before.sessionId)
+              }
+              if (before.panelId !== null) {
+                if (readLocation().panelId !== before.panelId) ctx.layout.selectPanel(before.panelId)
+              } else if (readLocation().panelId !== null) {
+                ctx.layout.selectPanel(null)
+              }
+            } catch (rollbackError) {
+              console.warn('dsh-history-nav: restore rollback failed', rollbackError)
+            }
+            partial = readLocation()
+          }
+          if (hasLocation(partial) && entryKey(partial) !== entryKey(before)) {
+            // Rollback failed too; record that actual location as a new entry
+            // instead of silently leaving the stack out of sync.
+            entries.length = index + 1
+            entries.push(partial)
+            index = entries.length - 1
+            return RESYNCED
           }
           return false
         } finally {
@@ -148,10 +168,12 @@ window.__ModuleLoader__.load({
       function step(direction) {
         let target = index + direction
         while (target >= 0 && target < entries.length) {
-          if (applyEntry(entries[target], target)) {
+          const applied = applyEntry(entries[target], target)
+          if (applied === true) {
             index = target
             return true
           }
+          if (applied === RESYNCED) return true
           entries.splice(target, 1)
           if (target < index) index -= 1
           if (direction < 0) target -= 1

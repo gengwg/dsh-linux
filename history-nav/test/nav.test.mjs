@@ -207,7 +207,7 @@ test('an archived session entry is dropped and skipped', async () => {
   } finally { s.dispose() }
 })
 
-test('a partial restore keeps the stack on the location the UI reached', async () => {
+test('a partial restore rolls back and drops the failed entry', async () => {
   const s = setup({ sessions: ['a', 'b'], current: 'a', failSelectPanel: true })
   try {
     await s.flush()
@@ -217,10 +217,10 @@ test('a partial restore keeps the stack on the location the UI reached', async (
     await s.flush()
 
     assert.equal(s.press('ArrowLeft'), true)
-    assert.deepEqual(s.opened.at(-1), ['session', 'a'])
+    assert.deepEqual(s.opened, [['session', 'a'], ['session', 'b'], ['session', 'a']])
     await s.flush()
-    // The panel failed after the session moved; the entry now records the
-    // reached conversation instead of leaving the cursor out of sync.
+    // The failed entry was rolled back, dropped, and skipped; forward still
+    // reaches the conversation that was current before the failed restore.
     assert.equal(s.press('ArrowRight'), true)
     assert.deepEqual(s.opened.at(-1), ['session', 'b'])
   } finally { s.dispose() }
