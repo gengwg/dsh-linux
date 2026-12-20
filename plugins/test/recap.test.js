@@ -63,8 +63,7 @@ test('the transcript keeps human and assistant turns, tool names and the checkpo
     userEvent(3, 'older checkpoint', { kind: 'compact-checkpoint', compactionId: 'x' }),
     turnEnd(4, 1),
   ]
-  const { turns, humanTurns } = extractRecapTurns(events)
-  assert.equal(humanTurns, 1)
+  const { turns } = extractRecapTurns(events)
   assert.deepEqual(turns.map((turn) => turn.role), ['User', 'Assistant', 'Earlier summary'])
   assert.match(turns[1].text, /first answer/)
   assert.match(turns[1].text, /\[Tool calls: bash\]/)
@@ -81,8 +80,7 @@ test('bounded transcripts keep recent turns and the first task', () => {
     events.push(assistantEvent(seq++, [{ type: 'text', text: `answer ${turn}` }]))
     events.push(turnEnd(seq++, turn))
   }
-  const { transcript, humanTurns } = buildRecapTranscript(events, { ...RECAP_LIMITS, maxTranscriptChars: 180 })
-  assert.equal(humanTurns, 8)
+  const { transcript } = buildRecapTranscript(events, { ...RECAP_LIMITS, maxTranscriptChars: 180 })
   assert.match(transcript, /^Task: question 1/)
   assert.match(transcript, /answer 8/)
   assert.ok(transcript.length <= 260)
@@ -109,7 +107,6 @@ test('recency marker uses the latest completed turn, not later commands', async 
     { seq: 9, type: 'command/run', data: { commandId: 'c', name: 'recap' } },
   ]
   const context = await readRecapContext(sessionWith(events))
-  assert.equal(context.humanTurns, 1)
   assert.equal(context.marker, 5)
 })
 
@@ -215,6 +212,46 @@ test('the automatic recap route dedupes markers and validates input', async () =
   assert.equal((await fetch(jsonRequest({ auto: true }))).status, 400)
   assert.equal((await fetch(jsonRequest({ sessionId: 'one' }, 'GET'))).status, 405)
   assert.equal((await fetch(jsonRequest({ sessionId: 'one' }, 'POST', '/other'))).status, 404)
+})
+
+test('concurrent automatic requests share one model call', async () => {
+  const session = sessionWith([
+    userEvent(0, 'one'), assistantEvent(1, [{ type: 'text', text: 'ok' }]), turnEnd(2),
+  ], { id: 'one' })
+  let calls = 0
+  let release
+  let started
+  const startedPromise = new Promise((resolve) => { started = resolve })
+  const gate = new Promise((resolve) => { release = resolve })
+  const fetch = createRecapFetch({
+    sessions: { get: () => session },
+    llm: {
+      async prepareCall(config) {
+        calls += 1
+        return {
+          config,
+          async *stream() {
+            started()
+            await gate
+            yield { type: 'text-delta', index: 0, text: 'Shared recap.' }
+            yield { type: 'finish', reason: { kind: 'stop' } }
+          },
+        }
+      },
+    },
+    logger: { warn() {} },
+  })
+  const first = fetch(jsonRequest({ sessionId: 'one', auto: true }))
+  const second = fetch(jsonRequest({ sessionId: 'one', auto: true }))
+  await startedPromise
+  await new Promise((resolve) => setImmediate(resolve))
+  release()
+  const [a, b] = await Promise.all([first, second])
+  assert.equal(a.status, 200)
+  assert.equal(b.status, 200)
+  assert.deepEqual(await a.json(), { recap: 'Shared recap.', marker: 2 })
+  assert.deepEqual(await b.json(), { recap: 'Shared recap.', marker: 2 })
+  assert.equal(calls, 1)
 })
 
 test('apply registers /recap and the buffered recap route', () => {

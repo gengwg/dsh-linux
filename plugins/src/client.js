@@ -64,7 +64,7 @@ window.__ModuleLoader__.load({
     }
     const recapStyles = {
       dock: {
-        width: 'calc(100% - var(--dsh-composer-side-clearance) - var(--dsh-composer-side-clearance) - var(--dsh-composer-dock-inset) - var(--dsh-composer-dock-inset) - var(--dsh-composer-dock-inset) - var(--dsh-composer-dock-inset))',
+        width: 'calc(100% - 2 * var(--dsh-composer-side-clearance) - 4 * var(--dsh-composer-dock-inset))',
         margin: '0 auto',
       },
       bar: {

@@ -77,7 +77,7 @@ test('app: /recap and the automatic route summarize without starting a model tur
     const requests = readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
     assert.equal(mainAgentRequests(requests).length, 3, 'the main conversation ran once per prompt')
     const recapRequests = requests.filter((request) => JSON.stringify(request.messages ?? []).includes('Write a one-line recap'))
-    assert.ok(recapRequests.length >= 5, 'automatic, command and direct route requests reached the model')
+    assert.ok(recapRequests.length >= 3, 'automatic, command and direct route requests reached the model')
     for (const request of recapRequests) {
       assert.equal(request.tools, undefined, 'the recap request has no tools')
       assert.doesNotMatch(JSON.stringify(request.messages), /\/recap/)
