@@ -19,6 +19,13 @@ const QUERY = `query($owner: String!, $repo: String!, $pullNumber: Int!, $cursor
 const BLOCKING_BADGE = /!\[[^\]]*\b(high|medium)\b[^\]]*\]\(/i
 const FETCH_TIMEOUT_MS = 30_000 // Bound each CI request to 30 seconds.
 const OVERALL_TIMEOUT_MS = 300_000 // Bound the complete pagination run to five minutes.
+const OVERALL_TIMEOUT_ERROR = 'severity-gate: overall timeout exceeded'
+const translateTimeout = (error) => {
+  if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
+    return new Error('severity-gate: GitHub API request timed out', { cause: error })
+  }
+  return error
+}
 
 export async function collectBlockingThreads({ owner, repo, pullNumber, token, fetchImpl = globalThis.fetch, now = Date.now }) {
   if (!owner || !repo || !Number.isSafeInteger(pullNumber) || !token || !fetchImpl) {
@@ -31,7 +38,7 @@ export async function collectBlockingThreads({ owner, repo, pullNumber, token, f
   let cursor = null
   for (;;) {
     const remaining = deadline - now()
-    if (remaining <= 0) throw new Error('severity-gate: overall timeout exceeded')
+    if (remaining <= 0) throw new Error(OVERALL_TIMEOUT_ERROR)
     let response
     try {
       response = await fetchImpl('https://api.github.com/graphql', {
@@ -44,23 +51,13 @@ export async function collectBlockingThreads({ owner, repo, pullNumber, token, f
         },
         body: JSON.stringify({ query: QUERY, variables: { owner, repo, pullNumber, cursor } }),
       })
-    } catch (error) {
-      if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
-        throw new Error('severity-gate: GitHub API request timed out', { cause: error })
-      }
-      throw error
-    }
+    } catch (error) { throw translateTimeout(error) }
     if (!response.ok) throw new Error(`severity-gate: GitHub returned HTTP ${response.status}`)
     let payload
     try {
       payload = await response.json()
-    } catch (error) {
-      if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
-        throw new Error('severity-gate: GitHub API request timed out', { cause: error })
-      }
-      throw error
-    }
-    if (now() > deadline) throw new Error('severity-gate: overall timeout exceeded')
+    } catch (error) { throw translateTimeout(error) }
+    if (now() > deadline) throw new Error(OVERALL_TIMEOUT_ERROR)
     if (payload.errors) throw new Error(`severity-gate: ${payload.errors.map((error) => error.message).join('; ')}`)
     const pullRequest = payload.data?.repository?.pullRequest
     if (!pullRequest) throw new Error('severity-gate: pull request not found')

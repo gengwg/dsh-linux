@@ -140,6 +140,7 @@ window.__ModuleLoader__.load({
     }
     // Display at most six decimal places; the baseline preserves stored values.
     const ratioToPercent = (ratio) => String(Number((ratio * 100).toFixed(6)))
+    const percentToRatio = (percent) => Number(Number(percent).toFixed(6)) / 100
     const policyToForm = (policy) => ({
       auto: policy.auto,
       thresholdPercent: ratioToPercent(policy.thresholdRatio),
@@ -150,9 +151,9 @@ window.__ModuleLoader__.load({
       baseline && baseline.form[field] === form[field] ? baseline.policy[policyField] : undefined
     const formToPolicy = (form, baseline) => ({
       auto: form.auto,
-      thresholdRatio: baselineValue(form, 'thresholdPercent', 'thresholdRatio', baseline) ?? Number(form.thresholdPercent) / 100,
+      thresholdRatio: baselineValue(form, 'thresholdPercent', 'thresholdRatio', baseline) ?? percentToRatio(form.thresholdPercent),
       headroomTokens: baselineValue(form, 'headroomTokens', 'headroomTokens', baseline) ?? Number(form.headroomTokens),
-      retainRatio: baselineValue(form, 'retainPercent', 'retainRatio', baseline) ?? Number(form.retainPercent) / 100,
+      retainRatio: baselineValue(form, 'retainPercent', 'retainRatio', baseline) ?? percentToRatio(form.retainPercent),
     })
     const validPercent = (value) => {
       if (typeof value !== 'string' || !/^\d+(?:\.\d+)?$/.test(value.trim())) return false
