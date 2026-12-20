@@ -68,9 +68,14 @@ async function assertSuggestionCountStays(path, expectedSystem, expected) {
   // slow CI scheduler cannot hide a late duplicate.
   const deadline = Date.now() + SUGGESTION_STABILITY_WINDOW_MS
   for (;;) {
-    const count = readJsonl(path).filter((request) => isSuggestionRequest(request, expectedSystem)).length
-    if (count !== expected) assert.fail(`expected ${expected} suggestion requests, saw ${count}`)
-    if (Date.now() >= deadline) return count
+    try {
+      const count = readJsonl(path).filter((request) => isSuggestionRequest(request, expectedSystem)).length
+      if (count !== expected) assert.fail(`expected ${expected} suggestion requests, saw ${count}`)
+    } catch (error) {
+      // A live mock may be halfway through appending a line; retry until complete.
+      if (!(error instanceof SyntaxError)) throw error
+    }
+    if (Date.now() >= deadline) return expected
     await new Promise((resolve) => setTimeout(resolve, 100))
   }
 }
