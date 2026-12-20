@@ -6,7 +6,7 @@
 // pnpm, network): only the first means the package is incompatible.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { makeHome, runDsh } from '../../test/support/dsh-env.mjs'
 
@@ -17,10 +17,19 @@ const spec = process.env.DSH_LINUX_COMPAT_SPEC
 // resolve to the exact admitted name and version, and nothing else.
 const expectedName = process.env.DSH_LINUX_COMPAT_NAME
 const expectedVersion = process.env.DSH_LINUX_COMPAT_VERSION
+// Reviewed Git build scripts can be allow-listed per exact pnpm key; the
+// preflight writes them into the throwaway profile's pnpm-workspace.yaml.
+const allowBuilds = process.env.DSH_LINUX_COMPAT_ALLOW_BUILDS
+  ? JSON.parse(process.env.DSH_LINUX_COMPAT_ALLOW_BUILDS)
+  : []
 
 test(spec ? `compatible: ${spec}` : 'incompatible plugin is refused', async () => {
   const h = makeHome({ bundles: BUNDLES })
   try {
+    if (Array.isArray(allowBuilds) && allowBuilds.length > 0) {
+      const lines = allowBuilds.map((key) => `  ${JSON.stringify(key)}: true`)
+      writeFileSync(join(h.dir, 'pnpm-workspace.yaml'), `allowBuilds:\n${lines.join('\n')}\n`)
+    }
     const target = spec ?? resolve(import.meta.dirname, '../../test/fixtures/incompatible-plugin')
     const r = await runDsh(h, ['add', target], { plugin: true, timeoutMs: 300_000 })
     const out = `${r.stdout}${r.stderr}`

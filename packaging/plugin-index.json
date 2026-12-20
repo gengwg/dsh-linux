@@ -227,6 +227,35 @@
           }
         }
       ]
+    },
+    {
+      "name": "dsh-advisor",
+      "title": "Advisor",
+      "description": "A second reviewer model for DSH sessions. It reviews each turn and injects nit/concern/blocker advice into the conversation (concern and blocker can steer the main agent), with optional next-prompt suggestions. Requires a provider and model, and does nothing until configured. Community plugin; off until enabled and runs with your full user rights. It sends transcript text to the reviewer model you choose and writes metadata-only delivery records under ~/.dsh/state/advisor/journal.",
+      "author": "omdsh-dev (https://github.com/omdsh-dev)",
+      "homepage": "https://github.com/omdsh-dev/dsh-advisor#readme",
+      "repository": {
+        "url": "https://github.com/omdsh-dev/dsh-advisor"
+      },
+      "metadata": {
+        "keywords": [],
+        "labels": [],
+        "sortKeys": {}
+      },
+      "versions": [
+        {
+          "version": "0.8.2",
+          "publishTimestamp": 1797440471,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/omdsh-dev/dsh-advisor",
+            "commit": "af0d17ceec331c6441f3085b0b378732470d57ea"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.3 <0.4.0-0"
+          }
+        }
+      ]
     }
   ]
 }

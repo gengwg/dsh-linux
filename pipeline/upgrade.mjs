@@ -315,6 +315,17 @@ for (const entry of curated.plugins) {
   }
   const env = { DSH_LINUX_COMPAT_SPEC: spec }
   if (resolved.version) { env.DSH_LINUX_COMPAT_NAME = resolved.name; env.DSH_LINUX_COMPAT_VERSION = resolved.version }
+  if (entry.allowBuilds !== undefined) {
+    check(`curated plugin ${spec} allowBuilds`, () => {
+      const valid = entry.source !== undefined
+        && Array.isArray(entry.allowBuilds)
+        && entry.allowBuilds.length > 0
+        && entry.allowBuilds.every((key) => typeof key === 'string' && key.startsWith(`${entry.package}@`))
+      if (!valid) throw new Error('allowBuilds is only for reviewed Git entries and must list "<package>@<key>" strings')
+      return { ok: true, detail: entry.allowBuilds.join(', ') }
+    })
+    env.DSH_LINUX_COMPAT_ALLOW_BUILDS = JSON.stringify(entry.allowBuilds)
+  }
   const r = nodeTest(['pipeline/test/compat.test.mjs'], env)
   const status = r.status === 0 ? 'compatible' : /refused by dsh preflight/.test(r.stdout + r.stderr) ? 'incompatible' : 'error'
   report.curated.push({ spec, status, ...(status === 'compatible' ? {} : { detail: tail(r) }) })
