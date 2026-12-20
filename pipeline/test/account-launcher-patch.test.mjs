@@ -184,7 +184,7 @@ test('development install patches only after its runtime install finishes', (t) 
   })
   assert.equal(result.status, 0, result.stderr)
   assert.deepEqual(readFileSync(log, 'utf8').trim().split('\n'), [
-    'rm -rf node_modules/dsh-linux-bundle node_modules/dsh-linux-plugins node_modules/dsh-session-nav',
+    'rm -rf node_modules/dsh-linux-bundle node_modules/dsh-linux-plugins node_modules/dsh-history-nav node_modules/dsh-session-nav',
     'npm install --install-links --ignore-scripts --no-audit --no-fund --loglevel=error',
     'node bundle/scripts/gen-presets.mjs runtime bundle/generated/presets.patch.yml',
     'cp bundle/generated/presets.patch.yml runtime/node_modules/dsh-linux-bundle/generated/presets.patch.yml',

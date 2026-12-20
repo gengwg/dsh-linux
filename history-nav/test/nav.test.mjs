@@ -1,0 +1,231 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { setup } from './harness.mjs'
+
+test('Alt+Left and Alt+Right walk session history and update the focused session', async () => {
+  const s = setup({ sessions: ['a', 'b', 'c'], current: 'a' })
+  try {
+    await s.flush()
+    s.openSession('b')
+    await s.flush()
+    s.openSession('c')
+    await s.flush()
+
+    assert.equal(s.press('ArrowLeft'), true)
+    assert.deepEqual(s.opened.at(-1), ['session', 'b'])
+    await s.flush()
+    assert.equal(s.press('ArrowRight'), true)
+    assert.deepEqual(s.opened.at(-1), ['session', 'c'])
+    await s.flush()
+  } finally { s.dispose() }
+})
+
+test('opening a session from a panel records one conversation entry, not the intermediate panel state', async () => {
+  const s = setup({ sessions: ['a', 'b', 'c'], current: 'a', panel: 'plugins' })
+  try {
+    await s.flush()
+    s.openSession('b')
+    await s.flush()
+    s.openSession('c')
+    await s.flush()
+
+    assert.equal(s.press('ArrowLeft'), true)
+    assert.deepEqual(s.opened.at(-1), ['session', 'b'])
+    await s.flush()
+    assert.equal(s.press('ArrowLeft'), true)
+    assert.deepEqual(s.opened.at(-1), ['session', 'a'])
+    await s.flush()
+    // The panel was part of a's history entry, so restoring a returns to it.
+    assert.deepEqual(s.panelCalls.at(-1), 'plugins')
+  } finally { s.dispose() }
+})
+
+test('panel and session entries round-trip through selectPanel and openSession', async () => {
+  const s = setup({ sessions: ['a', 'b'], current: 'a' })
+  try {
+    await s.flush()
+    s.selectPanel('plugins')
+    await s.flush()
+    s.openSession('b')
+    await s.flush()
+
+    assert.equal(s.press('ArrowLeft'), true)
+    assert.deepEqual(s.opened.at(-1), ['session', 'a'])
+    await s.flush()
+    assert.equal(s.press('ArrowRight'), true)
+    assert.deepEqual(s.opened.at(-1), ['session', 'b'])
+    await s.flush()
+
+    // Open the panel again from b, go back to b's conversation, then forward to the panel.
+    s.selectPanel('plugins')
+    await s.flush()
+    assert.equal(s.press('ArrowLeft'), true)
+    assert.equal(s.panelCalls.at(-1), null)
+    await s.flush()
+    assert.equal(s.press('ArrowRight'), true)
+    assert.equal(s.panelCalls.at(-1), 'plugins')
+    await s.flush()
+  } finally { s.dispose() }
+})
+
+test('Backspace goes back outside text fields but edits inside them', async () => {
+  const s = setup({ sessions: ['a', 'b'], current: 'a' })
+  try {
+    await s.flush()
+    s.openSession('b')
+    await s.flush()
+
+    assert.equal(s.press('Backspace', { editing: true }), false)
+    assert.equal(s.opened.length, 0)
+    assert.equal(s.press('Backspace', { terminal: true }), false)
+    assert.equal(s.opened.length, 0)
+    assert.equal(s.press('Backspace'), true)
+    assert.deepEqual(s.opened.at(-1), ['session', 'a'])
+  } finally { s.dispose() }
+})
+
+test('Alt+Arrows work from the composer on Linux and yield to word movement on Apple platforms', async () => {
+  const linux = setup({ sessions: ['a', 'b'], current: 'a', platform: 'Linux x86_64' })
+  try {
+    await linux.flush()
+    linux.openSession('b')
+    await linux.flush()
+    assert.equal(linux.press('ArrowLeft', { editing: true }), true)
+    assert.deepEqual(linux.opened.at(-1), ['session', 'a'])
+  } finally { linux.dispose() }
+
+  const apple = setup({ sessions: ['a', 'b'], current: 'a', platform: 'MacIntel' })
+  try {
+    await apple.flush()
+    apple.openSession('b')
+    await apple.flush()
+    assert.equal(apple.press('ArrowLeft', { editing: true }), false)
+    assert.equal(apple.opened.length, 0)
+    assert.equal(apple.press('ArrowLeft', { editing: false }), true)
+    assert.deepEqual(apple.opened.at(-1), ['session', 'a'])
+  } finally { apple.dispose() }
+})
+
+test('dialogs, menus, and terminals suppress navigation', async () => {
+  const s = setup({ sessions: ['a', 'b'], current: 'a' })
+  try {
+    await s.flush()
+    s.openSession('b')
+    await s.flush()
+    assert.equal(s.press('ArrowLeft', { inDialog: true }), false)
+    s.setMenuOpen(true)
+    assert.equal(s.press('ArrowLeft'), false)
+    s.setMenuOpen(false)
+    assert.equal(s.press('ArrowLeft', { terminal: true }), false)
+    assert.equal(s.opened.length, 0)
+    assert.equal(s.press('ArrowLeft'), true)
+    assert.deepEqual(s.opened.at(-1), ['session', 'a'])
+  } finally { s.dispose() }
+})
+
+test('consecutive duplicates collapse and new navigation truncates the forward branch', async () => {
+  const s = setup({ sessions: ['a', 'b', 'c', 'd'], current: 'a' })
+  try {
+    await s.flush()
+    s.setLocation({ sessionId: 'a' })
+    await s.flush()
+    assert.equal(s.press('ArrowLeft'), false)
+
+    s.openSession('b')
+    await s.flush()
+    s.openSession('c')
+    await s.flush()
+    assert.equal(s.press('ArrowLeft'), true)
+    assert.equal(s.press('ArrowLeft'), true)
+    assert.deepEqual(s.opened.at(-1), ['session', 'a'])
+    await s.flush()
+    s.openSession('d')
+    await s.flush()
+    assert.equal(s.press('ArrowRight'), false)
+    assert.equal(s.press('ArrowLeft'), true)
+    assert.deepEqual(s.opened.at(-1), ['session', 'a'])
+  } finally { s.dispose() }
+})
+
+test('missing, archived, or unregistered targets are dropped and skipped in the pressed direction', async () => {
+  const s = setup({ sessions: ['a', 'b', 'c'], current: 'a' })
+  try {
+    await s.flush()
+    s.openSession('b')
+    await s.flush()
+    s.openSession('c')
+    await s.flush()
+    s.removeSession('b')
+
+    assert.equal(s.press('ArrowLeft'), true)
+    assert.deepEqual(s.opened.at(-1), ['session', 'a'])
+    await s.flush()
+
+    // Forward now goes straight to c because b was removed.
+    assert.equal(s.press('ArrowRight'), true)
+    assert.deepEqual(s.opened.at(-1), ['session', 'c'])
+    await s.flush()
+
+    s.selectPanel('plugins')
+    await s.flush()
+    assert.equal(s.press('ArrowLeft'), true)
+    assert.equal(s.panelCalls.at(-1), null)
+    await s.flush()
+    s.removePanel('plugins')
+    assert.equal(s.press('ArrowRight'), false)
+    assert.equal(s.panelCalls.at(-1), null)
+  } finally { s.dispose() }
+})
+
+test('an archived session entry is dropped and skipped', async () => {
+  const s = setup({ sessions: ['a', 'b', 'c'], current: 'a' })
+  try {
+    await s.flush()
+    s.openSession('b')
+    await s.flush()
+    s.openSession('c')
+    await s.flush()
+    s.setArchived(['b'])
+
+    assert.equal(s.press('ArrowLeft'), true)
+    assert.deepEqual(s.opened.at(-1), ['session', 'a'])
+    await s.flush()
+    assert.equal(s.press('ArrowRight'), true)
+    assert.deepEqual(s.opened.at(-1), ['session', 'c'])
+    await s.flush()
+  } finally { s.dispose() }
+})
+
+test('navigation stops at both ends without preventing the default key action', async () => {
+  const s = setup({ sessions: ['a', 'b'], current: 'a' })
+  try {
+    await s.flush()
+    assert.equal(s.press('ArrowLeft'), false)
+    assert.equal(s.press('ArrowRight'), false)
+    s.openSession('b')
+    await s.flush()
+    assert.equal(s.press('ArrowRight'), false)
+    assert.equal(s.press('ArrowLeft'), true)
+    await s.flush()
+    assert.equal(s.press('ArrowLeft'), false)
+  } finally { s.dispose() }
+})
+
+test('ignored key shapes and disposal leave the listener inert', async () => {
+  const s = setup({ sessions: ['a', 'b'], current: 'a' })
+  try {
+    await s.flush()
+    s.openSession('b')
+    await s.flush()
+    assert.equal(s.press('ArrowLeft', { ctrl: true }), false)
+    assert.equal(s.press('ArrowLeft', { meta: true }), false)
+    assert.equal(s.press('ArrowLeft', { shift: true }), false)
+    assert.equal(s.press('ArrowLeft', { composing: true }), false)
+    s.press('ArrowLeft', { prevented: true })
+    assert.equal(s.opened.length, 0)
+    assert.equal(s.press('Backspace', { alt: true }), false)
+    assert.equal(s.opened.length, 0)
+    assert.equal(s.listeners.has('keydown'), true)
+  } finally { s.dispose() }
+  assert.equal(s.listeners.has('keydown'), false)
+})
