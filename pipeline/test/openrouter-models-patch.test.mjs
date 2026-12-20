@@ -58,6 +58,7 @@ test('OpenRouter 1214 patch writes exact metadata and is idempotent', (t) => {
     maxTokens: model.maxTokens,
     input: model.input,
     reasoning: model.reasoning,
+    compat: model.compat,
     cost: model.cost,
   }, {
     id: 'deepseek/deepseek-v4.1-flash-1214',
@@ -68,6 +69,7 @@ test('OpenRouter 1214 patch writes exact metadata and is idempotent', (t) => {
     maxTokens: 393216,
     input: ['text', 'image'],
     reasoning: true,
+    compat: FIXTURE['openai-completions'][SOURCE].compat,
     cost: { input: 0.15, output: 0.6, cacheRead: 0.003, cacheWrite: 0 },
   })
 })
