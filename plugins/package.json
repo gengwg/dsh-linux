@@ -23,6 +23,7 @@
     "./default-auto": "./src/default-auto.js",
     "./network-retry": "./src/network-retry.js",
     "./rename-command": "./src/rename-command.js",
+    "./recap": "./src/recap.js",
     "./slack-thread-fallback": "./src/slack-thread-fallback.js",
     "./cursor-ask-acp": "./src/cursor-ask-acp.cjs",
     "./agent-session-import": "./src/agent-session-import/index.js",
@@ -44,7 +45,9 @@
         "@deepseek-ai/dsh-api-workspace-files",
         "@deepseek-ai/dsh-api-session-controller",
         "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-conversation",
         "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-session",
         "@deepseek-ai/dsh-client-ui-sidebar",
         "@deepseek-ai/dsh-client-ui-sidebar-documentpreview"
       ]

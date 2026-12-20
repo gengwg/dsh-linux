@@ -12,6 +12,8 @@ window.__ModuleLoader__.load({
     const COMPACTION_LIMITS = { maxPercent: 100, maxHeadroomTokens: 1_000_000 }
     const COMPACTION_PATH = '/api/dsh-linux-settings/compaction'
     const DOCUMENT_NS = 'dshLinuxDocumentCopy'
+    const RECAP_NS = 'dshLinuxRecap'
+    const RECAP_PATH = '/api/dsh-linux-recap'
     const MARKDOWN_BODY_ID = '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/markdown'
     const PATH = '/api/dsh-linux-session-import'
     // Upstream hides the copy/rate/read-aloud row under every message but the
@@ -49,6 +51,35 @@ window.__ModuleLoader__.load({
     const documentZh = {
       copy: '复制 Markdown 源文本', copied: '已复制 Markdown 源文本', copyFailed: '复制失败',
       incomplete: '完整文件加载后即可复制',
+    }
+    const recapEn = {
+      'recap.label': 'recap:',
+      'recap.aria': 'Session recap',
+      'recap.dismiss': 'Dismiss recap',
+    }
+    const recapZh = {
+      'recap.label': '回顾：',
+      'recap.aria': '会话回顾',
+      'recap.dismiss': '关闭回顾',
+    }
+    const recapStyles = {
+      dock: {
+        width: 'calc(100% - 2 * var(--dsh-composer-side-clearance) - 4 * var(--dsh-composer-dock-inset))',
+        margin: '0 auto',
+      },
+      bar: {
+        display: 'flex', alignItems: 'flex-start', gap: 8, boxSizing: 'border-box',
+        maxWidth: 'calc(var(--dsh-composer-card-max-width) - 4 * var(--dsh-composer-dock-inset))',
+        margin: '0 auto', padding: '8px 12px', borderRadius: 'var(--dsw-radius-md)',
+        border: '0.5px solid var(--dsw-alias-border-l1)', background: 'var(--dsw-specific-menu)',
+        color: 'var(--dsw-alias-label-secondary)', fontSize: 12, lineHeight: '18px', fontStyle: 'italic',
+      },
+      label: { flex: 'none', fontWeight: 600, color: 'var(--dsw-alias-label-secondary)' },
+      text: { flex: '1 1 auto', minWidth: 0, overflowWrap: 'anywhere' },
+      close: {
+        flex: 'none', border: 'none', background: 'transparent', color: 'var(--dsw-alias-label-tertiary)',
+        cursor: 'pointer', font: 'inherit', fontSize: 16, lineHeight: '16px', padding: '0 2px',
+      },
     }
     const compactionEn = {
       'compaction.title': 'Automatic compaction',
@@ -477,6 +508,141 @@ window.__ModuleLoader__.load({
       }))))
     }
 
+    function createRecapApi({ timeoutMs = 45_000 } = {}) {
+      const generate = async (sessionId, { lastMarker, signal } = {}) => {
+        const controller = new AbortController()
+        const timer = setTimeout(() => controller.abort(), timeoutMs)
+        const abort = () => controller.abort()
+        if (signal) {
+          if (signal.aborted) controller.abort()
+          else signal.addEventListener('abort', abort, { once: true })
+        }
+        try {
+          const response = await fetchDsh(RECAP_PATH, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              sessionId,
+              auto: true,
+              ...(Number.isInteger(lastMarker) ? { lastMarker } : {}),
+            }),
+            signal: controller.signal,
+          })
+          if (response.status === 204) return null
+          const value = await response.json().catch(() => ({}))
+          if (!response.ok) throw new Error(value.error ?? `HTTP ${response.status}`)
+          return value
+        } finally {
+          clearTimeout(timer)
+          signal?.removeEventListener('abort', abort)
+        }
+      }
+      return { generate }
+    }
+
+    function createRecapStore() {
+      const markers = new Map()
+      return {
+        get: (sessionId) => (markers.has(sessionId) ? markers.get(sessionId) : null),
+        set: (sessionId, marker) => { markers.set(sessionId, marker) },
+        clear: () => { markers.clear() },
+      }
+    }
+
+    function createRecapController({ api, sessionId, store, onRecap }) {
+      let disposed = false
+      let running = false
+      let initialized = false
+      let pending
+
+      const request = async () => {
+        if (disposed || running || pending !== undefined) return
+        const lastMarker = store.get(sessionId)
+        const controller = new AbortController()
+        pending = controller
+        try {
+          const result = await api.generate(sessionId, { lastMarker, signal: controller.signal })
+          if (disposed || controller.signal.aborted || running) return
+          const text = typeof result?.recap === 'string' ? result.recap.trim() : ''
+          const marker = Number.isInteger(result?.marker) ? result.marker : null
+          if (text === '' || marker === null) return
+          if (lastMarker !== null && marker === lastMarker) return
+          store.set(sessionId, marker)
+          onRecap({ text, marker })
+        } catch {
+          // Automatic recaps are best-effort; the composer keeps working if the route fails.
+        } finally {
+          if (pending === controller) pending = undefined
+        }
+      }
+
+      return {
+        setRunning(next) {
+          const value = Boolean(next)
+          const completed = initialized && running && !value
+          initialized = true
+          running = value
+          if (running) {
+            if (pending !== undefined) {
+              pending.abort()
+              pending = undefined
+            }
+            onRecap(null)
+          } else if (completed) {
+            void request()
+          }
+        },
+        dispose() {
+          disposed = true
+          if (pending !== undefined) {
+            pending.abort()
+            pending = undefined
+          }
+        },
+      }
+    }
+
+    function RecapLine({ text, t, onDismiss }) {
+      return h('div', { style: recapStyles.dock, 'data-dsh-linux-recap': '' },
+        h('div', { style: recapStyles.bar, role: 'status', 'aria-label': t('recap.aria') },
+          h('span', { style: recapStyles.label }, t('recap.label')),
+          h('span', { style: recapStyles.text }, text),
+          h('button', {
+            type: 'button', style: recapStyles.close, 'aria-label': t('recap.dismiss'),
+            onClick: onDismiss,
+          }, '×')))
+    }
+
+    function RecapDock({ sessionId, useSession, recapApi, recapStore, t }) {
+      const running = useSession((snapshot) => snapshot.running)
+      const runningRef = React.useRef(running)
+      runningRef.current = running
+      const [recap, setRecap] = React.useState(null)
+      const controllerRef = React.useRef(null)
+      React.useEffect(() => {
+        setRecap(null)
+        const controller = createRecapController({
+          api: recapApi,
+          sessionId,
+          store: recapStore,
+          onRecap: (next) => {
+            if (controllerRef.current === controller) setRecap(next)
+          },
+        })
+        controllerRef.current = controller
+        controller.setRunning(runningRef.current)
+        return () => {
+          controller.dispose()
+          controllerRef.current = null
+        }
+      }, [sessionId, recapApi, recapStore])
+      React.useEffect(() => {
+        controllerRef.current?.setRunning(running)
+      }, [running, sessionId])
+      if (!recap) return null
+      return h(RecapLine, { text: recap.text, t, onDismiss: () => setRecap(null) })
+    }
+
     function ImportSessionsAction(props) {
       const { children, wide, t, api } = props
       const [allowed, setAllowed] = React.useState(false)
@@ -502,10 +668,13 @@ window.__ModuleLoader__.load({
       apply(ctx) {
         const api = createImportApi(ctx)
         const compactionApi = createCompactionApi()
+        const recapApi = createRecapApi()
+        const recapStore = createRecapStore()
         const readSource = createDocumentSourceReader(ctx.remote)
         ctx.locale.register(NS, { en, zh })
         ctx.locale.register(COMPACTION_NS, { en: compactionEn, zh: compactionZh })
         ctx.locale.register(DOCUMENT_NS, { en: documentEn, zh: documentZh })
+        ctx.locale.register(RECAP_NS, { en: recapEn, zh: recapZh })
         const disposeCompaction = ctx.slots.inject('settings.general.group.display.item', () => ctx.slots.register({
           name: 'settings.general.group.display.item', id: 'dsh-linux-compaction', order: 50, locale: COMPACTION_NS,
           inject: () => ({ api: compactionApi }),
@@ -516,11 +685,19 @@ window.__ModuleLoader__.load({
         const disposeDocumentCopy = ctx.slots.inject('sidebar.right.tab.document.action', () => ctx.slots.register({
           name: 'sidebar.right.tab.document.action', key: MARKDOWN_BODY_ID, locale: DOCUMENT_NS, inject: () => ({ readSource }),
         }, CopyMarkdownAction))
+        const disposeRecap = ctx.slots.inject('conversation.input.dock', () => ctx.slots.register({
+          name: 'conversation.input.dock', id: 'dsh-linux-recap', order: 5, locale: RECAP_NS,
+          inject: () => ({ recapApi, recapStore }),
+        }, RecapDock))
         const messageActions = document.createElement('style')
         messageActions.dataset.dshLinux = 'message-actions'
         messageActions.textContent = MESSAGE_ACTIONS_CSS
         document.head.append(messageActions)
-        return () => { messageActions.remove(); disposeCompaction(); disposeDocumentCopy(); disposeImport() }
+        return () => {
+          messageActions.remove()
+          disposeCompaction(); disposeDocumentCopy(); disposeImport(); disposeRecap()
+          recapStore.clear()
+        }
       },
       _messageActionsCss: MESSAGE_ACTIONS_CSS,
       _createImportApi: createImportApi,
@@ -531,6 +708,13 @@ window.__ModuleLoader__.load({
       _selectRecent: selectRecent,
       _copyDocumentText: copyDocumentText,
       _createDocumentSourceReader: createDocumentSourceReader,
+      _createRecapApi: createRecapApi,
+      _createRecapStore: createRecapStore,
+      _createRecapController: createRecapController,
+      _RecapDock: RecapDock,
+      _RecapLine: RecapLine,
+      _recapEn: recapEn,
+      _recapZh: recapZh,
     }
   },
 })
