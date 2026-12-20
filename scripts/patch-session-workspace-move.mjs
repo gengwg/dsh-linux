@@ -9,7 +9,7 @@ const EXPECTED = {
   'src/spec.ts': { pristine: '5066b6bd70c579cd84c2e3bfc16e0262483d0bcffbb269ea0b1b1a3ca2ad6b41', previous: ['cf442f31c5897f9a7dff1f7a105f3ac80ef4525945e7eb52ddd164b37380ea0e', '1727d4f5b7e42f0e92654e4260fcf28c0566b8f5ee2b977bd62339205fd4a2e2', '9ce8c3a30d3ef3144d497b5f860ba9bab17f8af5781de998ab60b9272430f874'], patched: '1727d4f5b7e42f0e92654e4260fcf28c0566b8f5ee2b977bd62339205fd4a2e2' },
   'src/entity.ts': { pristine: 'c525de7671cc2e93143bcfe413034107f50b3d87d5f568d058b6fe1d1a817d0e', previous: ['4b8eb8db2a3940d9d2be9905febda788808103fe9431ae330b54e9e13f1cea0f', 'ef82c5a0f33cafb470ecfe5a01cf7d05a57e86cebc1417f9621d67fa9ceb101b', '0cdcffe2b8d173eca5193c3369a171408d81324452645e25c62a77391dde1a02', '22bc85e821acf9d1bdf57dd6c5fa5da558a57ec8b968baa485e9ba259b5479da'], patched: '5ec66fbdef4f68f0cc72173be2f39bb369a10742299876c32fe0d9c4a26f11d2' },
   'src/index.ts': { pristine: '9240a563f3ae9c3148c1dda51f463d92ccc54498d024334efe5ddc944c72738b', previous: ['55c7e7c2ad44b5b3a8fcb823213859bc70bd0d515c6a1d41a9dd917554b72a72', '0c4769176b764025581534e77274879a97bd11ace732c46ddd458fd215fb4298', '1509f7634a49bfa2f13adbc84803dd13a937e8e6951e12052dc060f944ec9563'], patched: '437bf6865109acd13d865147f2357d51a446c5a862d93eea2c242e0e36360bfc' },
-  'lib/index.js': { pristine: 'cfdcbf33f6b672a99d07447db36b7bb6a6eb18848813ba4854f4ed9a5b11cda5', previous: ['8ae61dbe59dde6ae7c5c38ea4c38277f92cc0b93196553ba54fa97facaffba83', '5cf985e4b8a8b5e366eb5403e747d80356966c5ec731ec6f0da75305b1c25a1d', '94cada67b1389437242e6e9d2091071bff07d23d37a1867b4e6ce685788e4d26', '6889b05cfc4e3dc1374d5930e3ef8d0dd869e792521e912728408d9830bc3a11'], patched: '33786ab86013d88a6ca6a336253896fe08511684cd2528016c8ac51f12760302' },
+  'lib/index.js': { pristine: 'cfdcbf33f6b672a99d07447db36b7bb6a6eb18848813ba4854f4ed9a5b11cda5', previous: ['8ae61dbe59dde6ae7c5c38ea4c38277f92cc0b93196553ba54fa97facaffba83', '5cf985e4b8a8b5e366eb5403e747d80356966c5ec731ec6f0da75305b1c25a1d', '94cada67b1389437242e6e9d2091071bff07d23d37a1867b4e6ce685788e4d26', '6889b05cfc4e3dc1374d5930e3ef8d0dd869e792521e912728408d9830bc3a11', '33786ab86013d88a6ca6a336253896fe08511684cd2528016c8ac51f12760302'], patched: '25c8ad6689bbe682061b8ea2676b9dd34edba90f86c01b250c9a1ab25e41d39a' },
   'lib/types/spec.d.ts': { pristine: 'ee033503c25c0a66a4e35623ba780b32f5ac2b1c9edc558daddb0f01a635c2ef', previous: ['ea480f107caf056887d7b8aab55ff0ee9be5515211582315e6c75f51bb7b8c06', '69853344e3b80585e21b4322d618f07f68c6d52684c0a014f2561b9a632956bc'], patched: '530166f56e39176eec77e571f6c8fb2059415203c67fbf2e067ff3e98c37a39d' },
   'lib/types/entity.d.ts': { pristine: '69e187aecd15eb3686dc763b41d4bd00c42fd12e446ba9e0e230fc0cdb99c6b4', previous: ['5c34cf1c8f99edfe796b628b04095ea247d8f15449f7d8533d5ec0bcd81a2582', '05979a0c448d695125725de9f775f040e109029250c8fc313bb967c3b542032e'], patched: 'd8c5d9343d072a927a26f6ab95f05968cc71d396df523b209d1ec91a83643d79' },
   'lib/types/index.d.ts': { pristine: '62c10059b009ea16ea0d5adc355cb3117a0524d108581bf8cd3abf395ad4d0d7', previous: ['9cb7f36b1790822f91e31774d500b8a9480ecf873d0b47fae2f1bbb9b996e211', '2c9b27c52b2c5d46f84f56c2e3097cb46ebf0d45fee5ec55d726f2db5773b359', '035d7aef766d3781708ec7d7c51c2f6e747c526045d8474fc076869a6193dcb3'], patched: '36f2471fb7d83a8240b60f773e6daa402793ac3758fc473578319b5caaadc789' },
@@ -134,17 +134,20 @@ export function commitRuntimeUpdates(updates) {
     for (const [path, temporary] of staged) renameSync(temporary, path)
   } catch (error) {
     const rollbackErrors = []
+    const failedBackups = new Set()
     for (const [path, backup, existed] of backups) {
       try {
         if (existed) renameSync(backup, path)
         else if (sha256(readFileSync(path, 'utf8')) === stagedHashes.get(path)) rmSync(path, { recursive: true, force: true })
         else rollbackErrors.push(new Error(`rollback skipped ${path}: its content differs from the staged update`))
       } catch (rollbackError) {
+        failedBackups.add(backup)
         rollbackErrors.push(new Error(`rollback failed for ${path}: ${rollbackError.message}`, { cause: rollbackError }))
       }
     }
     for (const [, temporary] of staged) rmSync(temporary, { force: true })
-    for (const [, backup] of backups) rmSync(backup, { recursive: true, force: true })
+    // Keep a failed restore's backup: it is now the only copy of the original.
+    for (const [, backup] of backups) if (!failedBackups.has(backup)) rmSync(backup, { recursive: true, force: true })
     if (rollbackErrors.length > 0) throw new AggregateError([error, ...rollbackErrors], 'runtime update and rollback both failed')
     throw error
   }
@@ -164,13 +167,13 @@ export class WorkspaceMoveInvalidError extends Error {
   }
 }
 
-/** Put one explicitly moved Session into an account without touching other records. */
 let lastMoveAt = 0
 function nextMoveAt() {
   lastMoveAt = Math.max(Date.now(), lastMoveAt + 1)
   return new Date(lastMoveAt).toISOString()
 }
 
+/** Put one explicitly moved Session into an account without touching other records. */
 export function moveAccount(record, sessionId, beforeSessionId, fromDirectory, append = false) {
   const without = record.sessionIds.filter(id => id !== sessionId)
   if (beforeSessionId !== undefined && !without.includes(beforeSessionId)) {
@@ -489,14 +492,20 @@ function patchClientLocales(text, file) {
 function patchClientRows(text, file) {
   if (text.includes('sessionMoveTarget')) {
     if (!text.includes('leave: () => void')) {
-      text = text.replace('  drop: () => void\n}', '  drop: () => void\n  leave: () => void\n}')
+      text = replaceOnce(text,
+        '  drop: () => void\n}',
+        '  drop: () => void\n  leave: () => void\n}',
+        file, 'Session drop leave prop')
     }
     if (!text.includes('onDragLeave={sessionDrop')) {
-      text = text.replace('      onDrop={sessionDrop === undefined ? undefined : (e) => {', `      onDragLeave={sessionDrop === undefined ? undefined : (e) => {
+      text = replaceOnce(text,
+        '      onDrop={sessionDrop === undefined ? undefined : (e) => {',
+        `      onDragLeave={sessionDrop === undefined ? undefined : (e) => {
         const related = e.relatedTarget as Node | null
         if (related === null || !e.currentTarget.contains(related)) sessionDrop.leave()
       }}
-      onDrop={sessionDrop === undefined ? undefined : (e) => {`)
+      onDrop={sessionDrop === undefined ? undefined : (e) => {`,
+        file, 'Session drop leave handler')
     }
     return text
   }
@@ -587,7 +596,10 @@ function patchClientRowsStyles(text, file) {
 function patchClientBrowser(text, file) {
   if (text.includes('sessionMoveTarget')) {
     if (!text.includes('leave: () =>')) {
-      text = text.replace('        hover: () => { setSessionMoveTarget(group.key) },\n        drop:', '        hover: () => { setSessionMoveTarget(group.key) },\n        leave: () => { setSessionMoveTarget(current => current === group.key ? null : current) },\n        drop:')
+      text = replaceOnce(text,
+        '        hover: () => { setSessionMoveTarget(group.key) },\n        drop:',
+        '        hover: () => { setSessionMoveTarget(group.key) },\n        leave: () => { setSessionMoveTarget(current => current === group.key ? null : current) },\n        drop:',
+        file, 'Session drop leave handler')
     }
     return text
   }
@@ -659,10 +671,16 @@ function patchClientBrowser(text, file) {
 function patchClientBundle(text, file) {
   if (text.includes('sessionMoveTarget')) {
     if (!text.includes('onDragLeave:sessionDrop')) {
-      text = text.replace('onDrop:sessionDrop===void 0?void 0:e=>{e.preventDefault();e.stopPropagation();sessionDrop.drop()},children:', 'onDragLeave:sessionDrop===void 0?void 0:e=>{const related=e.relatedTarget;if(related===null||!e.currentTarget.contains(related))sessionDrop.leave()},onDrop:sessionDrop===void 0?void 0:e=>{e.preventDefault();e.stopPropagation();sessionDrop.drop()},children:')
+      text = replaceOnce(text,
+        'onDrop:sessionDrop===void 0?void 0:e=>{e.preventDefault();e.stopPropagation();sessionDrop.drop()},children:',
+        'onDragLeave:sessionDrop===void 0?void 0:e=>{const related=e.relatedTarget;if(related===null||!e.currentTarget.contains(related))sessionDrop.leave()},onDrop:sessionDrop===void 0?void 0:e=>{e.preventDefault();e.stopPropagation();sessionDrop.drop()},children:',
+        file, 'Session drop leave handler')
     }
     if (!text.includes('leave:()=>')) {
-      text = text.replace('hover:()=>{setSessionMoveTarget(group.key)},drop:', 'hover:()=>{setSessionMoveTarget(group.key)},leave:()=>{setSessionMoveTarget(current=>current===group.key?null:current)},drop:')
+      text = replaceOnce(text,
+        'hover:()=>{setSessionMoveTarget(group.key)},drop:',
+        'hover:()=>{setSessionMoveTarget(group.key)},leave:()=>{setSessionMoveTarget(current=>current===group.key?null:current)},drop:',
+        file, 'Session drop leave handler')
     }
     return text
   }
@@ -781,7 +799,10 @@ function patchClientSlotTypes(text, file) {
 
 function patchClientRowTypes(text, file) {
   if (text.includes('SessionWorkspaceDropProps') && !text.includes('leave: () => void')) {
-    return text.replace('    drop: () => void;\n}', '    drop: () => void;\n    leave: () => void;\n}')
+    return replaceOnce(text,
+      '    drop: () => void;\n}',
+      '    drop: () => void;\n    leave: () => void;\n}',
+      file, 'Session drop leave type')
   }
   text = replaceOnce(text,
     `interface WorkspaceRowDragProps {
@@ -1477,7 +1498,10 @@ function nextMoveAt() {
 function moveAccount(record, sessionId, beforeSessionId, fromDirectory, append = false) {
 \tconst without = record.sessionIds.filter((id) => id !== sessionId);
 \tif (beforeSessionId !== void 0 && !without.includes(beforeSessionId)) throw new WorkspaceMoveInvalidError(\`cannot move session '\${sessionId}' before '\${beforeSessionId}' in workspace '\${record.path}': the anchor session is not accounted\`);
-\tconst at = append ? without.length : beforeSessionId === void 0 ? 0 : without.indexOf(beforeSessionId);
+\tlet at;
+\tif (append) at = without.length;
+\telse if (beforeSessionId !== void 0) at = without.indexOf(beforeSessionId);
+\telse at = 0;
 \treturn {
 \t\t...record,
 \t\tsessionIds: [
@@ -1799,7 +1823,7 @@ function patchUpdates(runtimeRoot, packageRoot, controllerRoot, uiRoot, workingR
     updates.set(path, content)
   }
 
-  helper('src/account.js', ACCOUNT, ['486fbb01b2fa2afb760ff86e4b0babe17bb707160b57da459c3732cfa6c7fc08', '03c836da372ddb1b290454eb97b813f482441ce1195dde25a08f8b71923d37e9', '824fac98817d8fac635f5e685bd3e4ea0fc22ef1c3c03bef42ed0f8faa42df58'])
+  helper('src/account.js', ACCOUNT, ['486fbb01b2fa2afb760ff86e4b0babe17bb707160b57da459c3732cfa6c7fc08', '03c836da372ddb1b290454eb97b813f482441ce1195dde25a08f8b71923d37e9', '824fac98817d8fac635f5e685bd3e4ea0fc22ef1c3c03bef42ed0f8faa42df58', '9bca6d5c28ef7294bb49684aa5df0e40991d8225dbcde5ae8720cdf3dbd6989a'])
   helper('lib/types/account.d.ts', ACCOUNT_TYPES, ['175763675a743e5dd25bc458f68bd63a8657a0a9729ee8b9105f8009c275d59a', '304dbdf8c875af15ff8e5263807d98ad8b21b85dffecd90d962328de0317f040', '902e047067788c3ff9cecf1fa7060a98fe6781073840f4f148dee4dd70cfe9e4'])
   edit('src/spec.ts', patchSpec)
   edit('src/entity.ts', patchEntity)

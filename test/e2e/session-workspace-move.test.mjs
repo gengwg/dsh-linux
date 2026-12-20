@@ -62,8 +62,10 @@ test('app: drag reorders a Session and moves it plus future tool access to anoth
     await page.waitFor(visible(marker), { what: marker })
   }
   const drag = async (from, to, beforeRelease) => {
-    await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...from, button: 'left', buttons: 1, clickCount: 1 })
+    let pressed = false
     try {
+      await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...from, button: 'left', buttons: 1, clickCount: 1 })
+      pressed = true
       for (let step = 1; step <= 12; step++) {
         const x = from.x + (to.x - from.x) * step / 12
         const y = from.y + (to.y - from.y) * step / 12
@@ -74,7 +76,7 @@ test('app: drag reorders a Session and moves it plus future tool access to anoth
     } catch (error) {
       // A failed pre-release check must not complete the drag: release at the
       // origin so the failing run cannot mutate Session membership.
-      await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...from, button: 'left', buttons: 0, clickCount: 1 }).catch(() => {})
+      if (pressed) await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...from, button: 'left', buttons: 0, clickCount: 1 }).catch(() => {})
       throw error
     }
     await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...to, button: 'left', buttons: 0, clickCount: 1 })

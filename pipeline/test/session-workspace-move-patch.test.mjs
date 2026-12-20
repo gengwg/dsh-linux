@@ -102,6 +102,7 @@ async function bootRegistry(t, runtime, {
   headers,
   pinnedSessionIds = [],
   entry = 'lib/index.js',
+  onWriteQueued,
   beforeUpdate,
   afterUpdate,
   onEmit,
@@ -125,6 +126,7 @@ async function bootRegistry(t, runtime, {
     // so an awaited beforeUpdate holds the slot while later writes queue.
     updateTail: Promise.resolve(),
     async update(id, update) {
+      onWriteQueued?.(id)
       const run = table.updateTail.then(async () => {
         const current = records.get(id)
         assert.ok(current !== undefined, `missing fixture Workspace ${id}`)
@@ -340,6 +342,9 @@ test('concurrent moves into one Workspace keep both pending projections', async 
   const events = []
   let releaseGate
   const gate = new Promise(resolve => { releaseGate = resolve })
+  let signalSecondQueued
+  const secondQueued = new Promise(resolve => { signalSecondQueued = resolve })
+  let targetWrites = 0
   let gated = false
   const boot = await bootRegistry(t, runtime, {
     records: [
@@ -348,6 +353,11 @@ test('concurrent moves into one Workspace keep both pending projections', async 
       ['src-b', record(second, ['two'])],
     ],
     headers: [header('one', dirs.source), header('two', second)],
+    onWriteQueued: (id) => {
+      if (id !== 'target') return
+      targetWrites += 1
+      if (targetWrites === 2) signalSecondQueued()
+    },
     beforeUpdate: async (id) => {
       // Hold the first target write so the second move starts while the first
       // entity write is still pending, exactly when the pending slot races.
@@ -363,7 +373,7 @@ test('concurrent moves into one Workspace keep both pending projections', async 
   const target = boot.registry.get('target')
   const first = target.moveSessionHere('one', undefined, dirs.source)
   const secondMove = target.moveSessionHere('two', undefined, second)
-  await new Promise(resolve => setImmediate(resolve))
+  await secondQueued
   releaseGate()
   await Promise.all([first, secondMove])
   assert.deepEqual(boot.records.get('target').sessionIds, ['two', 'one'])
@@ -628,19 +638,38 @@ test('runtime update writer restores originals after a failed backup copy', asyn
   const bad = join(root, 'bad')
   writeFileSync(good, 'before-good')
   mkdirSync(bad)
-  // A fresh module instance starts its write-generation counter at zero, so its
-  // first commitRuntimeUpdates call uses the pid-1 backup suffix. Occupying that
-  // backup path with a file makes the directory's backup copy fail before any
-  // live rename; the originals must stay untouched.
+  // Occupy every plausible backup suffix with a file, so the directory's backup
+  // copy fails before any live rename regardless of the module's counter
+  // initialization; the originals must stay untouched.
   const fresh = await import(`${pathToFileURL(join(repo, 'scripts/patch-session-workspace-move.mjs')).href}?case=${++importSeq}`)
-  writeFileSync(join(root, `bad.session-move-${process.pid}-1.bak`), 'occupied')
+  const occupied = Array.from({ length: 10 }, (_, index) => `bad.session-move-${process.pid}-${index + 1}.bak`)
+  for (const name of occupied) writeFileSync(join(root, name), 'occupied')
   assert.throws(
     () => fresh.commitRuntimeUpdates(new Map([[bad, 'after-bad'], [good, 'after-good']])),
     /Cannot overwrite non-directory/i,
   )
   assert.equal(readFileSync(good, 'utf8'), 'before-good')
   assert.ok(existsSync(bad))
-  assert.deepEqual(readdirSync(root).sort(), ['bad', `bad.session-move-${process.pid}-1.bak`, 'good.js'])
+  assert.deepEqual(readdirSync(root).sort(), [...occupied, 'bad', 'good.js'].sort())
+})
+
+test('failed rollback keeps the only backup copy of the original', async (t) => {
+  const root = mkdtempSync(join(repo, 'runtime', '.session-move-rollback-'))
+  t.after(() => { rmSync(root, { recursive: true, force: true }) })
+  const good = join(root, 'good.js')
+  writeFileSync(good, 'before-good')
+  const blocked = join(root, 'blocked')
+  mkdirSync(blocked)
+  writeFileSync(join(blocked, 'content.txt'), 'live')
+  const fresh = await import(`${pathToFileURL(join(repo, 'scripts/patch-session-workspace-move.mjs')).href}?case=${++importSeq}`)
+  assert.throws(
+    () => fresh.commitRuntimeUpdates(new Map([[good, 'after-good'], [blocked, 'after-blocked']])),
+    /runtime update and rollback both failed/,
+  )
+  assert.equal(readFileSync(good, 'utf8'), 'before-good')
+  const backups = readdirSync(root).filter(name => name.startsWith('blocked.session-move-') && name.endsWith('.bak'))
+  assert.equal(backups.length, 1, 'the failed restore must retain its backup')
+  assert.equal(readFileSync(join(root, backups[0], 'content.txt'), 'utf8'), 'live')
 })
 
 test('patch run sweeps interrupted-update leftovers before applying', (t) => {

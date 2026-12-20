@@ -9,9 +9,11 @@ const repo = resolve(import.meta.dirname, '../..')
 test('development and upgrade installs apply Session moves after Workspace ordering and before later patches and E2E', () => {
   const installer = readFileSync(join(repo, 'scripts/dev-install.sh'), 'utf8')
   const upgrade = readFileSync(join(repo, 'pipeline/upgrade.mjs'), 'utf8')
+  const upgradeE2e = upgrade.indexOf("check('end-to-end: headless")
+  assert.ok(upgradeE2e >= 0, 'upgrade: end-to-end anchor missing')
   for (const [name, text, e2e] of [
-    ['development', installer, -1],
-    ['upgrade', upgrade, upgrade.indexOf("check('end-to-end: headless")],
+    ['development', installer, undefined],
+    ['upgrade', upgrade, upgradeE2e],
   ]) {
     const activity = text.indexOf('patch-workspace-activity-order.mjs')
     const move = text.indexOf('patch-session-workspace-move.mjs')
@@ -19,7 +21,7 @@ test('development and upgrade installs apply Session moves after Workspace order
     assert.ok(activity >= 0, `${name}: Workspace activity anchor missing`)
     assert.ok(move > activity, `${name}: Session move patch must follow Workspace activity ordering`)
     assert.ok(failover < 0 || move < failover, `${name}: Session move patch must precede model failover`)
-    if (e2e >= 0) assert.ok(move < e2e, `${name}: Session move patch must run before E2E`)
+    if (e2e !== undefined) assert.ok(move < e2e, `${name}: Session move patch must run before E2E`)
   }
 })
 
