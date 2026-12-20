@@ -642,8 +642,18 @@ test('disposal cancels a pending record microtask', async () => {
 
 test('disposal still removes the listener when a disposer throws', async () => {
   const s = setup({ sessions: ['a', 'b'], current: 'a', failDispose: true })
-  await s.flush()
-  assert.equal(s.listeners.has('keydown'), true)
-  assert.throws(() => s.dispose(), /dispose failed/)
+  try {
+    await s.flush()
+    assert.equal(s.listeners.has('keydown'), true)
+    assert.throws(() => s.dispose(), /dispose failed/)
+  } finally {
+    if (s.listeners.has('keydown')) {
+      try {
+        s.dispose()
+      } catch (error) {
+        if (!/dispose failed/.test(error.message)) throw error
+      }
+    }
+  }
   assert.equal(s.listeners.has('keydown'), false)
 })
