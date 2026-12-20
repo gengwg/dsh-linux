@@ -18,7 +18,7 @@ const appCommand = process.env.DSH_LINUX_APP ? [process.env.DSH_LINUX_APP] : und
 // Only the built-in catalog is under test: scripts/patch-openrouter-models.mjs adds this model
 // (display name 'DeepSeek: DeepSeek V4.1 Flash 1214'); without the patch the picker never lists it.
 const modelId = 'deepseek/deepseek-v4.1-flash-1214'
-// Shipped pi-ai catalog ids that the migration must expose again; 1214 comes from the app patch.
+// Ids from the pi-ai catalog pinned by runtime/package.json plus the app's 1214 patch.
 const migratedIds = ['moonshotai/kimi-k3.1-pro', '~moonshotai/kimi-pro-latest', modelId]
 // File names owned by dsh's one-time legacy import and shell/src/model-migration.js.
 const IMPORTED = 'settings.yaml.imported'
@@ -47,14 +47,14 @@ function clickDialogButton(label) {
   })()`
 }
 
-async function waitUntil(check, { what, timeoutMs = 15_000, intervalMs = 100 }) {
+async function waitUntil(check, { what, timeoutMs = 15_000, intervalMs = 100, detail } = {}) {
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
     const value = await check()
     if (value) return value
     await new Promise((r) => setTimeout(r, intervalMs))
   }
-  throw new Error(`timed out waiting for ${what}`)
+  throw new Error(`timed out waiting for ${what}${detail ? ` (${detail()})` : ''}`)
 }
 
 async function waitForText(path, includes, what, timeoutMs = 15_000) {
@@ -166,14 +166,23 @@ test('app: a legacy settings.yaml model pin is migrated before the catalog loads
     DSH_LINUX_CREDENTIALS_OVERRIDE: 'file',
     OPENROUTER_API_KEY: 'mock',
   }
-  // launchApp owns DISPLAY; file credentials avoid touching the host keyring.
+  // launchApp sets DISPLAY through xvfb-run (test/support/cdp.mjs); file credentials avoid the host keyring.
   delete env.DISPLAY
   const app = await launchApp({ env, command: appCommand })
   try {
     const page = await app.attach((url) => url.startsWith('http://127.0.0.1'))
     await openWorkspace(page)
-    const imported = await waitForText(join(h.dshHome, IMPORTED), 'llm-pi-ai', 'the one-time legacy import')
-    assert.equal(YAML.parse(imported)?.['llm-pi-ai']?.providers?.openrouter?.models, undefined)
+    let importedText
+    const imported = await waitUntil(() => {
+      const path = join(h.dshHome, IMPORTED)
+      if (!existsSync(path)) return undefined
+      try {
+        importedText = readFileSync(path, 'utf8')
+        const doc = YAML.parse(importedText)
+        return doc?.['llm-pi-ai']?.providers?.openrouter && doc['llm-pi-ai'].providers.openrouter.models === undefined ? doc : undefined
+      } catch { return undefined }
+    }, { what: 'the migrated one-time legacy import', detail: () => `imported content: ${(importedText ?? '<unreadable>').slice(0, 500)}` })
+    assert.equal(imported['llm-pi-ai']?.providers?.openrouter?.models, undefined)
     assert.ok(YAML.parse(readFileSync(join(h.dshHome, BACKUP), 'utf8'))?.['llm-pi-ai']?.providers?.openrouter?.models?.length > 0)
     const saved = await waitForText(join(h.dir, 'cordis.patch.yml'), 'llm-pi-ai', 'the imported profile row')
     const profileRow = YAML.parse(saved).find((row) => row?.id === 'llm-pi-ai')
@@ -182,24 +191,25 @@ test('app: a legacy settings.yaml model pin is migrated before the catalog loads
     let discovery
     let lastError
     let missing = migratedIds
-    try {
-      discovery = await waitUntil(async () => {
-        let response
-        try { response = await discoverModels(page) } catch (error) {
-          lastError = error
-          return undefined
-        }
-        if (!response.result?.ok) {
-          lastError = response.result?.error ?? response
-          return undefined
-        }
-        const ids = new Set(response.result.value.map((model) => model.id))
-        missing = migratedIds.filter((id) => !ids.has(id))
-        return missing.length ? undefined : response
-      }, { what: 'the migrated OpenRouter catalog', timeoutMs: 10_000, intervalMs: 200 })
-    } catch (error) {
-      throw new Error(`${error.message}; last error: ${JSON.stringify(lastError ?? discovery).slice(0, 500)}; missing: ${missing.join(', ')}`)
-    }
+    discovery = await waitUntil(async () => {
+      let response
+      try { response = await discoverModels(page) } catch (error) {
+        lastError = error.message
+        return undefined
+      }
+      if (!response.result?.ok) {
+        lastError = response.result?.error ?? response
+        return undefined
+      }
+      const ids = new Set(response.result.value.map((model) => model.id))
+      missing = migratedIds.filter((id) => !ids.has(id))
+      return missing.length ? undefined : response
+    }, {
+      what: 'the migrated OpenRouter catalog',
+      timeoutMs: 10_000,
+      intervalMs: 200,
+      detail: () => `last error: ${JSON.stringify(lastError).slice(0, 500)}; missing: ${missing.join(', ')}`,
+    })
     assert.equal(discovery.result?.ok, true, `discoverModels failed: ${JSON.stringify(lastError ?? discovery).slice(0, 500)}`)
     assert.deepEqual(missing, [], 'models missing from the migrated OpenRouter catalog')
   } finally {
