@@ -198,6 +198,35 @@
           }
         }
       ]
+    },
+    {
+      "name": "dsh-kubectl-guard",
+      "title": "Kubectl Guard",
+      "description": "Gates kubectl commands in shell tool calls by kubeconfig context: denies irreversible verbs (delete, drain, evict, scale --replicas=0, apply --prune, replace --force) outside contexts matching localContexts, asks before recoverable writes and secret-printing reads, and leaves ordinary reads and local-cluster writes alone. kubectl config changes always ask, since they retarget later commands. Community plugin; it runs with your full user rights, outside the sandbox. It reads the local kubeconfig to resolve the context and sends nothing; an unreadable or unlisted context is treated as production. Model-facing messages use a per-session context pseudonym unless showContextNames is on.",
+      "author": "gengwg (https://github.com/gengwg)",
+      "homepage": "https://github.com/gengwg/dsh-kubectl-guard#readme",
+      "repository": {
+        "url": "https://github.com/gengwg/dsh-kubectl-guard"
+      },
+      "metadata": {
+        "keywords": [],
+        "labels": [],
+        "sortKeys": {}
+      },
+      "versions": [
+        {
+          "version": "0.4.0",
+          "publishTimestamp": 1795117048,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/gengwg/dsh-kubectl-guard",
+            "commit": "7e9e798ddb4677fe3495992ce015aa4297d1aab5"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.1 <0.4.0-0"
+          }
+        }
+      ]
     }
   ]
 }
