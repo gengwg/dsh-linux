@@ -272,6 +272,36 @@ test('an unregistered panel entry is dropped and not restored', async () => {
   } finally { s.dispose() }
 })
 
+test('dropping boundary entries keeps the cursor stable', async () => {
+  const first = setup({ sessions: ['a', 'b', 'c'], current: 'a' })
+  try {
+    await first.flush()
+    first.openSession('b')
+    await first.flush()
+    first.removeSession('a')
+    assert.equal(first.press('ArrowLeft'), false)
+    assert.equal(first.press('ArrowRight'), false)
+    assert.equal(first.opened.length, 0)
+  } finally { first.dispose() }
+
+  const last = setup({ sessions: ['a', 'b', 'c'], current: 'a' })
+  try {
+    await last.flush()
+    last.openSession('b')
+    await last.flush()
+    last.openSession('c')
+    await last.flush()
+    assert.equal(last.press('ArrowLeft'), true)
+    await last.flush()
+    last.removeSession('c')
+    assert.equal(last.press('ArrowRight'), false)
+    assert.equal(last.press('ArrowLeft'), true)
+    assert.deepEqual(last.opened.at(-1), ['session', 'a'])
+    assert.equal(last.press('ArrowRight'), true)
+    assert.deepEqual(last.opened.at(-1), ['session', 'b'])
+  } finally { last.dispose() }
+})
+
 test('an archived session entry is dropped and skipped', async () => {
   const s = setup({ sessions: ['a', 'b', 'c'], current: 'a' })
   try {
@@ -590,11 +620,15 @@ test('a lookup-delete throw is tolerated and navigation still completes', async 
 
 test('disposal cancels a pending record microtask', async () => {
   const s = setup({ sessions: ['a', 'b'], current: 'a' })
-  s.openSession('b')
-  const snapshotsBefore = s.snapshotCalls.length
-  s.dispose()
-  await s.flush()
-  assert.equal(s.snapshotCalls.length, snapshotsBefore)
+  try {
+    s.openSession('b')
+    const snapshotsBefore = s.snapshotCalls.length
+    s.dispose()
+    await s.flush()
+    assert.equal(s.snapshotCalls.length, snapshotsBefore)
+  } finally {
+    if (s.listeners.has('keydown')) s.dispose()
+  }
 
   // Control: the same queued change records a snapshot when not disposed.
   const live = setup({ sessions: ['a', 'b'], current: 'a' })

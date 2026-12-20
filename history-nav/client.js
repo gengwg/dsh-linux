@@ -309,7 +309,6 @@ window.__ModuleLoader__.load({
       }
 
       function step(direction) {
-        const before = readLocation()
         try {
           let target = index + direction
           while (target >= 0 && target < entries.length) {
@@ -337,15 +336,18 @@ window.__ModuleLoader__.load({
             } else {
               lookupFailures.delete(entry)
             }
-            // After dropping an invalid entry: backward steps shift index and
-            // target left, while forward keeps target to inspect the next entry.
+            // Invariant: after removal, index points at the same logical entry
+            // as before. Backward steps shift index and target left; forward
+            // keeps target to inspect the entry shifted into that slot.
             removeEntries(target, 1)
             if (target < index) index -= 1
             if (direction < 0) target -= 1
           }
           return { handled: false, error: null }
         } catch (error) {
-          return { handled: entryKey(readLocation()) !== entryKey(before), error }
+          // Unexpected step errors consume the key so a partial attempt cannot
+          // let a browser default or another handler act on top of it.
+          return { handled: true, error }
         }
       }
 
@@ -408,6 +410,7 @@ window.__ModuleLoader__.load({
           // Keep the existing stack; clear all retry counters so stale
           // transient state from the failed step cannot affect the next
           // navigation, and record the current location so history survives.
+          // The key is consumed because step reported handled on error.
           lookupFailures.clear()
           scheduleRecord()
         }

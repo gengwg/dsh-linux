@@ -25,26 +25,26 @@ test('DSH_NODE_MODULES is set for upstream contract checks', () => {
 
 test('uiWorkspace opens sessions and clears a global panel', { skip }, () => {
   const nav = read('dsh-client-ui-workspace/src/client/navigation.ts')
-  assert.match(nav, /^\s*openSession\(target: SessionTarget\): void$/m)
-  assert.match(nav, /this\.ctx\.layout\.selectPanel\(null\)/)
+  assert.match(nav, /openSession\s*\(\s*target\s*:\s*SessionTarget\s*\)\s*:\s*void/)
+  assert.match(nav, /this\.ctx\.layout\.selectPanel\s*\(\s*null\s*\)/)
 })
 
 test('layout exposes kept global-panel state and selection', { skip }, () => {
   const service = read('dsh-client-ui-layout/src/client/service.ts')
-  assert.match(service, /^\s*readonly panelInfo: HostObservable<PanelInfo>$/m)
-  assert.match(service, /^\s*selectPanel\(panelId: MainPanelId \| null\): void$/m)
+  assert.match(service, /readonly\s+panelInfo\s*:\s*HostObservable\s*<\s*PanelInfo\s*>/)
+  assert.match(service, /selectPanel\s*\(\s*panelId\s*:\s*MainPanelId\s*\|\s*null\s*\)\s*:\s*void/)
 })
 
 test('the session list still reports the main view rank and notifies subscribers', { skip }, () => {
   const contract = read('dsh-api-session-controller/src/client/contract/sessions.ts')
-  assert.match(contract, /^\s*readonly list: ObservableSnapshot<SessionListState>$/m)
+  assert.match(contract, /readonly\s+list\s*:\s*ObservableSnapshot\s*<\s*SessionListState\s*>/)
   const service = read('dsh-api-session-controller/src/client/sessions/service.ts')
-  assert.match(service, /^\s*readonly retainedBy: SessionRetainInfo\['retainedBy'\]$/m)
+  assert.match(service, /readonly\s+retainedBy\s*:\s*SessionRetainInfo\s*\[\s*['"]retainedBy['"]\s*\]/)
 })
 
 test('slots still list keyed main panels', { skip }, () => {
   const client = read('dsh-client-ui-slots/src/client/index.ts')
-  assert.match(client, /^\s*entries\(key: string\): readonly StoredEntry\[\]\s*\{$/m)
+  assert.match(client, /entries\s*\(\s*key\s*:\s*string\s*\)\s*:\s*readonly\s+StoredEntry\s*\[\s*\]\s*\{/)
 })
 
 // When this fails, upstream lets shortcuts use arrows and Backspace on Linux:

@@ -54,8 +54,9 @@ test('app: history navigation goes back and forward across sessions and panels',
     const expectCurrent = async (present, absent) => {
       await page.waitFor(`${visible(present)} && !${visible(absent)}`, { what: `${present} to be the current conversation`, timeoutMs: WAIT_MS })
     }
+    const anyReplyVisible = () => `(${Object.values(REPLIES).map(visible).join(' || ')})`
     const blankSession = async (what) => {
-      await page.waitFor(`${composer} !== null && ${composer}.innerText.trim() === '' && !${visible(REPLIES.first)} && !${visible(REPLIES.second)} && !${visible(REPLIES.third)}`, { what, timeoutMs: WAIT_MS })
+      await page.waitFor(`${composer} !== null && ${composer}.innerText.trim() === '' && !${anyReplyVisible()}`, { what, timeoutMs: WAIT_MS })
     }
     const pressKey = (key, modifiers = 0) => {
       const { key: name, code, keyCode } = KEYS[key]
@@ -186,6 +187,7 @@ test('app: history navigation goes back and forward across sessions and panels',
     await page.waitFor(`!document.activeElement?.closest(${SELECTOR_JSON.composer}) && (document.activeElement === document.body || document.activeElement === null)`, { what: 'focus to leave text fields', timeoutMs: WAIT_MS })
     await navigateAndExpect('Backspace', REPLIES.first, REPLIES.second, 0)
     await focusComposer()
+    // CDP typeInto takes a raw CSS selector; SELECTOR_JSON values are quoted for JS source.
     await page.typeInto(SELECTORS.composer, 'j')
     await page.waitFor(`${composer}.innerText.trim() === 'j'`, { what: 'a sentinel draft', timeoutMs: WAIT_MS })
     await pressKey('Backspace')
