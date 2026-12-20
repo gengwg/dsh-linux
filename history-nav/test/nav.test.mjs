@@ -369,6 +369,36 @@ test('rollback failure on a forward step drops the failed target', async () => {
     s.setFailures({ failOpen: false, failSelectPanel: false, failOpenAfter: Infinity })
     assert.equal(s.press('ArrowLeft'), true)
     assert.deepEqual(s.opened.at(-1), ['session', 'a'])
+    await s.flush()
+    assert.equal(s.press('ArrowRight'), true)
+    assert.deepEqual(s.opened.at(-1), ['session', 'b'])
+  } finally { s.dispose() }
+})
+
+test('rollback failure reuses an existing landing entry when present', async () => {
+  const s = setup({ sessions: ['a', 'b'], current: 'a' })
+  try {
+    await s.flush()
+    s.openSession('b')
+    s.selectPanel('plugins')
+    await s.flush()
+    s.selectPanel(null)
+    await s.flush()
+    assert.equal(s.press('ArrowLeft'), true)
+    await s.flush()
+    assert.equal(s.press('ArrowLeft'), true)
+    await s.flush()
+
+    // Back at a, forward target is b+plugins; b already follows it in history.
+    s.setFailures({ failSelectPanel: true, failOpenAfter: 2 })
+    assert.equal(s.press('ArrowRight'), true)
+    assert.deepEqual(s.opened.at(-1), ['session', 'b'])
+    await s.flush()
+
+    s.setFailures({ failOpen: false, failSelectPanel: false, failOpenAfter: Infinity })
+    assert.equal(s.press('ArrowRight'), false)
+    assert.equal(s.press('ArrowLeft'), true)
+    assert.deepEqual(s.opened.at(-1), ['session', 'a'])
   } finally { s.dispose() }
 })
 

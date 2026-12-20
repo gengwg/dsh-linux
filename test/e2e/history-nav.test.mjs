@@ -37,6 +37,7 @@ test('app: history navigation goes back and forward across sessions and panels',
     // Selectors use stable data-* attributes from pinned dsh 0.3.0-rc.4;
     // history-nav/test/upstream.test.mjs guards that upstream still renders them.
     const composer = `document.querySelector(${JSON.stringify(SELECTORS.composer)})`
+    const focusComposer = () => page.evaluate(`${composer}.focus()`)
     const visible = (marker) => `[...document.querySelectorAll(${JSON.stringify(SELECTORS.flow)})].some((root) => root.getClientRects().length > 0 && root.innerText.includes(${JSON.stringify(marker)}))`
     const expectCurrent = async (present, absent) => {
       await page.waitFor(`${visible(present)} && !${visible(absent)}`, { what: `${present} to be the current conversation`, timeoutMs: WAIT_MS })
@@ -53,6 +54,7 @@ test('app: history navigation goes back and forward across sessions and panels',
       await expectCurrent(present, absent)
     }
     const pressIgnored = async (key, present, absent) => {
+      let primaryError
       try {
         await page.evaluate(`(() => {
           window.__historyNavKey = { seen: false, settled: false, prevented: null }
@@ -80,19 +82,25 @@ test('app: history navigation goes back and forward across sessions and panels',
         // records the final prevented state plus observable navigation state.
         assert.equal(await page.evaluate('window.__historyNavKey.prevented'), false, `${key} must not be consumed`)
         await expectCurrent(present, absent)
-      } finally {
-        try {
-          await page.evaluate(`(() => {
-            if (window.__historyNavKeySeen) window.removeEventListener('keydown', window.__historyNavKeySeen, true)
-            if (window.__historyNavKeySettle) window.removeEventListener('keydown', window.__historyNavKeySettle, false)
-            delete window.__historyNavKeySeen
-            delete window.__historyNavKeySettle
-            delete window.__historyNavKey
-          })()`)
-        } catch (cleanupError) {
+      } catch (error) {
+        primaryError = error
+      }
+      try {
+        await page.evaluate(`(() => {
+          if (window.__historyNavKeySeen) window.removeEventListener('keydown', window.__historyNavKeySeen, true)
+          if (window.__historyNavKeySettle) window.removeEventListener('keydown', window.__historyNavKeySettle, false)
+          delete window.__historyNavKeySeen
+          delete window.__historyNavKeySettle
+          delete window.__historyNavKey
+        })()`)
+      } catch (cleanupError) {
+        if (primaryError) {
           console.warn('history-nav: listener cleanup failed', cleanupError)
+        } else {
+          primaryError = new Error('history-nav: listener cleanup failed; later key checks would be unreliable', { cause: cleanupError })
         }
       }
+      if (primaryError) throw primaryError
     }
     const clickVisible = async (label) => {
       const probe = clickExpr(label, { exact: true, click: false })
@@ -115,14 +123,14 @@ test('app: history navigation goes back and forward across sessions and panels',
 
     await sendMessage(page, 'first history message')
     await page.waitFor(visible('HISTORY-FIRST-REPLY'), { what: 'the first reply', timeoutMs: WAIT_MS })
-    await page.evaluate(`${composer}.focus()`)
+    await focusComposer()
     await pressKey('KeyN', MODIFIERS.CTRL)
     await blankSession('a second blank session')
     await sendMessage(page, 'second history message')
     await page.waitFor(visible('HISTORY-SECOND-REPLY'), { what: 'the second reply', timeoutMs: WAIT_MS })
 
     // A dialog owns its keys: Alt+Left must not navigate behind Settings.
-    await page.evaluate(`${composer}.focus()`)
+    await focusComposer()
     await pressKey('Comma', MODIFIERS.CTRL)
     await page.waitFor(settingsOpen, { what: 'Ctrl+, to open Settings', timeoutMs: WAIT_MS })
     await page.waitFor(`document.activeElement?.closest(${JSON.stringify(SELECTORS.settings)}) !== null`, { what: 'focus inside Settings', timeoutMs: WAIT_MS })
@@ -131,7 +139,7 @@ test('app: history navigation goes back and forward across sessions and panels',
     await page.waitFor(`!(${settingsOpen})`, { what: 'Settings to close', timeoutMs: WAIT_MS })
 
     // Alt+Left from the focused composer goes back; Alt+Right returns.
-    await page.evaluate(`${composer}.focus()`)
+    await focusComposer()
     await navigateAndExpect('ArrowLeft', 'HISTORY-FIRST-REPLY', 'HISTORY-SECOND-REPLY')
     await navigateAndExpect('ArrowRight', 'HISTORY-SECOND-REPLY', 'HISTORY-FIRST-REPLY')
 
@@ -139,7 +147,7 @@ test('app: history navigation goes back and forward across sessions and panels',
     await page.evaluate('document.activeElement?.blur()')
     await page.waitFor(`document.activeElement?.closest(${JSON.stringify(SELECTORS.composer)}) === null`, { what: 'the composer to lose focus', timeoutMs: WAIT_MS })
     await navigateAndExpect('Backspace', 'HISTORY-FIRST-REPLY', 'HISTORY-SECOND-REPLY', 0)
-    await page.evaluate(`${composer}.focus()`)
+    await focusComposer()
     await page.typeInto(SELECTORS.composer, 'j')
     await page.waitFor(`${composer}.innerText.trim() === 'j'`, { what: 'a sentinel draft', timeoutMs: WAIT_MS })
     await pressKey('Backspace')
@@ -183,7 +191,7 @@ test('app: history navigation goes back and forward across sessions and panels',
     await expectCurrent('HISTORY-FIRST-REPLY', 'HISTORY-SECOND-REPLY')
 
     // At the oldest entry Alt+Left is a no-op; a new session truncates forward history.
-    await page.evaluate(`${composer}.focus()`)
+    await focusComposer()
     await pressIgnored('ArrowLeft', 'HISTORY-FIRST-REPLY', 'HISTORY-SECOND-REPLY')
     await pressKey('KeyN', MODIFIERS.CTRL)
     await blankSession('a third blank session')

@@ -192,12 +192,16 @@ window.__ModuleLoader__.load({
         const next = remaining[current + 1]
         const insert = next === undefined || entryKey(next) !== key
         const landing = current + 1
-        const finalLength = remaining.length + (insert ? 1 : 0)
-        if (current < 0 || current >= remaining.length || landing < 0 || landing >= finalLength) {
+        const rebuilt = insert
+          ? [...remaining.slice(0, landing), partial, ...remaining.slice(landing)]
+          : remaining
+        if (current < 0 || current >= remaining.length || landing < 0 || landing >= rebuilt.length) {
           throw new Error('dsh-history-nav: resync landing out of bounds')
         }
-        removeEntries(at, 1)
-        if (insert) entries.splice(current + 1, 0, partial)
+        const failedKey = entryKey(entries[at])
+        entries.length = 0
+        entries.push(...rebuilt)
+        lookupFailures.delete(failedKey)
         lookupFailures.delete(key)
         index = landing
         return RESTORE_RESYNCED
@@ -369,8 +373,7 @@ window.__ModuleLoader__.load({
           for (const off of [offPanel, offSessions]) {
             try { off() } catch (error) { errors.push(error) }
           }
-          if (errors.length === 1) throw errors[0]
-          if (errors.length > 1) throw new AggregateError(errors, 'history-nav: subscription cleanup failed')
+          for (const error of errors) console.warn('dsh-history-nav: subscription cleanup failed', error)
         }
       }, 'history-nav: keys')
     }
