@@ -18,7 +18,7 @@ const CONTROLLER_EXPECTED = {
   'package.json': { pristine: '400dcf4e3c6692f83455eff10ada3457ca1ed4fd7e10550e5b82ef9d728baafd', patched: 'cea97bee785a772156977fe35779a5ff3855ad51d4f50302ce2cdb0626673528' },
   'src/index.ts': { pristine: 'faf0685e86e52f674d33fca5e40a3367db460e692e1dffbbfe6f4f8318508b75', patched: '5d200192ad6059006e477951bf9f528ebe4a223d296feb13d15e71e6e596004b' },
   'src/commands.ts': { pristine: 'b56f3d3399008929942f77860c9fa8a0b9dee12665fe7be117f44bc6c97087dd', patched: '1678baed556bbe986b2b27c6beba5a7469b62f8c0c1ce18623e1b8f03fea9585' },
-  'lib/index.js': { pristine: '0170cd253078bc7f7e2be75b4bd07e188b939b8699113e78b778ad6c2cfa8387', previous: ['4f8c2c2e6d3e4f56f83dab0ac7b22db3082873d1d7ec230745801014ef13b391', '361e4d8f92252abc0c8d8c37b80f0666c523264f2c54f5b948f2b554adae61ff', '521f0dc1c55c1587939b3c8cb2a807fe9890f1ebaff9d9de21ef53d35d8c0609', '386046f3c4434c41271a398661e3d9106da817d3f2468ef827049569e3d68f68', '7a4942460b31f245968bb38d7894976dbab729c1fe49eda01026ef55f46ed4c4', '2fe778ffce30d8e266fdc830d6ff641940956883403970c178441c317fa11558'], patched: 'aabd0279404135e928ba09d6d41da2890f523283a390122aa9fff80c4fd57902' },
+  'lib/index.js': { pristine: '0170cd253078bc7f7e2be75b4bd07e188b939b8699113e78b778ad6c2cfa8387', previous: ['4f8c2c2e6d3e4f56f83dab0ac7b22db3082873d1d7ec230745801014ef13b391', '361e4d8f92252abc0c8d8c37b80f0666c523264f2c54f5b948f2b554adae61ff', '521f0dc1c55c1587939b3c8cb2a807fe9890f1ebaff9d9de21ef53d35d8c0609', '386046f3c4434c41271a398661e3d9106da817d3f2468ef827049569e3d68f68', '7a4942460b31f245968bb38d7894976dbab729c1fe49eda01026ef55f46ed4c4', '2fe778ffce30d8e266fdc830d6ff641940956883403970c178441c317fa11558', 'aabd0279404135e928ba09d6d41da2890f523283a390122aa9fff80c4fd57902'], patched: 'a1c5494fc9a62605bc7f6ad645d493b651bdd8003f16fe38709a4ba76c29a420' },
   'src/feed.ts': { pristine: 'da0ed777d64fa8996083879f09d771e0fa1d5bebc6136060efbdc73cae76f4f0', patched: 'f903c94b3db47eb6fe7f1556c9ff27ddb56c80c2922df5ef2bd1a763f14aa252' },
 }
 const UI_PACKAGE = 'node_modules/@deepseek-ai/dsh-client-ui-workspace'
@@ -206,19 +206,21 @@ export async function insertSessionIntoWorkspace(ctx, workspace, request) {
   if (ctx.get('agents') === undefined) {
     throw new RemoteError('gateway/internal', 'workspace activity provider is unavailable', { sessionId: request.sessionId })
   }
-  // Admission must cover every await below, so it is installed before the
-  // activity snapshot and released on every exit.
-  const disposeAdmission = ctx.on('working-directory/access', (access, next) => {
-    if (access.agent.session.id !== request.sessionId) return next()
-    return admitDirectoryMove(ctx, request.sessionId, next)
-  })
+  // Admission must cover every await below, so it is installed first and
+  // released on every exit; installation itself sits inside the try so a
+  // registration failure cannot leave a hook behind.
   let admissionDisposed = false
+  let disposeAdmission = () => {}
   const releaseAdmission = () => {
     if (admissionDisposed) return
     admissionDisposed = true
     disposeAdmission()
   }
   try {
+  disposeAdmission = ctx.on('working-directory/access', (access, next) => {
+    if (access.agent.session.id !== request.sessionId) return next()
+    return admitDirectoryMove(ctx, request.sessionId, next)
+  })
   const found = await ctx.sessionController.resolveAgent(request.sessionId)
   if ('error' in found) throw found.error
   const activity = await ctx.waterfall(
@@ -856,17 +858,18 @@ async function insertSessionIntoWorkspace(ctx, workspace, request) {
 \t}
 \treturn queueSessionMove(request.sessionId, async () => {
 \t\tif (ctx.get("agents") === void 0) throw new RemoteError("gateway/internal", "workspace activity provider is unavailable", { sessionId: request.sessionId });
-\t\tconst disposeAdmission = ctx.on("working-directory/access", (access, next) => {
-\t\t\tif (access.agent.session.id !== request.sessionId) return next();
-\t\t\treturn admitDirectoryMove(ctx, request.sessionId, next);
-\t\t});
 \t\tlet admissionDisposed = false;
+\t\tlet disposeAdmission = () => {};
 \t\tconst releaseAdmission = () => {
 \t\t\tif (admissionDisposed) return;
 \t\t\tadmissionDisposed = true;
 \t\t\tdisposeAdmission();
 \t\t};
 \t\ttry {
+\t\t\tdisposeAdmission = ctx.on("working-directory/access", (access, next) => {
+\t\t\t\tif (access.agent.session.id !== request.sessionId) return next();
+\t\t\t\treturn admitDirectoryMove(ctx, request.sessionId, next);
+\t\t\t});
 \t\t\tconst found = await ctx.sessionController.resolveAgent(request.sessionId);
 \t\t\tif ("error" in found) throw found.error;
 \t\t\tconst activity = await ctx.waterfall("workspace/session-activity", { sessionId: request.sessionId }, () => Promise.resolve([]));
