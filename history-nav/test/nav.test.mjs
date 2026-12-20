@@ -149,6 +149,23 @@ test('hidden, aria-hidden, and zero-layout menus do not suppress navigation', as
   }
 })
 
+test('ambiguous mainView sessions are not recorded', async () => {
+  const s = setup({ sessions: ['a', 'b', 'c'], current: 'a' })
+  try {
+    await s.flush()
+    s.openSession('b')
+    await s.flush()
+    s.setAmbiguousMainView(true)
+    s.openSession('c')
+    await s.flush()
+    s.setAmbiguousMainView(false)
+
+    // c was not recorded; back targets a, which was the entry before b.
+    assert.equal(s.press('ArrowLeft'), true)
+    assert.deepEqual(s.opened.at(-1), ['session', 'a'])
+  } finally { s.dispose() }
+})
+
 test('consecutive duplicates collapse and new navigation truncates the forward branch', async () => {
   const s = setup({ sessions: ['a', 'b', 'c', 'd'], current: 'a' })
   try {

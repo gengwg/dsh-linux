@@ -94,10 +94,14 @@ window.__ModuleLoader__.load({
         }
         let sessionId = null
         try {
-          // DSH retains at most one session as mainView; find() matches it.
+          // DSH retains one session as mainView; skip ambiguous switches.
           const list = ctx.sessions.list.getSnapshot()
-          const current = Object.values(list.byId).find(s => (s?.retainedBy?.mainView ?? 0) > 0)
-          if (typeof current?.id === 'string' && current.id !== '') sessionId = current.id
+          const current = Object.values(list.byId).filter(s => (s?.retainedBy?.mainView ?? 0) > 0)
+          if (current.length > 1) {
+            warnOnce('ambiguous', 'multiple mainView sessions; ignoring session location')
+          } else if (current.length === 1 && typeof current[0].id === 'string' && current[0].id !== '') {
+            sessionId = current[0].id
+          }
         } catch (error) {
           warnOnce('sessions', 'session list unavailable', error)
           sessionId = null

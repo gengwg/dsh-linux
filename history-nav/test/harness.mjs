@@ -75,6 +75,7 @@ export function setup({
   let panelId = panel
   let menu = menuOpen
   let archivedIds = new Set(archived)
+  let ambiguousMainView = false
   let failSnapshot = false
   let failSlots = false
   const lookupFault = { on: false, count: 0, target: null }
@@ -103,7 +104,7 @@ export function setup({
     return {
       ids: rows.map(row => row.id),
       byId: Object.fromEntries(rows.map(row => [row.id, {
-        ...row, retainedBy: row.id === currentId ? { mainView: 1 } : {},
+        ...row, retainedBy: row.id === currentId || ambiguousMainView ? { mainView: 1 } : {},
       }])),
     }
   }
@@ -275,6 +276,8 @@ export function setup({
     removeSession(id) { const at = rows.findIndex(row => row.id === id); if (at >= 0) rows.splice(at, 1); notifySessions() },
     /** @param {string[]} ids */
     setArchived(ids) { archivedIds = new Set(ids) },
+    /** @param {boolean} value - give every session mainView rank to simulate a switch. */
+    setAmbiguousMainView(value) { ambiguousMainView = value },
     /** @param {boolean} value - open or close the fake visible menu popup. */
     setMenuOpen(value) { menu = value },
     /** @param {boolean} value - make session snapshots throw. */
