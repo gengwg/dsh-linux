@@ -24,6 +24,19 @@ export function clientConstants() {
   return loadClient({}, { document: {} }).exports.constants
 }
 
+function userAgentFor(platform) {
+  return /mac|ipod|iphone|ipad/i.test(platform)
+    ? 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)'
+    : 'Mozilla/5.0 (X11; Linux x86_64)'
+}
+
+function navigatorFor(platform, userAgentDataPlatform) {
+  const userAgent = userAgentFor(platform)
+  return userAgentDataPlatform === undefined
+    ? { userAgent }
+    : { userAgent, userAgentData: { platform: userAgentDataPlatform } }
+}
+
 /**
  * Callers must dispose() in try/finally; apply failures run registered
  * disposers. The mock document is passed only into the client VM context and
@@ -132,17 +145,12 @@ export function setup({
   }
   let openCalls = 0
   try {
-    const userAgent = /mac|ipod|iphone|ipad/i.test(platform)
-      ? 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)'
-      : 'Mozilla/5.0 (X11; Linux x86_64)'
     const { exports } = loadClient({
       addEventListener(type, fn) { listeners.set(type, fn) },
       removeEventListener(type, fn) { if (listeners.get(type) === fn) listeners.delete(type) },
     }, {
       document: mockDocument,
-      navigator: userAgentDataPlatform === undefined
-        ? { userAgent }
-        : { userAgent, userAgentData: { platform: userAgentDataPlatform } },
+      navigator: navigatorFor(platform, userAgentDataPlatform),
       globals: { Map: FaultyMap },
     })
     selectors = exports.selectors

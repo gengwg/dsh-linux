@@ -58,6 +58,7 @@ test('the shortcuts service still reserves arrows and Backspace', { skip }, () =
 
 test('the E2E data attributes are still rendered by upstream', { skip }, () => {
   assert.match(read('dsh-client-ui-conversation/src/client/input/editor/ComposerContentEditable.tsx'), /\bdata-composer-input\b/)
+  assert.match(read('dsh-client-ui-conversation/src/client/skeleton/ConversationContent.tsx'), /\bdata-conversation-content\b/)
   assert.match(read('dsh-client-ui-chat/src/client/chat/ChatView.tsx'), /\bdata-chat-flow\b/)
   assert.match(read('dsh-client-ui-layout/src/client/AppFrame.tsx'), /\bdata-global-panel\b/)
   assert.match(read('dsh-client-ui-settings-general/src/client/SettingsRoot.tsx'), /\bdata-shortcut-modal="settings"/)
