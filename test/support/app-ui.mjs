@@ -38,6 +38,7 @@ export const PROMPT_SUGGESTION_UI = {
   anchor: '[data-dsh-linux-prompt-suggestion-anchor]',
   ghost: '[data-dsh-linux-prompt-suggestion="ghost"]',
   settingsSwitch: '[data-dsh-linux-prompt-suggestion="settings"] [role=switch]',
+  saved: '[data-dsh-linux-prompt-suggestion="saved"]',
 }
 
 // dsh shows a one-time preview notice; it can appear before or after the

@@ -29,7 +29,7 @@ export const PROMPT_SUGGESTION_REASON_ABORTED = 'aborted'
 export const PROMPT_SUGGESTION_REASON_TIMEOUT = 'PROMPT_SUGGESTION_TIMEOUT'
 
 const DEFAULT_SEAMS = { BlockAssembler, createUserMessage, extractTextContent, deadline }
-export const PROMPT_SUGGESTION_SYSTEM_MARKER = 'coding-assistant conversation'
+export const PROMPT_SUGGESTION_SYSTEM_MARKER = 'prompt-suggestion request'
 const MAX_REQUEST_BODY_BYTES = 4096
 const MAX_HINT_SOURCE_CODE_POINTS = 400
 const LAST_REQUEST_PRUNE_THRESHOLD = 512
@@ -110,7 +110,7 @@ export function cleanHint(raw, maxChars = PROMPT_SUGGESTION_LIMITS.maxHintChars)
 
 export function systemInstruction(workspace, maxChars) {
   const lines = [
-    `You suggest what the user might type next in a ${PROMPT_SUGGESTION_SYSTEM_MARKER}.`,
+    `You suggest what the user might type next in a coding-assistant conversation (${PROMPT_SUGGESTION_SYSTEM_MARKER}).`,
     `Write one concrete ready-to-send next message from the user, in the language of the conversation, under ${maxChars} characters.`,
     'Return exactly one line of plain text with no quotes, markdown, list markers or explanation.',
     'Prefer continuing the work in progress (verify a change, run its test, fix a failure, commit) over inventing new work.',

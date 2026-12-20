@@ -123,7 +123,7 @@ window.__ModuleLoader__.load({
     }
     const promptEn = {
       'promptSuggestion.title': 'Prompt suggestions',
-      'promptSuggestion.description': 'Show a gray suggestion for your next message in the empty composer after each reply. Tab accepts it into the draft without sending; Esc dismisses it. Off by default; each suggestion makes one short model request, billed by your provider.',
+      'promptSuggestion.description': 'Show a gray suggestion for your next message in the empty composer after each reply. Tab accepts it into the draft without sending; Esc dismisses it. Off by default; each suggestion sends recent conversation text to your model provider as one short extra request, billed by your provider.',
       'promptSuggestion.saved': 'Saved.',
       'promptSuggestion.loading': 'Loading prompt suggestion settings…',
       'promptSuggestion.retry': 'Retry',
@@ -133,7 +133,7 @@ window.__ModuleLoader__.load({
     }
     const promptZh = {
       'promptSuggestion.title': '提示词建议',
-      'promptSuggestion.description': '每次回复后，在空输入框中以灰色显示下一句可能发送的消息。按 Tab 采纳到草稿（不会发送），按 Esc 忽略。默认关闭；每条建议会向模型发起一次简短请求，费用由你的服务商收取。',
+      'promptSuggestion.description': '每次回复后，在空输入框中以灰色显示下一句可能发送的消息。按 Tab 采纳到草稿（不会发送），按 Esc 忽略。默认关闭；每条建议会把最近的对话文本作为一次简短附加请求发送给你的模型服务商，由你的服务商计费。',
       'promptSuggestion.saved': '已保存。',
       'promptSuggestion.loading': '正在加载提示词建议设置…',
       'promptSuggestion.retry': '重试',
@@ -469,7 +469,7 @@ window.__ModuleLoader__.load({
         invalidStored ? h('div', { role: 'alert', style: compactionStyles.error }, t('promptSuggestion.invalidStored')) : null,
         error ? h('div', { role: 'alert', style: compactionStyles.error }, t(error)) : null,
         !initialized && error ? h(Button, { variant: 'outline', disabled: loading || saving, onClick: load }, t('promptSuggestion.retry')) : null,
-        saved ? h('div', { role: 'status', style: compactionStyles.status }, t('promptSuggestion.saved')) : null,
+        saved ? h('div', { role: 'status', style: compactionStyles.status, 'data-dsh-linux-prompt-suggestion': 'saved' }, t('promptSuggestion.saved')) : null,
         loading ? h('div', { style: compactionStyles.status }, t('promptSuggestion.loading')) : null)
     }
 
@@ -653,10 +653,9 @@ window.__ModuleLoader__.load({
           return
         }
         if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return
-        if (!promptRequestable(snapshot())) { hide(); return }
+        if (!accept()) return
         event.preventDefault?.()
         event.stopPropagation?.()
-        accept()
       }
       function onCompositionStart() {
         if (timer !== null) { clearTimer(); requestedEpoch = -1 }

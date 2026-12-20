@@ -367,4 +367,16 @@ test('engine leaves Tab to an open candidate menu and shows ghost text with its 
   assert.equal(stalePrevented, false, 'Tab must reach the composer when its phase is no longer plain')
   assert.equal(stale.actions.length, 0)
   staleEngine.stop()
+
+  const failed = engineFixture()
+  failed.input.actions.insertText = () => false
+  const failedEngine = makeEngine(module, failed)
+  failed.listState.set({ byId: { s1: { running: true } } })
+  failed.listState.set({ byId: { s1: { running: false } } })
+  await waitFor(() => failed.published.some(([, value]) => value === 'run the tests'))
+  failed.doc.activeElement = failed.editable
+  let failedPrevented = false
+  failed.doc.listeners.get('keydown')[0]({ key: 'Tab', keyCode: 9, isComposing: false, preventDefault() { failedPrevented = true }, stopPropagation() {} })
+  assert.equal(failedPrevented, false, 'a failed insertion must leave Tab to the browser')
+  failedEngine.stop()
 })

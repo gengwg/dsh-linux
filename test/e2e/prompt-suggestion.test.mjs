@@ -7,9 +7,10 @@ import { launchApp, MODIFIERS } from '../support/cdp.mjs'
 import { startMockLlm } from '../support/mock-llm.mjs'
 import { skip, appCommand, makeHome, mockProviderPatch } from '../support/dsh-env.mjs'
 import { PROMPT_SUGGESTION_UI, fakeZenity, openWorkspace, readJsonl, sendMessage } from '../support/app-ui.mjs'
-import { PROMPT_SUGGESTION_LIMITS, PROMPT_SUGGESTION_MIN_INTERVAL_MS, systemInstruction } from '../../plugins/src/prompt-suggestion.js'
+import { PROMPT_SUGGESTION_LIMITS, PROMPT_SUGGESTION_MIN_INTERVAL_MS, PROMPT_SUGGESTION_SYSTEM_MARKER, systemInstruction } from '../../plugins/src/prompt-suggestion.js'
 
 const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux-bundle']
+const NEXT_STEP_HINT = 'check the next step'
 const settingsPath = (h) => join(h.home, '.config/dsh-linux/settings.json')
 const ghostExpr = `document.querySelector(${JSON.stringify(PROMPT_SUGGESTION_UI.ghost)})?.textContent ?? ''`
 const anchorStateExpr = (state) => `document.querySelector(${JSON.stringify(PROMPT_SUGGESTION_UI.anchor)})?.dataset.dshLinuxPromptSuggestionState === ${JSON.stringify(state)}`
@@ -33,6 +34,7 @@ const systemTextOf = (message) => typeof message?.content === 'string'
 const isSuggestionRequest = (request, expectedSystem) => !Array.isArray(request.tools)
   && request.max_completion_tokens === PROMPT_SUGGESTION_LIMITS.maxOutputTokens
   && (request.messages ?? []).some((message) => message.role === 'system'
+    && systemTextOf(message).includes(PROMPT_SUGGESTION_SYSTEM_MARKER)
     && systemTextOf(message).includes(expectedSystem))
 
 async function waitForRequests(path, predicate, timeoutMs = 10000) {
@@ -54,7 +56,8 @@ async function waitForRequests(path, predicate, timeoutMs = 10000) {
 }
 
 async function assertSuggestionCountStays(path, expectedSystem, expected) {
-  const deadline = Date.now() + PROMPT_SUGGESTION_MIN_INTERVAL_MS + 500
+  // Poll for two full cooldown windows so a slow CI scheduler cannot hide a late duplicate.
+  const deadline = Date.now() + PROMPT_SUGGESTION_MIN_INTERVAL_MS * 2
   for (;;) {
     const count = readJsonl(path).filter((request) => isSuggestionRequest(request, expectedSystem)).length
     if (count !== expected) assert.fail(`expected ${expected} suggestion requests, saw ${count}`)
@@ -90,7 +93,7 @@ test('app: prompt suggestions default off and save from General Settings', { ski
       await page.waitFor(`${toggle} && ${toggle}.getAttribute('aria-disabled') !== 'true' && ${toggle}.disabled !== true`, { what: 'the prompt suggestion settings read to finish' })
       assert.equal(await page.evaluate(`${toggle}.getAttribute('aria-checked')`), 'false')
       await page.evaluate(`${toggle}.click()`)
-      await page.waitFor(`[...document.querySelectorAll('[role=status]')].some((element) => element.innerText.includes('Saved.'))`, { what: 'the saved prompt suggestion setting' })
+      await page.waitFor(`!!document.querySelector(${JSON.stringify(PROMPT_SUGGESTION_UI.saved)})`, { what: 'the saved prompt suggestion setting' })
       assert.equal(JSON.parse(readFileSync(settingsPath(h), 'utf8')).promptSuggestion?.enabled, true)
     } finally {
       await app.kill()
@@ -108,7 +111,7 @@ test('app: enabled prompt suggestion appears after a turn, Tab accepts it withou
   const log = join(h.home, 'mock-requests.jsonl')
   const expectedSystem = expectedSystemPrompt(h)
   const llm = await startMockLlm({ log, rules: [
-    { when: (_text, parsed) => isSuggestionRequest(parsed, expectedSystem), reply: { text: 'check the next step' } },
+    { when: (_text, parsed) => isSuggestionRequest(parsed, expectedSystem), reply: { text: NEXT_STEP_HINT } },
     { when: 'first question', reply: { text: 'E2E-FIRST-REPLY' } },
   ] })
   const env = prepareEnv(h, llm.url)
@@ -119,24 +122,24 @@ test('app: enabled prompt suggestion appears after a turn, Tab accepts it withou
       await openWorkspace(page)
       await sendMessage(page, 'first question')
       await page.waitFor('document.body.innerText.includes("E2E-FIRST-REPLY")', { what: 'the first reply' })
-      await page.waitFor(`${ghostExpr}.includes("check the next step")`, { what: 'the gray next-prompt suggestion' })
+      await page.waitFor(`${ghostExpr}.includes(${JSON.stringify(NEXT_STEP_HINT)})`, { what: 'the gray next-prompt suggestion' })
       await page.waitFor(anchorStateExpr('shown'), { what: 'the suggestion state to settle as shown' })
       await waitForRequests(log, (requests) => requests.some((request) => isSuggestionRequest(request, expectedSystem)))
       await assertSuggestionCountStays(log, expectedSystem, 1)
       const requests = readJsonl(log)
       const suggestionRequests = requests.filter((request) => isSuggestionRequest(request, expectedSystem))
       assert.equal(suggestionRequests.length, 1, 'one suggestion request per settled turn')
-      assert.equal(requests.some((request) => JSON.stringify(request).includes('check the next step')), false, 'the suggestion must not be sent automatically')
+      assert.equal(requests.some((request) => JSON.stringify(request).includes(NEXT_STEP_HINT)), false, 'the suggestion must not be sent automatically')
 
       assert.equal(await page.evaluate(`document.querySelector('[contenteditable=true]')?.textContent?.trim()`), '')
       await page.evaluate(`document.querySelector('[contenteditable=true]').focus()`)
       await page.press('Tab', { code: 'Tab', keyCode: 9 })
-      await page.waitFor(`document.querySelector('[contenteditable=true]')?.textContent?.includes('check the next step')`, { what: 'Tab to fill the draft' })
+      await page.waitFor(`document.querySelector('[contenteditable=true]')?.textContent?.includes(${JSON.stringify(NEXT_STEP_HINT)})`, { what: 'Tab to fill the draft' })
       await page.waitFor(anchorStateExpr('accepted'), { what: 'the accepted suggestion to settle' })
       await page.waitFor(`${ghostExpr} === ''`, { what: 'the ghost to close after accepting' })
-      assert.match(await page.evaluate(`document.querySelector('[contenteditable=true]')?.textContent ?? ''`), /check the next step/, 'the accepted suggestion must remain an editable draft')
+      assert.ok((await page.evaluate(`document.querySelector('[contenteditable=true]')?.textContent ?? ''`)).includes(NEXT_STEP_HINT), 'the accepted suggestion must remain an editable draft')
       await assertSuggestionCountStays(log, expectedSystem, 1)
-      assert.equal(readJsonl(log).some((request) => Array.isArray(request.tools) && JSON.stringify(request.messages).includes('check the next step')), false, 'accepting must not submit the suggestion')
+      assert.equal(readJsonl(log).some((request) => Array.isArray(request.tools) && JSON.stringify(request.messages).includes(NEXT_STEP_HINT)), false, 'accepting must not submit the suggestion')
       assert.equal(readJsonl(log).filter((request) => isSuggestionRequest(request, expectedSystem)).length, 1, 'accepting must not request another suggestion')
     } finally {
       await app.kill()
