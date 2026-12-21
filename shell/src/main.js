@@ -579,7 +579,19 @@ if (!hasSingleInstanceLock) {
     app.setAboutPanelOptions(aboutPanelOptions({ appVersion: app.getVersion(), runtime: paths.runtime, icon: existsSync(paths.icon) ? paths.icon : undefined }))
     Menu.setApplicationMenu(Menu.buildFromTemplate([
       { label: 'DSH', submenu: [{ role: 'about', label: 'About DSH for Linux' }, { type: 'separator' }, { label: 'Keys and connectors…', click: () => reconfigure() }, { label: 'Agent accounts…', click: () => showAgentAccounts() }, importSessionsMenuItem(() => { void openSessionImport({ mainWindow, showMain }) }), typeToFocusItem(), { id: 'restart-now', label: 'Restart now (stops running tasks)', visible: false, click: restartNow }, { id: 'restart-shell', label: 'Restart', accelerator: 'Control+Alt+R', click: () => shellLifecycle.restart(true) }, { role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { id: 'quit', label: 'Quit', accelerator: 'Ctrl+Q', click: () => { void quitRequests.request() } }] },
-      { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' },
+      { role: 'editMenu' },
+      {
+        label: 'View',
+        submenu: [
+          { role: 'reload' }, { role: 'forceReload' }, { role: 'toggleDevTools' }, { type: 'separator' },
+          { role: 'resetZoom' }, { role: 'zoomIn' },
+          // Electron's Zoom In accelerator is Ctrl+Plus, which needs Shift on
+          // keyboards where + shares the = key. Bind the unshifted key too.
+          { role: 'zoomIn', accelerator: 'CommandOrControl+=', visible: false },
+          { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' },
+        ],
+      },
+      { role: 'windowMenu' },
     ]))
     const useKeyring = env.DSH_LINUX_CREDENTIALS_OVERRIDE ? env.DSH_LINUX_CREDENTIALS_OVERRIDE === 'keyring' : keyringAvailable()
     currentKeyring = useKeyring

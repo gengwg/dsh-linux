@@ -22,19 +22,23 @@ const CONTROLLER_EXPECTED = {
   'src/feed.ts': { pristine: 'da0ed777d64fa8996083879f09d771e0fa1d5bebc6136060efbdc73cae76f4f0', patched: 'f903c94b3db47eb6fe7f1556c9ff27ddb56c80c2922df5ef2bd1a763f14aa252' },
 }
 const UI_PACKAGE = 'node_modules/@deepseek-ai/dsh-client-ui-workspace'
+// `patched` is this patch's output; `final` lists states produced by later
+// local UI patches that run after this one and must be accepted unchanged.
 const UI_EXPECTED = {
   'src/client/index.ts': { pristine: '88c8b24154d84dd07583b4d4bb33e3bac2cd59417b6afc98c648aab3c52dfcaf', previous: ['2f2285a9c0ef8b12da098a4e767ea76ecef9fca147385a15368aa37674476a7d'], patched: '2f2285a9c0ef8b12da098a4e767ea76ecef9fca147385a15368aa37674476a7d' },
   'src/client/contract/slots.ts': { pristine: '2f53ea20faf267e9bbfb3a66d3eea29e01abee33285c5855c5f73cc744793749', previous: ['bc00748121af4236b82e4cc1284c36c2b38857591bda8c1800e3b8f6bad56c65'], patched: 'bc00748121af4236b82e4cc1284c36c2b38857591bda8c1800e3b8f6bad56c65' },
   'src/client/toast/register.ts': { pristine: 'befe1a0624b179ecd64da59c2026de50a55cd0b883fd8333469f694942498ab9', previous: ['054de41d124853198e717afda2f997538ff656a5865b44006a112affeb1d2860'], patched: '054de41d124853198e717afda2f997538ff656a5865b44006a112affeb1d2860' },
   'src/client/locales.ts': { pristine: '74b28791f7a3eada0bf2a37a8426a28e35bbc1f4435a644933ace70c5ab2235f', previous: ['c7dc28b8c9eecc14b14d77e958cdba6472bab51cf546fe50ea86f5e17e915dae'], patched: 'c7dc28b8c9eecc14b14d77e958cdba6472bab51cf546fe50ea86f5e17e915dae' },
-  'src/client/rows/WorkspaceBrowser.tsx': { pristine: '86feef8bd99d98b8c9adb6ac7bfe6e32b872b95165b39b16d2eaf931d39b45b0', previous: ['fb15a56fde4fe9c04c6489d6a94d6b6491805b9654c4d7f348b3a61baa5d1652', '7c4962b88c1320f5919cf73ee3cc4384b4698b99b5505dae99ce9d7dadbc626e'], patched: 'ed871ce3a325a0a56adac96fe6e33157a2c6b8b87a15221fd529fd5192dc15f6' },
-  'src/client/rows/Rows.tsx': { pristine: 'd8312d6229080ad6f616c520e7e2342a7e9929d4ce88d3dce1081dffbe581ae7', previous: ['c8bf4861358cd74385106266c099934c64f04acab73302161d200b7650d7e4f3'], patched: 'b1e4ffa8d1f3680a4fc517a0d39c3ecdace67e6458ab2df6769d7b0f15f1cae5' },
+  'src/client/rows/WorkspaceBrowser.tsx': { pristine: '86feef8bd99d98b8c9adb6ac7bfe6e32b872b95165b39b16d2eaf931d39b45b0', previous: ['fb15a56fde4fe9c04c6489d6a94d6b6491805b9654c4d7f348b3a61baa5d1652', '7c4962b88c1320f5919cf73ee3cc4384b4698b99b5505dae99ce9d7dadbc626e'], patched: 'ed871ce3a325a0a56adac96fe6e33157a2c6b8b87a15221fd529fd5192dc15f6', final: ['c3ab34a7b4952c8f25e03782fbce6a16b065e7f8d85e36aef0e9ae7e9c509e25'] },
+  'src/client/rows/Rows.tsx': { pristine: 'd8312d6229080ad6f616c520e7e2342a7e9929d4ce88d3dce1081dffbe581ae7', previous: ['c8bf4861358cd74385106266c099934c64f04acab73302161d200b7650d7e4f3'], patched: 'b1e4ffa8d1f3680a4fc517a0d39c3ecdace67e6458ab2df6769d7b0f15f1cae5', final: ['d0f7d3ffbc3dae70165bfc7e3f53cc23fcc8893331fed0ae598e6c5566c7972f'] },
   'src/client/rows/Rows.module.css': { pristine: '60baf8d434011aa1916bed90c8e6fd2d6972a12410eeada55181008c2cf8045b', previous: ['40e474c09cd2a4009f4e480361305c44511690e5ba40c871049a80e6b2954bb2'], patched: '40e474c09cd2a4009f4e480361305c44511690e5ba40c871049a80e6b2954bb2' },
-  'lib/client.js': { pristine: 'bfe147a8ddff478332dae87a20d95b5780e0c5d51bc8e3de10235d99f7c6dc73', previous: ['f785edf4a90648b34c07bc5c83eb225f8127568e0a03a3adfd3c90865e729aa6', '959f86f27041ab5a8f5f83543a2c5398f1c3c3cef27faefc11307ca117baafee'], patched: '8ba40cd6d77c23b374e8bfd04a4f941aeba01c9a0e946ed3f19688a0cde42f15' },
+  'lib/client.js': { pristine: 'bfe147a8ddff478332dae87a20d95b5780e0c5d51bc8e3de10235d99f7c6dc73', previous: ['f785edf4a90648b34c07bc5c83eb225f8127568e0a03a3adfd3c90865e729aa6', '959f86f27041ab5a8f5f83543a2c5398f1c3c3cef27faefc11307ca117baafee'], patched: '8ba40cd6d77c23b374e8bfd04a4f941aeba01c9a0e946ed3f19688a0cde42f15', final: ['c37f44f0741045f1450b44ed3b466d92b9f242b0ca12c460858214b929016b46'] },
   'lib/types/client/contract/slots.d.ts': { pristine: 'c2581216927062a436357e82344d9b3f6094cbe33d58b6bbc237b25ba9a5ac24', previous: ['34e826f5d2ccfd8bc6820f3fdddde49cf10acf99db3d226d28be8476b0561d30'], patched: '34e826f5d2ccfd8bc6820f3fdddde49cf10acf99db3d226d28be8476b0561d30' },
   'lib/types/client/rows/Rows.d.ts': { pristine: '030f62fb644370f609312b97638068575460ffaa311693512a5af87331a38c22', previous: ['11e72379c8a8910dceb6db715d31f15177efab9786fdc8d4c8b846a34e96931b'], patched: '125540371729827a2e59a81a68bc51bbdeea73fec18adfb00557c8e8cc4c277e' },
 }
 const sha256 = text => createHash('sha256').update(text).digest('hex')
+const isAlreadyPatched = (expected, hash) =>
+  expected.patched !== null && (hash === expected.patched || expected.final?.includes(hash) === true)
 let writeGeneration = 0
 
 /** Remove leftovers of an interrupted update; surviving files resolve forward on the next hash-checked run. */
@@ -1795,7 +1799,7 @@ function patchUpdates(runtimeRoot, packageRoot, controllerRoot, uiRoot, workingR
     const original = readFileSync(path, 'utf8')
     const expected = EXPECTED[relative]
     const beforeHash = sha256(original)
-    if (expected.patched !== null && beforeHash === expected.patched) {
+    if (isAlreadyPatched(expected, beforeHash)) {
       updates.set(path, original)
       return
     }
@@ -1821,7 +1825,7 @@ function patchUpdates(runtimeRoot, packageRoot, controllerRoot, uiRoot, workingR
     const original = readFileSync(path, 'utf8')
     const expected = CONTROLLER_EXPECTED[relative]
     const beforeHash = sha256(original)
-    if (expected.patched !== null && beforeHash === expected.patched) {
+    if (isAlreadyPatched(expected, beforeHash)) {
       updates.set(path, original)
       return
     }
@@ -1847,7 +1851,7 @@ function patchUpdates(runtimeRoot, packageRoot, controllerRoot, uiRoot, workingR
     const original = readFileSync(path, 'utf8')
     const expected = UI_EXPECTED[relative]
     const beforeHash = sha256(original)
-    if (expected.patched !== null && beforeHash === expected.patched) {
+    if (isAlreadyPatched(expected, beforeHash)) {
       updates.set(path, original)
       return
     }
@@ -1865,7 +1869,7 @@ function patchUpdates(runtimeRoot, packageRoot, controllerRoot, uiRoot, workingR
     const original = readFileSync(path, 'utf8')
     const expected = WORKING_DIRECTORY_EXPECTED[relative]
     const beforeHash = sha256(original)
-    if (expected.patched !== null && beforeHash === expected.patched) {
+    if (isAlreadyPatched(expected, beforeHash)) {
       updates.set(path, original)
       return
     }

@@ -1,0 +1,16 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { makeHome, runDsh } from '../../test/support/dsh-env.mjs'
+
+const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux-bundle']
+
+test('the default bundle composes an enabled dialog dragging row', async () => {
+  const h = makeHome({ bundles: BUNDLES })
+  try {
+    const result = await runDsh(h, ['--dump-config'])
+    assert.equal(result.code, 0, result.stderr.slice(-1000))
+    assert.match(result.stdout, /^- id: dialog-drag\n  name: dsh-dialog-drag$/m)
+  } finally {
+    h.cleanup()
+  }
+})

@@ -91,6 +91,11 @@
     - id: history-nav
       name: dsh-history-nav
 
+    # Drag Settings, Shortcuts, and other modal dialogs by their header to move
+    # them aside without closing them.
+    - id: dialog-drag
+      name: dsh-dialog-drag
+
     # Shared long-term memory. The same store (~/.engram) is what Engram's
     # setup for opencode and Claude Code points at, so memories cross tools.
     - id: mcp-memory

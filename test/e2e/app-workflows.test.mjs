@@ -120,6 +120,66 @@ for (const [lang, ui] of Object.entries(KEY_UI)) test(`app (${lang}): desktop ke
   }
 })
 
+test('app: Ctrl+= zooms in the same way as Ctrl+Shift+=', { skip }, async () => {
+  const h = makeHome({ bundles: BUNDLES, files: { 'proj/README.md': 'hello\n' } })
+  mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
+  writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
+  const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+  delete env.DISPLAY
+  const app = await launchApp({ env, command: appCommand, inspect: !appCommand, persistentDisplay: !!appCommand })
+  let inspector
+  try {
+    const page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
+    await page.waitFor('document.readyState === "complete"', { what: 'the DSH page' })
+    let press
+    if (appCommand) {
+      const displayEnv = { ...process.env, DISPLAY: app.display }
+      const visibleWindow = () => {
+        try {
+          return execFileSync('xdotool', ['search', '--onlyvisible', '--name', 'DSH for Linux'], { env: displayEnv, encoding: 'utf8' }).trim().split('\n')[0]
+        } catch { return '' }
+      }
+      let windowId = ''
+      for (const deadline = Date.now() + 10_000; !windowId && Date.now() < deadline; await new Promise((r) => setTimeout(r, 100))) windowId = visibleWindow()
+      assert.ok(windowId, 'the main window is visible')
+      execFileSync('xdotool', ['windowfocus', '--sync', windowId], { env: displayEnv })
+      press = (key) => execFileSync('xdotool', ['key', key], { env: displayEnv })
+    } else {
+      inspector = await app.attachInspector()
+      const visible = `(() => { const w = require('electron').BrowserWindow.getAllWindows()[0]; return !!(w && w.isVisible()) })()`
+      for (let i = 0; i < 100 && !(await inspector.evaluate(visible)); i++) await new Promise((r) => setTimeout(r, 100))
+      assert.equal(await inspector.evaluate(visible), true, 'the main window is visible')
+      await inspector.evaluate(`(() => { const w = require('electron').BrowserWindow.getAllWindows()[0]; w.focus(); w.webContents.focus(); return true })()`)
+      const keys = {
+        'ctrl+equal': { keyCode: '=', modifiers: ['control'] },
+        'ctrl+0': { keyCode: '0', modifiers: ['control'] },
+        'ctrl+shift+equal': { keyCode: '=', modifiers: ['control', 'shift'] },
+      }
+      press = (key) => inspector.evaluate(`(() => {
+        const w = require('electron').BrowserWindow.getAllWindows()[0]
+        w.webContents.sendInputEvent(${JSON.stringify({ type: 'keyDown', ...keys[key] })})
+        w.webContents.sendInputEvent(${JSON.stringify({ type: 'keyUp', ...keys[key] })})
+        return true
+      })()`)
+    }
+    const ratio = () => page.evaluate('window.devicePixelRatio')
+    const base = await ratio()
+    await press('ctrl+equal')
+    await page.waitFor(`window.devicePixelRatio > ${base}`, { what: 'Ctrl+= to zoom in', timeoutMs: 5_000 })
+    const ctrlEqual = await ratio()
+    await press('ctrl+0')
+    await page.waitFor(`Math.abs(window.devicePixelRatio - ${base}) < 1e-6`, { what: 'Ctrl+0 to reset zoom', timeoutMs: 5_000 })
+    await press('ctrl+shift+equal')
+    await page.waitFor(`window.devicePixelRatio > ${base}`, { what: 'Ctrl+Shift+= to zoom in', timeoutMs: 5_000 })
+    const ctrlShiftEqual = await ratio()
+    assert.ok(Math.abs(ctrlEqual - ctrlShiftEqual) < 1e-6, `Ctrl+= (${ctrlEqual}) should zoom by the same step as Ctrl+Shift+= (${ctrlShiftEqual})`)
+  } finally {
+    inspector?.close()
+    await app.kill()
+    h.cleanup()
+  }
+})
+
 // English labels are sufficient for this key-behavior test; KEY_UI covers localized desktop keys.
 test('app: Alt arrows navigate sessions and workspaces in sidebar order', { skip }, async () => {
   const llm = await startMockLlm({ rules: [

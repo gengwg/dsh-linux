@@ -184,7 +184,7 @@ test('development install patches only after its runtime install finishes', (t) 
   })
   assert.equal(result.status, 0, result.stderr)
   assert.deepEqual(readFileSync(log, 'utf8').trim().split('\n'), [
-    'rm -rf node_modules/dsh-linux-bundle node_modules/dsh-linux-plugins node_modules/dsh-history-nav node_modules/dsh-session-nav',
+    'rm -rf node_modules/dsh-linux-bundle node_modules/dsh-linux-plugins node_modules/dsh-history-nav node_modules/dsh-session-nav node_modules/dsh-dialog-drag',
     'npm install --install-links --ignore-scripts --no-audit --no-fund --loglevel=error',
     'node bundle/scripts/gen-presets.mjs runtime bundle/generated/presets.patch.yml',
     'cp bundle/generated/presets.patch.yml runtime/node_modules/dsh-linux-bundle/generated/presets.patch.yml',
@@ -192,6 +192,7 @@ test('development install patches only after its runtime install finishes', (t) 
     'node scripts/patch-session-title.mjs runtime',
     'node scripts/patch-workspace-activity-order.mjs runtime',
     'node scripts/patch-session-workspace-move.mjs runtime',
+    'node scripts/patch-workspace-folded-pending.mjs runtime',
     'node scripts/patch-model-failover.mjs runtime',
     'node scripts/patch-provider-error-classification.mjs runtime',
     'node scripts/patch-settings-expressions.mjs runtime',
