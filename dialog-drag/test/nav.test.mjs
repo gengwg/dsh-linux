@@ -295,6 +295,7 @@ test('a dialog removed mid-drag still releases the drag on pointerup', () => {
     s.dispose()
     assert.equal(dialog.style.translate, '')
   } finally {
+    // dispose() is idempotent; finally covers assertion failures only.
     s.dispose()
   }
 })

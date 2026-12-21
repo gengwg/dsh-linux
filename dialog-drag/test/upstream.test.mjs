@@ -11,8 +11,11 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-const HEADER_BAND = 64
 const root = process.env.DSH_NODE_MODULES
+const HEADER_BAND = Number(/const HEADER_HEIGHT = (\d+)/.exec(
+  readFileSync(new URL('../client.js', import.meta.url), 'utf8'),
+)?.[1])
+assert.ok(Number.isFinite(HEADER_BAND), 'HEADER_HEIGHT not found in dialog-drag/client.js')
 before(() => {
   if (!root) throw new Error('DSH_NODE_MODULES must be set to an installed DSH node_modules')
   if (!existsSync(join(root, '@deepseek-ai/dsh/package.json'))) {

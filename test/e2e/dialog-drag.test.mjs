@@ -1,19 +1,24 @@
 // Drag Settings and Shortcuts dialogs aside through the real desktop app.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { launchApp, MODIFIERS } from '../support/cdp.mjs'
 import { BUNDLES, skip, appCommand, makeHome } from '../support/dsh-env.mjs'
 import { fakeZenity, openWorkspace } from '../support/app-ui.mjs'
 
 const WAIT_MS = 20_000
 const LOCALE = { env: { LANG: 'en_US.UTF-8', LANGUAGE: 'en_US' } }
-// Mirrors the top header band in dialog-drag/client.js.
-const HEADER_BAND = 64
+function clientConstant(name) {
+  const source = readFileSync(new URL('../../dialog-drag/client.js', import.meta.url), 'utf8')
+  const match = new RegExp(`const ${name} = (\\d+)`).exec(source)
+  if (!match) throw new Error(`dialog-drag constant ${name} not found`)
+  return Number(match[1])
+}
+const HEADER_BAND = clientConstant('HEADER_HEIGHT')
+const VIEWPORT_MARGIN = clientConstant('VIEWPORT_MARGIN')
 const VERTICAL_DRAG = 20
 const DRAG_DX = 120
 const PIXEL_TOLERANCE = 2
-// Mirrors VIEWPORT_MARGIN in dialog-drag/client.js.
-const VIEWPORT_MARGIN = 8
 const SELECTORS = Object.freeze({
   settings: '[data-shortcut-modal="settings"]',
   shortcuts: '[data-shortcut-modal="shortcuts"]',
@@ -52,13 +57,24 @@ test('app: modal dialogs can be dragged by their header and stay inside the wind
         innerWidth: window.innerWidth, innerHeight: window.innerHeight,
       }
     })()`)
-    const headerPoint = (selector, headerSelector) => page.evaluate(`(() => {
-      const dialog = document.querySelector(${JSON.stringify(selector)})
-      const header = dialog?.querySelector(${JSON.stringify(headerSelector)})
-      if (!header) return null
-      const rect = header.getBoundingClientRect()
-      return { x: rect.left + Math.min(rect.width / 2, 48), y: rect.top + rect.height / 2 }
-    })()`)
+    const headerPoint = {
+      settings: () => page.evaluate(`(() => {
+        const dialog = document.querySelector(${JSON.stringify(SELECTORS.settings)})
+        const labelId = dialog?.getAttribute('aria-labelledby')
+        const title = labelId ? document.getElementById(labelId) : null
+        if (!title || title.closest('button, a, input, textarea, select')) return null
+        const rect = title.getBoundingClientRect()
+        return { x: rect.left + Math.min(rect.width / 2, 48), y: rect.top + rect.height / 2, text: title.innerText.trim() }
+      })()`),
+      shortcuts: () => page.evaluate(`(() => {
+        const dialog = document.querySelector(${JSON.stringify(SELECTORS.shortcuts)})
+        const header = dialog?.querySelector('header')
+        const title = header?.querySelector('h2')
+        if (!header || !title) return null
+        const rect = header.getBoundingClientRect()
+        return { x: rect.left + Math.min(rect.width / 2, 48), y: rect.top + rect.height / 2, text: title.innerText.trim() }
+      })()`),
+    }
     const openSettings = async () => {
       await page.evaluate(`document.querySelector('[contenteditable=true]').focus()`)
       await page.press(',', { code: 'Comma', keyCode: 188, modifiers: MODIFIERS.CTRL })
@@ -86,8 +102,8 @@ test('app: modal dialogs can be dragged by their header and stay inside the wind
         && Math.abs(settings.top - (settings.innerHeight - settings.height) / 2) <= PIXEL_TOLERANCE,
       `initial Settings should be centered: ${JSON.stringify(settings)}`,
     )
-    const settingsHeader = await headerPoint(SELECTORS.settings, ':scope > [id]')
-    assert.ok(settingsHeader && settingsHeader.y - settings.top <= HEADER_BAND, `Settings header point outside drag band: ${JSON.stringify(settingsHeader)}`)
+    const settingsHeader = await headerPoint.settings()
+    assert.ok(settingsHeader?.text && settingsHeader.y - settings.top <= HEADER_BAND, `Settings title row point outside drag band: ${JSON.stringify(settingsHeader)}`)
     await drag(settingsHeader, { x: settingsHeader.x + DRAG_DX, y: settingsHeader.y })
     await page.waitFor(`Math.abs(document.querySelector(${JSON.stringify(SELECTORS.settings)}).getBoundingClientRect().left - ${settings.left + DRAG_DX}) <= ${PIXEL_TOLERANCE}`, { what: 'Settings to move right', timeoutMs: WAIT_MS })
     const movedSettings = await rectOf(SELECTORS.settings)
@@ -112,8 +128,8 @@ test('app: modal dialogs can be dragged by their header and stay inside the wind
     await openShortcuts()
     const shortcuts = await rectOf(SELECTORS.shortcuts)
     assert.ok(shortcuts && shortcuts.width > 0, `Shortcuts dialog missing: ${JSON.stringify(shortcuts)}`)
-    const shortcutsHeader = await headerPoint(SELECTORS.shortcuts, 'header')
-    assert.ok(shortcutsHeader && shortcutsHeader.y - shortcuts.top <= HEADER_BAND, `Shortcuts header point outside drag band: ${JSON.stringify(shortcutsHeader)}`)
+    const shortcutsHeader = await headerPoint.shortcuts()
+    assert.ok(shortcutsHeader?.text && shortcutsHeader.y - shortcuts.top <= HEADER_BAND, `Shortcuts header point outside drag band: ${JSON.stringify(shortcutsHeader)}`)
     await drag(shortcutsHeader, { x: shortcutsHeader.x + DRAG_DX, y: shortcutsHeader.y - VERTICAL_DRAG })
     await page.waitFor(`Math.abs(document.querySelector(${JSON.stringify(SELECTORS.shortcuts)}).getBoundingClientRect().left - ${shortcuts.left + DRAG_DX}) <= ${PIXEL_TOLERANCE}`, { what: 'Shortcuts to move right', timeoutMs: WAIT_MS })
     const movedShortcuts = await rectOf(SELECTORS.shortcuts)
