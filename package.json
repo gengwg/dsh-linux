@@ -2,7 +2,7 @@
   "name": "dsh-linux-repo",
   "private": true,
   "description": "DSH for Linux: repo scripts. The shipped pieces are shell/, bundle/, plugins/ and runtime/.",
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "scripts": {
     "setup": "./scripts/setup.sh",
     "test": "npm run test:unit && npm run test:e2e && npm run test:pipeline",
