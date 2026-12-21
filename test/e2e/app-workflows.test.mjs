@@ -470,9 +470,11 @@ test('app: first run, one pasted OpenRouter key, keyring, ready to chat', { skip
   try {
     const seeded = await runDsh(h, ['seed project history'], { cwd: join(h.home, 'proj') })
     assert.equal(seeded.code, 0, seeded.stderr)
-  } finally { await seedLlm.close() }
-  writeFileSync(profilePackage, JSON.stringify(desktopProfile))
-  writeFileSync(join(h.dir, 'cordis.patch.yml'), '[]\n')
+  } finally {
+    await seedLlm.close()
+    writeFileSync(profilePackage, JSON.stringify(desktopProfile))
+    writeFileSync(join(h.dir, 'cordis.patch.yml'), '[]\n')
+  }
   // Private runtime dir; no GVFS, whose FUSE mount there outlives the session.
   const runtimeDir = join(h.home, 'run')
   mkdirSync(runtimeDir, { mode: 0o700 })
@@ -583,7 +585,15 @@ test('app: --oncall opens the shift session once, also from a second launch', { 
   const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
   delete env.DISPLAY
   const title = shiftTitle(new Date())
-  const briefings = () => (existsSync(log) ? mainAgentRequests(readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line))).filter((request) => JSON.stringify(request.messages).includes('start oncall')).length : 0)
+  const briefings = () => {
+    if (!existsSync(log)) return 0
+    try {
+      return mainAgentRequests(readFileSync(log, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line))).filter((request) => JSON.stringify(request.messages).includes('start oncall')).length
+    } catch (error) {
+      if (error instanceof SyntaxError) return 0
+      throw error
+    }
+  }
   const shows = (page) => page.waitFor(`document.body.innerText.includes(${JSON.stringify(title)}) && document.body.innerText.includes('BRIEFING-CANARY') && document.body.innerText.includes('On-call')`, { what: 'the shift session with its briefing', timeoutMs: 90_000 })
   const ready = (page) => page.waitFor(`!!document.querySelector('[contenteditable=true]') || document.body.innerText.includes('New Session')`, { what: 'the app page' })
   try {

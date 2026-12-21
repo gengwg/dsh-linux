@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -62,6 +63,13 @@ test('same-named project servers are selected by workspace identity', () => {
   assert.deepEqual(selectImports([a, b], [{ name: 'tool', cwd: '/work/a', fingerprint: fingerprint(a) }]).map((s) => s.cwd), ['/work/a'])
   assert.deepEqual(selectImports([a, b], [{ name: 'tool', cwd: '/work/a', fingerprint: fingerprint(a) }, { name: 'tool', cwd: '/work/b', fingerprint: fingerprint(b) }]).map((s) => s.cwd), ['/work/a', '/work/b'])
   assert.deepEqual(selectImports([a], [{ name: 'tool', fingerprint: fingerprint(a) }]), [], 'a global approval cannot select a project server')
+})
+
+test('a legacy global approval without cwd keeps the same fingerprint and remains valid', () => {
+  const server = { name: 'grafana', source: '~/.claude.json', config: { transport: 'stdio', command: 'mcp-grafana', args: [], env: {} } }
+  const legacy = createHash('sha256').update(JSON.stringify({ source: server.source, config: server.config })).digest('hex').slice(0, 16)
+  assert.equal(fingerprint(server), legacy)
+  assert.deepEqual(selectImports([server], [{ name: 'grafana', fingerprint: legacy }]).map((s) => s.name), ['grafana'])
 })
 
 test('opencode 2.x nests servers under mcp.servers; OAuth servers are not imported yet', () => {

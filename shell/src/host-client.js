@@ -3,15 +3,13 @@
 import { randomUUID } from 'node:crypto'
 
 export function createProjectDirCache(listProjectDirs) {
-  let directories
-  return async () => {
-    try {
-      directories ??= await listProjectDirs()
-      return directories
-    } catch (error) {
-      directories = undefined
+  let pending
+  return () => {
+    pending ??= Promise.resolve().then(listProjectDirs).catch((error) => {
+      pending = undefined
       throw error
-    }
+    })
+    return pending
   }
 }
 

@@ -54,6 +54,7 @@ export function startMockLlm({ rules = [], log, port = 0 } = {}) {
       const rule = rules.find((r) => (typeof r.when === 'function' ? r.when(text, parsed, calls) : text.includes(r.when)))
       const reply = rule ? (typeof rule.reply === 'function' ? rule.reply(text, parsed, calls) : rule.reply) : { text: `ack: ${text.slice(0, 200)}` }
       const respond = () => {
+        if (res.destroyed || res.writableEnded) return
         const id = `chatcmpl-${call}`
         if (reply.error) {
           const status = reply.error.status ?? 500

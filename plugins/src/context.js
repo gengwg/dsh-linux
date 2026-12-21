@@ -311,7 +311,7 @@ export async function apply(ctx, config) {
       }
       if (signal.aborted) onAbort()
       else signal.addEventListener('abort', onAbort, { once: true })
-      starting.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort))
+      starting.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort)).catch(() => {})
     })
   }
   const startProject = (agent, signal) => {

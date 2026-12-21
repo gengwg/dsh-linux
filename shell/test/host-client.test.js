@@ -80,6 +80,24 @@ test('project directory cache retries a failed lookup and caches only success', 
   assert.equal(calls, 2)
 })
 
+test('project directory cache shares one in-flight request', async () => {
+  const { createProjectDirCache } = await import('../src/host-client.js')
+  let calls = 0
+  let release
+  const read = createProjectDirCache(() => {
+    calls++
+    return new Promise((resolve) => { release = resolve })
+  })
+  const first = read()
+  const second = read()
+  await Promise.resolve()
+  assert.equal(calls, 1)
+  release(['/work/one'])
+  assert.deepEqual(await first, ['/work/one'])
+  assert.deepEqual(await second, ['/work/one'])
+  assert.equal(calls, 1)
+})
+
 test('HostClient renews an expired Cookie and retries the RPC once', async (t) => {
   const fake = await server(t)
   const c = await client(fake.url)

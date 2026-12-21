@@ -80,7 +80,7 @@ window.__ModuleLoader__.load({
         const current = currentId(list)
         let at = groups.findIndex(g => g.sessions.includes(current))
         if (at === -1) {
-          const owner = ctx.workspaces.list.getSnapshot().items.find(item => item.sessionIds.includes(current))
+          const owner = current === undefined ? undefined : (ctx.workspaces.list.getSnapshot().items ?? []).find(item => item.sessionIds?.includes(current))
           if (owner !== undefined) at = groups.findIndex(g => g.workspace === owner.workspaceId)
           else if (current !== undefined && list.byId[current]?.origin === undefined) at = groups.findIndex(g => !g.workspace)
         }
