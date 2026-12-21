@@ -71,7 +71,7 @@ function shortcutTestHome() {
   return h
 }
 
-for (const [lang, ui] of Object.entries(KEY_UI)) test(`app (${lang}): desktop keys work on Linux: Ctrl+B, Ctrl+K, Ctrl+O, Ctrl+, and Ctrl+N`, { skip }, async () => {
+for (const [lang, ui] of Object.entries(KEY_UI)) test(`app (${lang}): desktop keys work on Linux: Ctrl+B, Ctrl+K, Ctrl+O and Ctrl+, work, Ctrl+N is the New session default`, { skip }, async () => {
   const h = shortcutTestHome()
   const env = { ...h.env(), ...ui.env, PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
   // Count workspace pickers: openWorkspace uses one, Ctrl+O must open another.
@@ -188,7 +188,8 @@ test('app: Ctrl+= zooms in the same way as Ctrl+Shift+=', { skip }, async () => 
 
 test('app: keyboard shortcuts list the Linux defaults and accept Ctrl+N again', { skip }, async () => {
   const h = shortcutTestHome()
-  const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+  const env = { ...h.env(), ...KEY_UI.en.env, PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+  // Run under the test Xvfb rather than the host display.
   delete env.DISPLAY
   const app = await launchApp({ env, command: appCommand })
   const dialog = `[...document.querySelectorAll('[role=dialog]')].find((d) => d.getClientRects().length && d.innerText.startsWith('Keyboard shortcuts'))`
@@ -200,6 +201,7 @@ test('app: keyboard shortcuts list the Linux defaults and accept Ctrl+N again', 
     await page.evaluate(`document.querySelector('[contenteditable=true]').focus()`)
     await page.press('/', { code: 'Slash', keyCode: 191, modifiers: MODIFIERS.CTRL })
     await page.waitFor(`!!${dialog}`, { what: 'the keyboard shortcuts dialog', timeoutMs: 5_000 })
+    await page.waitFor(`${row('Open settings')}?.querySelectorAll('kbd').length === 2`, { what: 'the shortcut list to render' })
     const bindings = JSON.parse(await page.evaluate(`JSON.stringify(Object.fromEntries([...${dialog}.querySelectorAll('li')].map((li) => [li.querySelector('span')?.textContent, [...li.querySelectorAll('kbd')].map((k) => k.textContent).join('+')])))`))
     assert.equal(bindings['New Session'], 'Ctrl+N')
     assert.equal(bindings['Toggle left sidebar'], 'Ctrl+B')

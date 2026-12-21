@@ -66,6 +66,7 @@ export const installPageKeysScript = `(() => {
       if (toggle?.getAttribute('aria-keyshortcuts') !== 'Control+B' || inDialog(event.target)) return
       event.preventDefault()
       event.stopPropagation()
+      // Holding the chord must not toggle the sidebar repeatedly.
       if (!event.repeat) toggle.click()
       return
     }
