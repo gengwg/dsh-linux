@@ -114,7 +114,7 @@ function transform(text, edits, file, version) {
     if (afterCount === 1) throw new Error(`${file}: ${edit.name} mixed pristine and replacement blocks (${version})`)
     if (afterCount > 1) throw new Error(`${file}: ${edit.name} replacement matched ${afterCount} times (${version})`)
     if (count === 1) {
-      text = text.replace(edit.before, edit.after)
+      text = text.replace(edit.before, () => edit.after)
       continue
     }
     if (count === 0) throw new Error(`${file}: ${edit.name} anchor not found (${version})`)
