@@ -5,12 +5,11 @@
 // dsh answers Enter (allow once) and Esc (reject) only while the card has focus.
 // Moving focus away does not retrigger auto-focus, so Enter outside the card is safe.
 //
-// Ctrl+N (new session), Ctrl+B (left sidebar), Ctrl+K (search sessions),
-// Ctrl+O (add workspace) and Ctrl+, (settings) are dsh shortcut defaults on
-// Linux Web via scripts/patch-linux-shortcuts.mjs, so Settings can edit them.
-// Ctrl+B stays here while it is the default: the message box consumes Ctrl+B
-// as bold before dsh's shortcut service sees it. A custom binding in Settings
-// changes the button's aria-keyshortcuts and is left to the shortcut service.
+// Ctrl+N, Ctrl+K, Ctrl+O and Ctrl+, are dsh shortcut defaults on Linux Web via
+// scripts/patch-linux-shortcuts.mjs, so Settings edits them. Ctrl+B stays here
+// while it is the default: the message box consumes Ctrl+B as bold before dsh's
+// shortcut service sees it. A custom binding in Settings changes the button's
+// aria-keyshortcuts and is left to the shortcut service.
 //
 // Typing a character while focus is outside any text field (on the page, a
 // sidebar row or a button) moves focus to the end of the message box first, so

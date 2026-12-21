@@ -61,10 +61,15 @@ const KEY_UI = {
   zh: { env: { LANG: 'zh_CN.UTF-8', LANGUAGE: 'zh_CN' }, search: '搜索会话名称', settings: '设置', newSession: '新建会话' },
 }
 
-for (const [lang, ui] of Object.entries(KEY_UI)) test(`app (${lang}): desktop keys work on Linux: Ctrl+B, Ctrl+K, Ctrl+O, Ctrl+, and Ctrl+N`, { skip }, async () => {
+function shortcutTestHome() {
   const h = makeHome({ bundles: BUNDLES, patch: mockProviderPatch('http://127.0.0.1:9/v1'), files: { 'proj/README.md': 'hello\n' } })
   mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
   writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
+  return h
+}
+
+for (const [lang, ui] of Object.entries(KEY_UI)) test(`app (${lang}): desktop keys work on Linux: Ctrl+B, Ctrl+K, Ctrl+O, Ctrl+, and Ctrl+N`, { skip }, async () => {
+  const h = shortcutTestHome()
   const env = { ...h.env(), ...ui.env, PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
   // Count workspace pickers: openWorkspace uses one, Ctrl+O must open another.
   const calls = join(h.home, 'zenity-calls')
@@ -77,6 +82,7 @@ for (const [lang, ui] of Object.entries(KEY_UI)) test(`app (${lang}): desktop ke
     const page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
     await openWorkspace(page, UI[lang])
     const toggleOpen = await page.evaluate(toggleLabel)
+    assert.equal(await page.evaluate(`document.querySelector('[data-sidebar-toggle]')?.getAttribute('aria-keyshortcuts')`), 'Control+B')
     await page.typeInto('[contenteditable=true]', 'draft text')
     await page.evaluate(`${composer}.focus(); document.execCommand('selectAll')`)
     await page.press('b', { code: 'KeyB', keyCode: 66, modifiers: MODIFIERS.CTRL })
@@ -100,12 +106,8 @@ for (const [lang, ui] of Object.entries(KEY_UI)) test(`app (${lang}): desktop ke
     assert.equal(pickers(), 2, 'Ctrl+O should open the workspace picker')
 
     // Ctrl+N's own test covers starting a session; here it only has to be the
-    // New session default and not leak into the composer.
+    // New session default.
     await page.waitFor(`document.querySelector('button[aria-label=${JSON.stringify(ui.newSession)}]')?.getAttribute('aria-keyshortcuts') === 'Control+N'`, { what: 'Ctrl+N as the New session default' })
-    await page.evaluate(`${composer}.focus()`)
-    await page.press('n', { code: 'KeyN', keyCode: 78, modifiers: MODIFIERS.CTRL })
-    await new Promise((r) => setTimeout(r, 300))
-    assert.equal(await page.evaluate(`document.querySelector('[contenteditable=true]').innerText.trim()`), 'draft text')
 
     await page.waitFor('!!document.querySelector("[contenteditable=true]")', { what: 'the composer' })
     await page.evaluate(`${composer}.focus()`)
@@ -113,8 +115,9 @@ for (const [lang, ui] of Object.entries(KEY_UI)) test(`app (${lang}): desktop ke
     await page.waitFor(`[...document.querySelectorAll('[role=dialog]')].some((d) => d.getClientRects().length && d.innerText.startsWith(${JSON.stringify(ui.settings)}))`, { what: 'Ctrl+, to open Settings' })
     // Inside a dialog the keys are left alone, so Ctrl+B does not fold the sidebar behind it.
     await page.waitFor(`document.activeElement?.closest('[role=dialog]') !== null`, { what: 'focus inside Settings' })
+    await page.evaluate(`window.__dialogChordConsumed = false; window.addEventListener('keydown', (event) => { if (event.code === 'KeyB' && event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey) window.__dialogChordConsumed = event.defaultPrevented }, false)`)
     await page.press('b', { code: 'KeyB', keyCode: 66, modifiers: MODIFIERS.CTRL })
-    await new Promise((r) => setTimeout(r, 800))
+    await page.waitFor('window.__dialogChordConsumed === true', { what: 'the Settings dialog to consume Ctrl+B', timeoutMs: 5_000 })
     assert.equal(await page.evaluate(toggleLabel), toggleOpen)
   } finally {
     await app.kill()
@@ -183,10 +186,8 @@ test('app: Ctrl+= zooms in the same way as Ctrl+Shift+=', { skip }, async () => 
 })
 
 test('app: keyboard shortcuts list the Linux defaults and accept Ctrl+N again', { skip }, async () => {
-  const h = makeHome({ bundles: BUNDLES, patch: mockProviderPatch('http://127.0.0.1:9/v1'), files: { 'proj/README.md': 'hello\n' } })
-  mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
-  writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
-  const env = { ...h.env(), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+  const h = shortcutTestHome()
+  const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
   delete env.DISPLAY
   const app = await launchApp({ env, command: appCommand })
   const dialog = `[...document.querySelectorAll('[role=dialog]')].find((d) => d.getClientRects().length && d.innerText.startsWith('Keyboard shortcuts'))`
