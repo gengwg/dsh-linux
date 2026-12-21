@@ -86,6 +86,11 @@
     - id: session-nav
       name: dsh-session-nav
 
+    # Alt+Left/Right: back/forward across visited sessions and main panels;
+    # Backspace goes back outside text fields. History lives for the page load.
+    - id: history-nav
+      name: dsh-history-nav
+
     # Shared long-term memory. The same store (~/.engram) is what Engram's
     # setup for opencode and Claude Code points at, so memories cross tools.
     - id: mcp-memory

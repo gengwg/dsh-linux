@@ -4,6 +4,9 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
+// Intentional coupling: reuse settingsPath()'s source of truth so a path change
+// in plugins/ cannot desync test homes; moving that module must update this import.
+import settings from '../../plugins/src/settings.cjs'
 
 const repo = resolve(import.meta.dirname, '../..')
 // The runtime directory holds the pinned dsh plus this repo's bundle and
@@ -72,11 +75,19 @@ export function previewNoticeSeenPatch() {
 export function makeHome({ profile = 'linux', bundles, patch = '[]', files = {} } = {}) {
   const home = mkdtempSync(join(scratchRoot(), 'home-'))
   const dshHome = join(home, '.dsh')
+  const configHome = join(home, '.config')
   const dir = join(dshHome, 'profiles', profile)
   mkdirSync(dir, { recursive: true })
   writeFileSync(join(dir, 'package.json'), JSON.stringify({
     name: `dsh-profile-${profile}`, private: true, dependencies: {}, dsh: { profile: { bundles } },
   }, null, 2))
+  // Resolve the path from the settings module the app reads; shell/src/main.js
+  // checks readSettings(env).setupDone at startup.
+  function markSetupDone(extra = {}) {
+    const file = settings.settingsPath({ XDG_CONFIG_HOME: configHome, HOME: home })
+    mkdirSync(dirname(file), { recursive: true })
+    writeFileSync(file, JSON.stringify({ setupDone: true, ...extra }))
+  }
   writeFileSync(join(dir, 'cordis.yml'), '[]\n')
   writeFileSync(join(dir, 'cordis.patch.yml'), `${patch}\n`)
   // dsh applies $DSH_HOME/cordis.patch.yml after the profile's, so tests that
@@ -89,12 +100,12 @@ export function makeHome({ profile = 'linux', bundles, patch = '[]', files = {} 
     writeFileSync(p, content)
   }
   return {
-    home, dshHome, profile, dir,
+    home, dshHome, profile, dir, markSetupDone,
     env: (extra = {}) => ({
       ...process.env,
       HOME: home,
       DSH_HOME: dshHome,
-      XDG_CONFIG_HOME: join(home, '.config'),
+      XDG_CONFIG_HOME: configHome,
       XDG_DATA_HOME: join(home, '.local/share'),
       MOCK_API_KEY: 'mock',
       ...extra,

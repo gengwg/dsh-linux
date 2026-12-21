@@ -14,12 +14,38 @@ export function fakeZenity(h) {
   return `${join(h.home, 'bin')}:${process.env.PATH}`
 }
 
-export const clickExpr = (label) => `(() => { const b = [...document.querySelectorAll('button,[role=menuitem],[role=option]')].find((b) => ((b.getAttribute('aria-label') || '') + ' ' + b.innerText).includes(${JSON.stringify(label)})); if (!b) return false; b.click(); return true })()`
+// exact mode compares aria-label or trimmed visible text directly and clicks
+// only a visible match; exact false preserves legacy first-match substring
+// behavior unless visibleOnly:true. click:false probes without side effects;
+// report:true returns matches/visible counts plus clicked label.
+export const clickExpr = (label, { exact = false, report = false, click = true, visibleOnly = false } = {}) => {
+  const value = JSON.stringify(label)
+  const match = exact
+    ? `(b.getAttribute('aria-label') === ${value} || b.innerText.trim() === ${value})`
+    : `((b.getAttribute('aria-label') || '') + ' ' + b.innerText).includes(${value})`
+  const result = (ok, clicked) => {
+    if (!report) return String(ok)
+    const clickField = clicked === undefined ? '' : `, clicked: ${clicked}`
+    return `({ ok: ${ok}, label: ${value}, matches: matched.length, visible: visible.length${clickField} })`
+  }
+  const miss = result(false)
+  const hit = result(true, click ? `b.getAttribute('aria-label') || b.innerText.trim()` : undefined)
+  const clickLine = click ? 'b.click()' : ''
+  const candidate = exact || visibleOnly ? 'visible[0]' : 'matched[0]'
+  return `(() => {
+    const matched = [...document.querySelectorAll('button,[role=menuitem],[role=option]')].filter((b) => ${match})
+    const visible = matched.filter((b) => b.getClientRects().length > 0)
+    const b = ${candidate}
+    if (!b) return ${miss}
+    ${clickLine}
+    return ${hit}
+  })()`
+}
 
 // dsh's own strings for the steps below, in the languages the tests run in.
 export const UI = {
-  en: { notice: 'Preview Notice', continue: 'Continue', choose: 'Choose workspace' },
-  zh: { notice: '预览版说明', continue: '继续', choose: '选择工作区' },
+  en: { notice: 'Preview Notice', continue: 'Continue', choose: 'Choose workspace', plugins: 'Plugins' },
+  zh: { notice: '预览版说明', continue: '继续', choose: '选择工作区', plugins: '插件' },
 }
 
 export const COMPACTION_UI = {
