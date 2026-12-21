@@ -1,12 +1,12 @@
 # omdsh-dev plugin survey
 
-Checked 2026-12-20 against the repo at [`c041b43`](https://github.com/gengwg/dsh-linux/commit/c041b436cccec4b7cfbe03efc3f5484cedc9fb0d), which pins `@deepseek-ai/dsh@0.3.0-rc.4` in [runtime/package.json](../../runtime/package.json) and ships Node 24.23.0 in [packaging/sources.json](../../packaging/sources.json). The only compatibility check run here is dsh's own preflight in [pipeline/test/compat.test.mjs](../../pipeline/test/compat.test.mjs), executed against that installed runtime. This is a survey and admission shortlist, not a full security audit.
+Checked 2026-12-20 against the repo at [`c041b43`](https://github.com/gengwg/dsh-linux/commit/c041b436cccec4b7cfbe03efc3f5484cedc9fb0d), which pins `@deepseek-ai/dsh@0.3.0-rc.4` in [runtime/package.json](../../runtime/package.json) and ships Node 24.23.0 in [packaging/sources.json](../../packaging/sources.json). The only compatibility check run here is dsh's own preflight in [pipeline/test/compat.test.mjs](../../pipeline/test/compat.test.mjs), executed against that installed runtime. This is a survey and admission shortlist, not a full security audit. While the survey was in progress, main added dsh-advisor to the curated index (#168) and the `allowBuilds` rule for reviewed Git build scripts; this note reflects that state.
 
 ## Short answer
 
-No omdsh-dev plugin should be bundled into dsh-linux. [AGENTS.md](../../AGENTS.md) says community plugins are listed only after review and never bundled, and a plugin installed from Discover starts switched off. The right route is a small set of exact-version entries in [packaging/curated.json](../../packaging/curated.json), with no bundle change and no default-on behavior. None of the six plugins currently listed there comes from omdsh-dev.
+No omdsh-dev plugin should be bundled into dsh-linux. [AGENTS.md](../../AGENTS.md) says community plugins are listed only after review and never bundled, and a plugin installed from Discover starts switched off. The right route is a small set of exact-version entries in [packaging/curated.json](../../packaging/curated.json), with no bundle change and no default-on behavior. Main now lists one omdsh-dev plugin, Advisor (`dsh-advisor@0.8.2`, added in #168); the other listed plugins are official or from other community projects.
 
-Recommended for the curated index, in this order:
+Recommended additions to the curated index, in this order:
 
 1. `@changfenhuang/dsh-annotation@1.4.11` - small, client-only selection annotation.
 2. `@shellraining/dsh-mermaid@0.6.1` - Mermaid fences in the Web client.
@@ -14,7 +14,6 @@ Recommended for the curated index, in this order:
 
 Second wave, only if the feature is wanted after a focused review:
 
-- `dsh-advisor@0.8.2` - optional second-model reviewer; the plugin row is the master switch and a configured session is enabled by default. Both provider and model are required, so no call starts until they are set. Its next-prompt prediction overlaps the existing prompt-suggestion plugin.
 - `@shellraining/dsh-inline-code-copy@0.1.8` - clicks copied from inline code; tiny, no settings.
 - The Better DSH suite (`dsh-better-dsh@0.12.4`) and individual packages - useful, but they replace native goal, compaction and question-card rows, so they need their own compatibility and preset review.
 - `dsh-better-sidebar@0.35.1` - popular and active, but its host/client surface is far too broad to call reviewed yet.
@@ -41,7 +40,7 @@ All rows below were run through `pipeline/test/compat.test.mjs` against dsh 0.3.
 | `@changfenhuang/dsh-annotation@1.4.11` | PASS | No `dependencies`; one peer dependency (`cordis`); client only. |
 | `@shellraining/dsh-mermaid@0.6.1` | PASS | Depends on `mermaid@11.17.2`; no test suite. |
 | `@changfenhuang/dsh-genui@0.19.0` | PASS | Install and `--dump-config` also passed in a throwaway profile. |
-| `dsh-advisor@0.8.2` | PASS | No runtime dependencies. |
+| `dsh-advisor@0.8.2` | PASS | No runtime dependencies; already listed in the curated index (#168) at its tag commit with an allow-listed `prepare` build. |
 | `@shellraining/dsh-inline-code-copy@0.1.8` | PASS | No runtime dependencies; no test suite. |
 | `dsh-better-dsh@0.12.4` and all five Better DSH packages | PASS | Requires Node `^24.22.3 || >=26.13.1`; bundled Node 24.23.0 satisfies it. |
 | `DSH-better-sidebar@0.35.1` | PASS | 23.7 MB, 880 npm files. |
@@ -84,7 +83,7 @@ These pass the written gate on the checked date: acceptable license, exact versi
 
 ## Second wave and watch list
 
-- **`dsh-advisor@0.8.2`** (MIT, last commit 2026-12-16 UTC, preflight pass). A second model passively reviews each turn and can predict the next prompt. There is no config-level `enabled` key; the plugin-row switch is the master switch and `defaultEnabled` is true. Both provider and model must be configured explicitly, and missing either is a hard gate, so installing it starts no model calls until the pair is set. It overlaps our opt-in prompt suggestion (`promptSuggestion`) only in the prediction part; the review advice is new. List only if the extra model cost is acceptable and the review UI is wanted.
+- **`dsh-advisor@0.8.2`** is already listed in the curated index (#168); it is not a new recommendation. Main's reviewed entry pins its tag commit, allow-lists its `prepare` build and records the same model-gate and token-cost caveats. There is no config-level `enabled` key; the plugin-row switch is the master switch and `defaultEnabled` is true. Both provider and model must be configured explicitly, and missing either is a hard gate, so installing it starts no model calls until the pair is set. Its next-prompt prediction overlaps our opt-in prompt suggestion (`promptSuggestion`) only in the prediction part; the review advice is new.
 - **`@shellraining/dsh-inline-code-copy@0.1.8`** (MIT, last commit 2026-12-16, preflight pass). Very small, no dependencies, no settings, no storage. Low value compared with the first batch; easy to list later if the index should cover small UI conveniences.
 - **Better DSH `0.12.4`** (Apache-2.0; five packages pass preflight; bundled Node satisfies the Node floor). The umbrella bundle disables native `goal`, `goal-round-driver`, `command-goal`, `tool-goal`, `ui-goal`, `compaction-basic` and `ui-user-questions`, then supplies its own goal, compaction, question card, PTC exemption and Codex/Claude CLI subagents. `dsh-better-compact` also pulls `@napi-rs/canvas`. This is real functionality, not a drop-in tweak: review the row replacements against dsh-linux's generated presets and compaction settings, and smoke the Timeline/goal interaction before listing. Individual packages are easier candidates than the umbrella: `dsh-better-ask-user` and `dsh-better-ptc` are the smallest.
 - **`DSH-better-sidebar@0.35.1`** (MIT, last commit 2026-12-20, preflight pass). 23.7 MB, 880 files. It adds file editing/saving, Git discard and graph actions, WebSocket routes, external-app opening, a Clues hub that can fetch Feishu/GitHub resources and install runtime dependencies, and optional side-chat installation. It is high-popularity and active, but calling it reviewed on this pass would be dishonest. A dedicated capability and permission review is a prerequisite.
@@ -101,7 +100,7 @@ These pass the written gate on the checked date: acceptable license, exact versi
 | `dsh-sidechain@0.3.0-rc.3` | Preflight refused; exact engine range ends at rc.3. |
 | `dsh_workflow@0.1.6` | Preflight refused; peer dependencies pinned to 0.2.2-rc.5. |
 | `dsh-shuttle`, `dsh-fusion` | Peer dependencies pinned to 0.2.3-alpha.2, plus `@deepseek-ai` package names that are not official. Our own agent-session-import already covers the import side. |
-| `dsh-lazy-session-list@0.2.0` | Not published on npm; Git install is rejected by pnpm because of its `prepare` build script. A useful performance idea, but not installable through the index today. |
+| `dsh-lazy-session-list@0.2.0` | Not published on npm; Git install needs an exact `allowBuilds` key for its `prepare` build script under the rule added in #168. Not reviewed or selected; a useful performance idea for later. |
 | `dsh-notification@0.1.4` | Last commit 2026-09-01, outside the 60-day rule; the unscoped npm package `dsh-notification@0.2.0` belongs to `nishit130/dsh-notification`, so an npm entry would install a different project. Desktop completion notification is the clearest real gap in the shortlist, but this repo cannot be listed as is. |
 | `dsh-lsp` | Last commit 2026-08-15, outside the 60-day rule; its TypeScript server is fetched with `npx -y` at first use, which is an unreviewed code download. |
 | `dsh-ui-progress@0.11.25` | Git install fails on a missing `@deepseek-ai/dsh-type-meta` package. |
@@ -127,7 +126,8 @@ These pass the written gate on the checked date: acceptable license, exact versi
 1. Verify the npm tarball matches the reviewed source at the exact version (for Git entries, pin the reviewed full commit).
 2. Record the capability review facts in `why`: network endpoints (GenUI usage reporting opt-in), storage (annotation `localStorage`, GenUI `usage.sqlite`), no install scripts.
 3. Run a real app-profile smoke on the pinned runtime, including the dsh-linux generated presets and Electron/Web UI; preflight alone does not prove client rendering.
-4. Add entries only through the existing index pipeline and keep them out of `bundle/`.
+4. If a reviewed Git entry needs its build script, add an exact `allowBuilds` key for that package and commit; the pipeline pre-approves only that key and Discover still asks the user on install.
+5. Add entries only through the existing index pipeline and keep them out of `bundle/`.
 
 ## Limits
 
