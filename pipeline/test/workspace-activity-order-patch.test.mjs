@@ -10,6 +10,19 @@ const repo = resolve(import.meta.dirname, '../..')
 const PACKAGE = 'node_modules/@deepseek-ai/dsh-client-ui-workspace'
 let importSeq = 0
 
+function replaceExact(text, after, before, label) {
+  const count = text.split(after).length - 1
+  assert.equal(count, 1, `${label}: expected exactly one restore anchor, found ${count}`)
+  return text.replace(after, before)
+}
+
+function replaceOne(text, alternatives, label) {
+  const matches = alternatives.filter(([after]) => text.includes(after))
+  assert.equal(matches.length, 1, `${label}: expected exactly one restore anchor, found ${matches.length}`)
+  const [after, before] = matches[0]
+  return text.replace(after, before)
+}
+
 function restorePristine(runtime) {
   const packageRoot = join(runtime, PACKAGE)
   rmSync(join(packageRoot, 'src/client/workspace-recency.js'), { force: true })
@@ -18,57 +31,90 @@ function restorePristine(runtime) {
   // Later local patches (Session moves, folded Workspace pending states) run
   // after this test's patch; strip their additions so the activity patch sees
   // the same pre-activity Workspace browser state.
-  for (const [after, before] of [
-    ['      workspaceParents: parents,\n', ''],
-    ['    [list, workspaces, rowState, statuses, expandedGroups, parents, ungroupedSessionIds],',
-      '    [list, workspaces, rowState, statuses, expandedGroups, ungroupedSessionIds],'],
-  ]) source = source.replace(after, before)
-  for (const [after, before] of [
+  source = replaceExact(source, '      workspaceParents: parents,\n', '', 'folded Workspace parents')
+  source = replaceExact(source,
+    '    [list, workspaces, rowState, statuses, expandedGroups, parents, ungroupedSessionIds],',
+    '    [list, workspaces, rowState, statuses, expandedGroups, ungroupedSessionIds],',
+    'folded Workspace dependencies')
+  source = replaceOne(source, [
     ["import { orderWorkspacesByRecency } from '../workspace-recency.js'\n", ''],
     ["import { applyWorkspaceOrder, orderWorkspacesByRecency, workspaceOrderAfterDrop } from '../workspace-recency.js'\n", ''],
-    [`  const recencyWorkspaces = useMemo(\n    () => orderBy === 'updated' ? orderWorkspacesByRecency(workspaces, list.byId) : workspaces,\n    [list.byId, orderBy, workspaces],\n  )\n  const orderedWorkspaces = useMemo(() => recencyWorkspaces.map((workspace) => {`,
-      '  const orderedWorkspaces = useMemo(() => workspaces.map((workspace) => {'],
-    ['[currentBlank, list.byId, orderBy, orderState, sessionOrderByAccount, recencyWorkspaces])',
-      '[currentBlank, list.byId, orderBy, orderState, sessionOrderByAccount, workspaces])'],
+  ], 'activity import')
+  source = replaceExact(source,
+    `  const recencyWorkspaces = useMemo(\n    () => orderBy === 'updated' ? orderWorkspacesByRecency(workspaces, list.byId) : workspaces,\n    [list.byId, orderBy, workspaces],\n  )\n  const orderedWorkspaces = useMemo(() => recencyWorkspaces.map((workspace) => {`,
+    '  const orderedWorkspaces = useMemo(() => workspaces.map((workspace) => {',
+    'activity recency projection')
+  source = replaceExact(source,
+    '[currentBlank, list.byId, orderBy, orderState, sessionOrderByAccount, recencyWorkspaces])',
+    '[currentBlank, list.byId, orderBy, orderState, sessionOrderByAccount, workspaces])',
+    'activity dependencies')
+  source = replaceOne(source, [
     [`  const reorderWorkspace = useCallback((workspaceId: WorkspaceId, beforeWorkspaceId?: WorkspaceId) => {\n    if (orderBy === 'updated') actions.setOrderBy('manual', activeSessionOrders)\n    return insertWorkspaceBefore(workspaceId, beforeWorkspaceId)\n  }, [actions, activeSessionOrders, insertWorkspaceBefore, orderBy])\n`, ''],
     [`  const reorderWorkspace = useCallback(async (workspaceId: WorkspaceId, beforeWorkspaceId?: WorkspaceId) => {\n    if (orderBy === 'updated') {\n      // Freeze the visible order before applying the drop, so the drop has the same meaning in Manual.\n      for (const [index, workspace] of recencyWorkspaces.entries()) {\n        await insertWorkspaceBefore(workspace.workspaceId, recencyWorkspaces[index + 1]?.workspaceId)\n      }\n      actions.setOrderBy('manual', activeSessionOrders)\n    }\n    return insertWorkspaceBefore(workspaceId, beforeWorkspaceId)\n  }, [actions, activeSessionOrders, insertWorkspaceBefore, orderBy, recencyWorkspaces])\n`, ''],
     [`  const reorderWorkspace = useCallback(async (workspaceId: WorkspaceId, beforeWorkspaceId?: WorkspaceId) => {\n    if (orderBy === 'updated') {\n      const desired = workspaceOrderAfterDrop(recencyWorkspaces, workspaceId, beforeWorkspaceId)\n      try {\n        await applyWorkspaceOrder(desired, insertWorkspaceBefore)\n      } catch (error) {\n        try { await applyWorkspaceOrder(storedWorkspaces, insertWorkspaceBefore) } catch (rollbackError) {\n          console.warn('Workspace order rollback failed:', rollbackError)\n        }\n        throw error\n      }\n      actions.setOrderBy('manual', activeSessionOrders)\n      return\n    }\n    return insertWorkspaceBefore(workspaceId, beforeWorkspaceId)\n  }, [actions, activeSessionOrders, insertWorkspaceBefore, orderBy, recencyWorkspaces, storedWorkspaces])\n`, ''],
-    ['insertWorkspaceBefore={reorderWorkspace}', 'insertWorkspaceBefore={insertWorkspaceBefore}'],
-  ]) source = source.replace(after, before)
+  ], 'activity drag wrapper')
+  source = replaceExact(source,
+    'insertWorkspaceBefore={reorderWorkspace}',
+    'insertWorkspaceBefore={insertWorkspaceBefore}',
+    'activity drag binding')
   writeFileSync(browser, source)
 
   const bundle = join(packageRoot, 'lib/client.js')
   let text = readFileSync(bundle, 'utf8')
-  for (const [after, before] of [
-    ['const groups=(0,react.useMemo)(()=>deriveGroups(list,workspaces,rowState,statuses,{expandedGroups,ungroupedOrder:ungroupedSessionIds,workspaceParents:parents}),[list,workspaces,rowState,statuses,expandedGroups,parents,ungroupedSessionIds]);',
-      'const groups=(0,react.useMemo)(()=>deriveGroups(list,workspaces,rowState,statuses,{expandedGroups,ungroupedOrder:ungroupedSessionIds}),[list,workspaces,rowState,statuses,expandedGroups,ungroupedSessionIds]);'],
-    ['const PENDING_INTERACTION_RANK={approval:0,"plan-review":1,question:2};function strongerPendingInteraction(current,next){if(current===void 0)return next;if(next===void 0)return current;return PENDING_INTERACTION_RANK[next]<PENDING_INTERACTION_RANK[current]?next:current}function groupPendingInteraction(members,statuses,archived){let pending;for(const session of members){if(archived.has(session.id))continue;const kind=visiblePendingKind(statuses.get(session.id)?.pendingInteraction?.kind);if(kind!==void 0)pending=strongerPendingInteraction(pending,kind)}return pending}', ''],
-    ['function deriveGroups(list,workspaces,rowState,statuses,view){const archived=new Set(rowState.archivedSessionIds);const pinned=new Set(rowState.pinnedSessionIds);const expandedGroups=new Set(view.expandedGroups);const current=currentRowSessionId(list);const currentGroup=current===void 0?void 0:owningGroupKey(workspaces,current);const groups=[];for(const g of groupByWorkspace(list,workspaces,archived,rowState.archivedFilter,view.ungroupedOrder)){const expanded=expandedGroups.has(g.key);const members=sectionMembers(g.sessions,pinned,archived);const pendingInteraction=groupPendingInteraction(members,statuses,archived);groups.push({key:g.key,workspaceId:g.workspaceId,cwd:g.cwd,createdAt:g.createdAt,label:g.label,sessionCount:g.sessions.length,expanded,containsCurrent:g.key===currentGroup,...pendingInteraction===void 0?{}:{pendingInteraction},sessions:expanded?members.map(session=>sessionNode(session,list,statuses,pinned,archived)):[]})}if(view.workspaceParents!==void 0){const byKey=new Map(groups.map(group=>[group.key,group]));for(const group of groups){if(group.pendingInteraction===void 0)continue;const seen=new Set([group.key]);let pending=group.pendingInteraction;for(let owner=view.workspaceParents.get(group.key);owner!==void 0&&!seen.has(owner);owner=view.workspaceParents.get(owner)){seen.add(owner);const parent=byKey.get(owner);if(parent===void 0)continue;pending=strongerPendingInteraction(parent.pendingInteraction,pending);if(pending===void 0)break;parent.pendingInteraction=pending}}}return groups}',
-      'function deriveGroups(list,workspaces,rowState,statuses,view){const archived=new Set(rowState.archivedSessionIds);const pinned=new Set(rowState.pinnedSessionIds);const expandedGroups=new Set(view.expandedGroups);const current=currentRowSessionId(list);const currentGroup=current===void 0?void 0:owningGroupKey(workspaces,current);const groups=[];for(const g of groupByWorkspace(list,workspaces,archived,rowState.archivedFilter,view.ungroupedOrder)){const expanded=expandedGroups.has(g.key);groups.push({key:g.key,workspaceId:g.workspaceId,cwd:g.cwd,createdAt:g.createdAt,label:g.label,sessionCount:g.sessions.length,expanded,containsCurrent:g.key===currentGroup,sessions:expanded?sectionMembers(g.sessions,pinned,archived).map(session=>sessionNode(session,list,statuses,pinned,archived)):[]})}return groups}'],
-    ['function pendingStatus(kind,t){switch(kind){case`approval`:return{state:`warning`,label:t(`status.waitingApproval`),trailingLabel:t(`status.compact.approval`)};case`plan-review`:return{state:`warning`,label:t(`status.planReview`),trailingLabel:t(`status.compact.planReview`)};case`question`:return{state:`warning`,label:t(`status.waitingAnswer`),trailingLabel:t(`status.compact.answer`)};default:return assertNever(kind)}}', ''],
-    ['const pending=node.pendingInteraction===void 0?void 0:pendingStatus(node.pendingInteraction,t);const completion=',
-      'let pending;switch(node.pendingInteraction){case`approval`:pending={state:`warning`,label:t(`status.waitingApproval`),trailingLabel:t(`status.compact.approval`)};break;case`plan-review`:pending={state:`warning`,label:t(`status.planReview`),trailingLabel:t(`status.compact.planReview`)};break;case`question`:pending={state:`warning`,label:t(`status.waitingAnswer`),trailingLabel:t(`status.compact.answer`)};break;case void 0:break;default:return assertNever(node.pendingInteraction)}const completion='],
-    ['const active=containsCurrentDescendant||group.expanded&&group.containsCurrent;const pending=!row.expanded&&row.pendingInteraction!==void 0?pendingStatus(row.pendingInteraction,t):void 0;const menuOpener=',
-      'const active=containsCurrentDescendant||group.expanded&&group.containsCurrent;const menuOpener='],
-    ['pending!==void 0&&(0,react_jsx_runtime.jsxs)(`span`,{className:Rows_module_css_default.rowResting,role:`img`,"aria-label":pending.label,title:pending.label,children:[(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.StateDot,{state:pending.state}),(0,react_jsx_runtime.jsx)(`span`,{className:Rows_module_css_default.time,children:pending.trailingLabel})]}),', ''],
-  ]) text = text.replace(after, before)
+  text = replaceExact(text,
+    'const groups=(0,react.useMemo)(()=>deriveGroups(list,workspaces,rowState,statuses,{expandedGroups,ungroupedOrder:ungroupedSessionIds,workspaceParents:parents}),[list,workspaces,rowState,statuses,expandedGroups,parents,ungroupedSessionIds]);',
+    'const groups=(0,react.useMemo)(()=>deriveGroups(list,workspaces,rowState,statuses,{expandedGroups,ungroupedOrder:ungroupedSessionIds}),[list,workspaces,rowState,statuses,expandedGroups,ungroupedSessionIds]);',
+    'folded Workspace bundle dependencies')
+  text = replaceExact(text,
+    'const PENDING_INTERACTION_RANK={approval:0,"plan-review":1,question:2};function strongerPendingInteraction(current,next){if(current===void 0)return next;if(next===void 0)return current;return PENDING_INTERACTION_RANK[next]<PENDING_INTERACTION_RANK[current]?next:current}function groupPendingInteraction(members,statuses,archived){let pending;for(const session of members){if(archived.has(session.id))continue;const kind=visiblePendingKind(statuses.get(session.id)?.pendingInteraction?.kind);if(kind!==void 0)pending=strongerPendingInteraction(pending,kind)}return pending}',
+    '',
+    'folded Workspace bundle helpers')
+  text = replaceExact(text,
+    'function deriveGroups(list,workspaces,rowState,statuses,view){const archived=new Set(rowState.archivedSessionIds);const pinned=new Set(rowState.pinnedSessionIds);const expandedGroups=new Set(view.expandedGroups);const current=currentRowSessionId(list);const currentGroup=current===void 0?void 0:owningGroupKey(workspaces,current);const groups=[];for(const g of groupByWorkspace(list,workspaces,archived,rowState.archivedFilter,view.ungroupedOrder)){const expanded=expandedGroups.has(g.key);const members=sectionMembers(g.sessions,pinned,archived);const pendingInteraction=groupPendingInteraction(members,statuses,archived);groups.push({key:g.key,workspaceId:g.workspaceId,cwd:g.cwd,createdAt:g.createdAt,label:g.label,sessionCount:g.sessions.length,expanded,containsCurrent:g.key===currentGroup,...pendingInteraction===void 0?{}:{pendingInteraction},sessions:expanded?members.map(session=>sessionNode(session,list,statuses,pinned,archived)):[]})}if(view.workspaceParents!==void 0){const byKey=new Map(groups.map(group=>[group.key,group]));for(const group of groups){if(group.pendingInteraction===void 0)continue;const seen=new Set([group.key]);let pending=group.pendingInteraction;for(let owner=view.workspaceParents.get(group.key);owner!==void 0&&!seen.has(owner);owner=view.workspaceParents.get(owner)){seen.add(owner);const parent=byKey.get(owner);if(parent===void 0)continue;pending=strongerPendingInteraction(parent.pendingInteraction,pending);if(pending===void 0)break;parent.pendingInteraction=pending}}}return groups}',
+    'function deriveGroups(list,workspaces,rowState,statuses,view){const archived=new Set(rowState.archivedSessionIds);const pinned=new Set(rowState.pinnedSessionIds);const expandedGroups=new Set(view.expandedGroups);const current=currentRowSessionId(list);const currentGroup=current===void 0?void 0:owningGroupKey(workspaces,current);const groups=[];for(const g of groupByWorkspace(list,workspaces,archived,rowState.archivedFilter,view.ungroupedOrder)){const expanded=expandedGroups.has(g.key);groups.push({key:g.key,workspaceId:g.workspaceId,cwd:g.cwd,createdAt:g.createdAt,label:g.label,sessionCount:g.sessions.length,expanded,containsCurrent:g.key===currentGroup,sessions:expanded?sectionMembers(g.sessions,pinned,archived).map(session=>sessionNode(session,list,statuses,pinned,archived)):[]})}return groups}',
+    'folded Workspace bundle deriveGroups')
+  text = replaceExact(text,
+    'function pendingStatus(kind,t){switch(kind){case`approval`:return{state:`warning`,label:t(`status.waitingApproval`),trailingLabel:t(`status.compact.approval`)};case`plan-review`:return{state:`warning`,label:t(`status.planReview`),trailingLabel:t(`status.compact.planReview`)};case`question`:return{state:`warning`,label:t(`status.waitingAnswer`),trailingLabel:t(`status.compact.answer`)};default:return assertNever(kind)}}',
+    '',
+    'folded Workspace bundle pendingStatus')
+  text = replaceExact(text,
+    'const pending=node.pendingInteraction===void 0?void 0:pendingStatus(node.pendingInteraction,t);const completion=',
+    'let pending;switch(node.pendingInteraction){case`approval`:pending={state:`warning`,label:t(`status.waitingApproval`),trailingLabel:t(`status.compact.approval`)};break;case`plan-review`:pending={state:`warning`,label:t(`status.planReview`),trailingLabel:t(`status.compact.planReview`)};break;case`question`:pending={state:`warning`,label:t(`status.waitingAnswer`),trailingLabel:t(`status.compact.answer`)};break;case void 0:break;default:return assertNever(node.pendingInteraction)}const completion=',
+    'folded Workspace bundle session status')
+  text = replaceExact(text,
+    'const active=containsCurrentDescendant||group.expanded&&group.containsCurrent;const pending=!row.expanded&&row.pendingInteraction!==void 0?pendingStatus(row.pendingInteraction,t):void 0;const menuOpener=',
+    'const active=containsCurrentDescendant||group.expanded&&group.containsCurrent;const menuOpener=',
+    'folded Workspace bundle row status')
+  text = replaceExact(text,
+    'pending!==void 0&&(0,react_jsx_runtime.jsxs)(`span`,{className:Rows_module_css_default.rowResting,role:`img`,"aria-label":pending.label,title:pending.label,children:[(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.StateDot,{state:pending.state}),(0,react_jsx_runtime.jsx)(`span`,{className:Rows_module_css_default.time,children:pending.trailingLabel})]}),',
+    '',
+    'folded Workspace bundle row markup')
   const helperStart = text.indexOf('}function orderWorkspacesByRecency(')
   if (helperStart >= 0) {
     const helperEnd = text.indexOf('function reconcileManualOrder(', helperStart)
     assert.ok(helperEnd > helperStart, 'patched bundle helper must have an end anchor')
     text = `${text.slice(0, helperStart)}}${text.slice(helperEnd)}`
   }
-  for (const [after, before] of [
+  text = replaceOne(text, [
     ['const recencyWorkspaces=(0,react.useMemo)(()=>orderBy===`updated`?orderWorkspacesByRecency(workspaces,list.byId):workspaces,[list.byId,orderBy,workspaces]);const orderedWorkspaces=(0,react.useMemo)(()=>recencyWorkspaces.map',
       'const orderedWorkspaces=(0,react.useMemo)(()=>workspaces.map'],
-    ['[currentBlank,list.byId,orderBy,orderState,sessionOrderByAccount,recencyWorkspaces])',
-      '[currentBlank,list.byId,orderBy,orderState,sessionOrderByAccount,workspaces])'],
+  ], 'activity bundle recency projection')
+  text = replaceExact(text,
+    '[currentBlank,list.byId,orderBy,orderState,sessionOrderByAccount,recencyWorkspaces])',
+    '[currentBlank,list.byId,orderBy,orderState,sessionOrderByAccount,workspaces])',
+    'activity bundle dependencies')
+  text = replaceOne(text, [
     ['const reorderWorkspace=(0,react.useCallback)((workspaceId,beforeWorkspaceId)=>{if(orderBy===`updated`)actions.setOrderBy(`manual`,activeSessionOrders);return insertWorkspaceBefore(workspaceId,beforeWorkspaceId)},[actions,activeSessionOrders,insertWorkspaceBefore,orderBy]);', ''],
     ['const reorderWorkspace=(0,react.useCallback)(async(workspaceId,beforeWorkspaceId)=>{if(orderBy===`updated`){for(const[index,workspace]of recencyWorkspaces.entries())await insertWorkspaceBefore(workspace.workspaceId,recencyWorkspaces[index+1]?.workspaceId);actions.setOrderBy(`manual`,activeSessionOrders)}return insertWorkspaceBefore(workspaceId,beforeWorkspaceId)},[actions,activeSessionOrders,insertWorkspaceBefore,orderBy,recencyWorkspaces]);', ''],
     ['const reorderWorkspace=(0,react.useCallback)(async(workspaceId,beforeWorkspaceId)=>{if(orderBy===`updated`){const desired=workspaceOrderAfterDrop(recencyWorkspaces,workspaceId,beforeWorkspaceId);try{await applyWorkspaceOrder(desired,insertWorkspaceBefore)}catch(error){try{await applyWorkspaceOrder(storedWorkspaces,insertWorkspaceBefore)}catch(rollbackError){console.warn(`Workspace order rollback failed:`,rollbackError)}throw error}actions.setOrderBy(`manual`,activeSessionOrders);return}return insertWorkspaceBefore(workspaceId,beforeWorkspaceId)},[actions,activeSessionOrders,insertWorkspaceBefore,orderBy,recencyWorkspaces,storedWorkspaces]);', ''],
-    ['insertWorkspaceBefore:reorderWorkspace,revealSessionId,onSessionRevealed:acknowledgeSessionReveal',
-      'insertWorkspaceBefore,revealSessionId,onSessionRevealed:acknowledgeSessionReveal'],
-  ]) text = text.replace(after, before)
+  ], 'activity bundle drag wrapper')
+  const activityBinding = 'insertWorkspaceBefore:reorderWorkspace,revealSessionId,onSessionRevealed:acknowledgeSessionReveal'
+  const sessionMoveBinding = 'insertWorkspaceBefore:reorderWorkspace,moveSessionToWorkspace,revealSessionId,onSessionRevealed:acknowledgeSessionReveal'
+  if (text.includes(activityBinding)) {
+    text = replaceExact(text, activityBinding, 'insertWorkspaceBefore,revealSessionId,onSessionRevealed:acknowledgeSessionReveal', 'activity bundle drag binding')
+  } else {
+    assert.ok(text.includes(sessionMoveBinding), 'activity bundle drag binding anchor not found')
+  }
   writeFileSync(bundle, text)
 }
 

@@ -22,6 +22,8 @@ const CONTROLLER_EXPECTED = {
   'src/feed.ts': { pristine: 'da0ed777d64fa8996083879f09d771e0fa1d5bebc6136060efbdc73cae76f4f0', patched: 'f903c94b3db47eb6fe7f1556c9ff27ddb56c80c2922df5ef2bd1a763f14aa252' },
 }
 const UI_PACKAGE = 'node_modules/@deepseek-ai/dsh-client-ui-workspace'
+// `patched` is this patch's output; `final` lists states produced by later
+// local UI patches that run after this one and must be accepted unchanged.
 const UI_EXPECTED = {
   'src/client/index.ts': { pristine: '88c8b24154d84dd07583b4d4bb33e3bac2cd59417b6afc98c648aab3c52dfcaf', previous: ['2f2285a9c0ef8b12da098a4e767ea76ecef9fca147385a15368aa37674476a7d'], patched: '2f2285a9c0ef8b12da098a4e767ea76ecef9fca147385a15368aa37674476a7d' },
   'src/client/contract/slots.ts': { pristine: '2f53ea20faf267e9bbfb3a66d3eea29e01abee33285c5855c5f73cc744793749', previous: ['bc00748121af4236b82e4cc1284c36c2b38857591bda8c1800e3b8f6bad56c65'], patched: 'bc00748121af4236b82e4cc1284c36c2b38857591bda8c1800e3b8f6bad56c65' },
@@ -35,6 +37,8 @@ const UI_EXPECTED = {
   'lib/types/client/rows/Rows.d.ts': { pristine: '030f62fb644370f609312b97638068575460ffaa311693512a5af87331a38c22', previous: ['11e72379c8a8910dceb6db715d31f15177efab9786fdc8d4c8b846a34e96931b'], patched: '125540371729827a2e59a81a68bc51bbdeea73fec18adfb00557c8e8cc4c277e' },
 }
 const sha256 = text => createHash('sha256').update(text).digest('hex')
+const isAlreadyPatched = (expected, hash) =>
+  expected.patched !== null && (hash === expected.patched || expected.final?.includes(hash) === true)
 let writeGeneration = 0
 
 /** Remove leftovers of an interrupted update; surviving files resolve forward on the next hash-checked run. */
@@ -1794,7 +1798,7 @@ function patchUpdates(runtimeRoot, packageRoot, controllerRoot, uiRoot, workingR
     const original = readFileSync(path, 'utf8')
     const expected = EXPECTED[relative]
     const beforeHash = sha256(original)
-    if (expected.patched !== null && beforeHash === expected.patched) {
+    if (isAlreadyPatched(expected, beforeHash)) {
       updates.set(path, original)
       return
     }
@@ -1820,7 +1824,7 @@ function patchUpdates(runtimeRoot, packageRoot, controllerRoot, uiRoot, workingR
     const original = readFileSync(path, 'utf8')
     const expected = CONTROLLER_EXPECTED[relative]
     const beforeHash = sha256(original)
-    if (expected.patched !== null && beforeHash === expected.patched) {
+    if (isAlreadyPatched(expected, beforeHash)) {
       updates.set(path, original)
       return
     }
@@ -1846,7 +1850,7 @@ function patchUpdates(runtimeRoot, packageRoot, controllerRoot, uiRoot, workingR
     const original = readFileSync(path, 'utf8')
     const expected = UI_EXPECTED[relative]
     const beforeHash = sha256(original)
-    if (expected.patched !== null && (beforeHash === expected.patched || expected.final?.includes(beforeHash) === true)) {
+    if (isAlreadyPatched(expected, beforeHash)) {
       updates.set(path, original)
       return
     }
@@ -1864,7 +1868,7 @@ function patchUpdates(runtimeRoot, packageRoot, controllerRoot, uiRoot, workingR
     const original = readFileSync(path, 'utf8')
     const expected = WORKING_DIRECTORY_EXPECTED[relative]
     const beforeHash = sha256(original)
-    if (expected.patched !== null && beforeHash === expected.patched) {
+    if (isAlreadyPatched(expected, beforeHash)) {
       updates.set(path, original)
       return
     }
