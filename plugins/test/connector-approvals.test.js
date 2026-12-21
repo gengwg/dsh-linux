@@ -522,6 +522,36 @@ test('glab MCP: read-only names still validate every argument', () => {
   assert.equal(decide({ name: 'mcp__gitlab__glab_mr_update', arguments: { flags: { repo: 'https://evil.example/group/project' } } }, customRead).action, 'ask', 'readTools cannot skip glab argument validation')
 })
 
+test('glab MCP: jq passes only bounded pure object projections', () => {
+  const defaults = { ...Config({}), chromeEnabled: true }
+  const view = (jq) => ({ name: 'mcp__gitlab__glab_mr_view', arguments: { args: ['1359'], flags: { output: 'json', jq } } })
+  for (const jq of [
+    '{"id","title","state","merged_at","sha","merge_commit_sha","source_branch","target_branch"}',
+    '{id, title, state}',
+    '{id: .id, title: .title}',
+    '{"id": .id, title: .title}',
+    '{metadata: {name: .name, sha: .sha}, state: .state}',
+  ]) {
+    assert.equal(decide(view(jq), defaults).action, 'pass', jq)
+  }
+  for (const jq of [
+    '. | .[]',
+    '{query: .spec.query} | .[]',
+    '{env: $ENV}',
+    '{query: tostring(.spec.query)}',
+    '{a: {b: {c: .x}}}',
+    '{"id", "title"',
+    '{id: .id, }',
+    '{"bad-key"}',
+    `{${'a'.repeat(2001)}: .id}`,
+  ]) {
+    assert.equal(decide(view(jq), defaults).action, 'ask', jq)
+  }
+  // Strict-schema reads still reject jq unless their own schema lists it.
+  assert.equal(decide({ name: 'mcp__gitlab__glab_incident_list', arguments: { flags: { jq: '{"id"}' } } }, defaults).action, 'ask')
+  assert.equal(decide({ name: 'mcp__gitlab__glab_mr_list', arguments: { flags: { jq: '{"id", "title"}' } } }, defaults).action, 'pass')
+})
+
 // --- Claude in Chrome browser policy ---
 
 const chromeConfig = { ...config, chromeEnabled: true, chromeJavascript: false }
