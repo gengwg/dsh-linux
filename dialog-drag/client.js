@@ -157,16 +157,21 @@ window.__ModuleLoader__.load({
         }
         const controller = { dialog, finish }
         active = controller
-        if (root?.style) {
-          root.style.cursor = 'grabbing'
-          root.style.userSelect = 'none'
+        try {
+          window.addEventListener('pointermove', onMove)
+          window.addEventListener('pointerup', finish)
+          window.addEventListener('pointercancel', finish)
+          window.addEventListener('blur', finish)
+          if (root?.style) {
+            root.style.cursor = 'grabbing'
+            root.style.userSelect = 'none'
+          }
+          dialog.style.cursor = 'grabbing'
+          dialog.style.userSelect = 'none'
+        } catch (error) {
+          finish()
+          throw error
         }
-        dialog.style.cursor = 'grabbing'
-        dialog.style.userSelect = 'none'
-        window.addEventListener('pointermove', onMove)
-        window.addEventListener('pointerup', finish)
-        window.addEventListener('pointercancel', finish)
-        window.addEventListener('blur', finish)
       }
 
       function onPointerDown(event) {

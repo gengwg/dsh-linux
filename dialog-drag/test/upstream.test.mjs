@@ -10,8 +10,8 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const root = process.env.DSH_NODE_MODULES
-const skip = root ? false : 'set DSH_NODE_MODULES to an installed DSH node_modules'
 const read = (rel) => {
+  if (!root) throw new Error('DSH_NODE_MODULES must be set to an installed DSH node_modules')
   const file = join(root, '@deepseek-ai', rel)
   try {
     return readFileSync(file, 'utf8')
@@ -24,7 +24,7 @@ test('DSH_NODE_MODULES is set for upstream contract checks', () => {
   assert.ok(root, 'DSH_NODE_MODULES must be set for dialog-drag contract tests')
 })
 
-test('the Modal primitive still renders a centered aria-modal dialog', { skip }, () => {
+test('the Modal primitive still renders a centered aria-modal dialog', () => {
   const modal = read('dsh-client-ui-primitives/src/client/Modal.tsx')
   assert.match(modal, /role="dialog"/)
   assert.match(modal, /aria-modal="true"/)
@@ -37,7 +37,7 @@ test('the Modal primitive still renders a centered aria-modal dialog', { skip },
   assert.match(rootRule, /justify-content:\s*center/)
 })
 
-test('the Settings shell still renders a fixed centered aria-modal panel', { skip }, () => {
+test('the Settings shell still renders a fixed centered aria-modal panel', () => {
   const rootTsx = read('dsh-client-ui-settings-general/src/client/SettingsRoot.tsx')
   assert.match(rootTsx, /data-shortcut-modal="settings"/)
   assert.match(rootTsx, /role="dialog"/)
@@ -49,7 +49,7 @@ test('the Settings shell still renders a fixed centered aria-modal panel', { ski
   assert.match(overlayRule, /justify-content:\s*center/)
 })
 
-test('the Shortcuts reference still uses the headless Modal with a header title', { skip }, () => {
+test('the Shortcuts reference still uses the headless Modal with a header title', () => {
   const reference = read('dsh-client-ui-shortcuts/src/client/Reference.tsx')
   assert.match(reference, /shortcutModal="shortcuts"/)
   assert.match(reference, /<header className=\{css\.header\}>/)
@@ -58,7 +58,7 @@ test('the Shortcuts reference still uses the headless Modal with a header title'
   assert.match(headerRule, /flex:\s*0 0 46px/)
 })
 
-test('the Settings title row stays within the 64px drag header band', { skip }, () => {
+test('the Settings title row stays within the 64px drag header band', () => {
   const css = read('dsh-client-ui-settings-general/src/client/SettingsRoot.module.css')
   const titleRule = css.match(/\.navTitle\s*\{([^}]*)\}/)?.[1] ?? ''
   assert.match(titleRule, /padding:\s*22px 12px 8px 24px/)

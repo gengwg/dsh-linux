@@ -225,6 +225,8 @@ test('a pointercancel ends the drag and cleanup removes listeners and offsets', 
     s.move({ x: 550, y: 220 })
     s.cancel()
     assert.equal(dialog.style.translate, '50px 20px')
+    s.move({ x: 900, y: 500 })
+    assert.equal(dialog.style.translate, '50px 20px')
     assert.equal(s.window.listenerCount('pointermove'), 0)
     assert.equal(s.window.listenerCount('pointerup'), 0)
 
