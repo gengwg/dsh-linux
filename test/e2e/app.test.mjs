@@ -77,7 +77,9 @@ test('app: chat in a workspace, sandboxed command runs, connector write waits fo
     assert.equal(await setup.evaluate(`document.querySelector('#mcp input').checked`), true)
     assert.deepEqual(await setup.evaluate('chosenImports()'), [{ name: 'fixture', cwd: join(h.home, 'proj') }])
     // The setup window closes as soon as the save completes, sometimes before this reply arrives.
-    await setup.evaluate(`document.getElementById('skip').click()`).catch(() => {})
+    await setup.evaluate(`document.getElementById('skip').click()`).catch((error) => {
+      if (!/connection to .* closed/.test(error.message)) throw error
+    })
     let saved
     let lastError
     for (const deadline = Date.now() + 10_000; Date.now() < deadline;) {

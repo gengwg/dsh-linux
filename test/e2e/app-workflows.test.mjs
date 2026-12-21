@@ -594,9 +594,16 @@ test('app: --oncall opens the shift session once, also from a second launch', { 
   const briefings = () => {
     if (!existsSync(log)) return 0
     const lines = readFileSync(log, 'utf8').split('\n')
-    // Drop the trailing empty line, or the still-being-written last line of the log.
-    lines.pop()
-    return mainAgentRequests(lines.filter(Boolean).map((line) => JSON.parse(line))).filter((request) => JSON.stringify(request.messages).includes('start oncall')).length
+    const parsed = []
+    for (let i = 0; i < lines.length; i += 1) {
+      const line = lines[i]
+      if (!line) continue
+      try { parsed.push(JSON.parse(line)) } catch (error) {
+        if (i === lines.length - 1) continue // still-being-written final line
+        throw error
+      }
+    }
+    return mainAgentRequests(parsed).filter((request) => JSON.stringify(request.messages).includes('start oncall')).length
   }
   const shows = (page) => page.waitFor(`document.body.innerText.includes(${JSON.stringify(title)}) && document.body.innerText.includes('BRIEFING-CANARY') && document.body.innerText.includes('On-call')`, { what: 'the shift session with its briefing', timeoutMs: 90_000 })
   const ready = (page) => page.waitFor(`!!document.querySelector('[contenteditable=true]') || document.body.innerText.includes('New Session')`, { what: 'the app page' })

@@ -216,18 +216,19 @@ export async function applySetup(choice, { runtimeDir, env = process.env, useKey
     throw new Error('This needs a glab that still has `glab mcp serve`. Choose remote MCP instead, or install a compatible glab.')
   }
   // Consent covers the server as it is configured right now (its fingerprint).
-  const requested = Array.isArray(choice.mcpImports) ? choice.mcpImports : []
-  const picked = new Set(requested.map((e) => `${typeof e === 'string' ? e : e?.name}\0${typeof e === 'object' ? (e.cwd ?? '') : ''}`))
-  const pickedDirs = requested.map((e) => (typeof e === 'object' ? e?.cwd : undefined)).filter((cwd) => typeof cwd === 'string' && cwd !== '')
+  const requested = (Array.isArray(choice.mcpImports) ? choice.mcpImports : []).map(normalizeImport).filter(Boolean)
+  const picked = new Set(requested.map((e) => `${e.name}\0${e.cwd ?? ''}`))
+  const pickedDirs = requested.map((e) => e.cwd).filter((cwd) => typeof cwd === 'string' && cwd !== '')
   const workspaces = await discoveryDirs(projectDirs, current, pickedDirs)
   const discovered = context.discoverMcpServers(env, [env.HOME || homedir(), ...workspaces])
   const found = new Set(discovered.map((s) => `${s.name}\0${s.cwd ?? ''}`))
-  // Keep approvals only for project directories that are unavailable right now;
-  // a server removed from a directory that was scanned loses its approval.
+  // Keep approvals for project directories that are unavailable (missing); a
+  // server removed from a directory that was scanned loses its approval.
   const preserved = (current.mcpImports ?? []).filter((entry) => entry && typeof entry === 'object' && typeof entry.cwd === 'string'
     && !found.has(`${entry.name}\0${entry.cwd}`) && !existsSync(entry.cwd))
-  const mcpImports = [...preserved, ...discovered.filter((s) => picked.has(`${s.name}\0${s.cwd ?? ''}`) && !s.unsupported)
-    .map((s) => ({ name: s.name, ...(s.cwd === undefined ? {} : { cwd: s.cwd }), fingerprint: context.fingerprint(s) }))]
+  const selectedImports = discovered.filter((s) => picked.has(`${s.name}\0${s.cwd ?? ''}`) && !s.unsupported)
+    .map((s) => ({ name: s.name, ...(s.cwd === undefined ? {} : { cwd: s.cwd }), fingerprint: context.fingerprint(s) }))
+  const mcpImports = [...preserved, ...selectedImports]
   let sessionImportQueue
   if (Array.isArray(choice.sessionImports)) {
     const sources = await loadSessionSourcesModule(runtimeDir)
