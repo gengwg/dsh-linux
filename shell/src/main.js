@@ -300,6 +300,8 @@ function showStartError(error) {
 async function launchHost(useKeyring) {
   if (!existsSync(paths.node)) throw new Error(`bundled Node is missing at ${paths.node}`)
   const settings = settingsModule.readSettings(env)
+  // First-run setup waits on a person; keep an orphan bound without timing it out at 120s.
+  const startupTimeoutMs = settings.setupDone ? 120_000 : 3_600_000
   const extra = { DSH_LINUX_CREDENTIALS: useKeyring ? 'keyring' : 'file' }
   Object.assign(extra, cursorHostEnv(env, settings.cursorDelegation === true))
   Object.assign(extra, claudeChromeHostEnv(env, settings.claudeChrome === true))
@@ -341,6 +343,7 @@ async function launchHost(useKeyring) {
     logFile,
     stateDir,
     identity,
+    timeoutMs: startupTimeoutMs,
     beforeStart: prepareProfile,
     remoteAccessSetting: settings.remoteAccess,
     onChild: (child) => { pending = host = { child, stateDir } },

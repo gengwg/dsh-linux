@@ -464,7 +464,9 @@ test('app: first run, one pasted OpenRouter key, keyring, ready to chat', { skip
   } })
   const seedLlm = await startMockLlm({ rules: [] })
   const profilePackage = join(h.dir, 'package.json')
+  const originalProfile = readFileSync(profilePackage, 'utf8')
   const desktopProfile = JSON.parse(readFileSync(profilePackage, 'utf8'))
+  const originalPatch = readFileSync(join(h.dir, 'cordis.patch.yml'), 'utf8')
   writeFileSync(profilePackage, JSON.stringify({ ...desktopProfile, dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-headless', 'dsh-linux-bundle'] } } }))
   writeFileSync(join(h.dir, 'cordis.patch.yml'), mockProviderPatch(seedLlm.url))
   try {
@@ -472,8 +474,8 @@ test('app: first run, one pasted OpenRouter key, keyring, ready to chat', { skip
     assert.equal(seeded.code, 0, seeded.stderr)
   } finally {
     await seedLlm.close()
-    writeFileSync(profilePackage, JSON.stringify(desktopProfile))
-    writeFileSync(join(h.dir, 'cordis.patch.yml'), '[]\n')
+    writeFileSync(profilePackage, originalProfile)
+    writeFileSync(join(h.dir, 'cordis.patch.yml'), originalPatch)
   }
   // Private runtime dir; no GVFS, whose FUSE mount there outlives the session.
   const runtimeDir = join(h.home, 'run')
@@ -587,12 +589,9 @@ test('app: --oncall opens the shift session once, also from a second launch', { 
   const title = shiftTitle(new Date())
   const briefings = () => {
     if (!existsSync(log)) return 0
-    try {
-      return mainAgentRequests(readFileSync(log, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line))).filter((request) => JSON.stringify(request.messages).includes('start oncall')).length
-    } catch (error) {
-      if (error instanceof SyntaxError) return 0
-      throw error
-    }
+    const lines = readFileSync(log, 'utf8').split('\n').filter(Boolean)
+    if (lines.length > 0 && !lines.at(-1).trimEnd().endsWith('}')) lines.pop()
+    return mainAgentRequests(lines.map((line) => JSON.parse(line))).filter((request) => JSON.stringify(request.messages).includes('start oncall')).length
   }
   const shows = (page) => page.waitFor(`document.body.innerText.includes(${JSON.stringify(title)}) && document.body.innerText.includes('BRIEFING-CANARY') && document.body.innerText.includes('On-call')`, { what: 'the shift session with its briefing', timeoutMs: 90_000 })
   const ready = (page) => page.waitFor(`!!document.querySelector('[contenteditable=true]') || document.body.innerText.includes('New Session')`, { what: 'the app page' })
