@@ -6,33 +6,48 @@ const PACKAGE = 'node_modules/@deepseek-ai/dsh-client-shortcuts'
 
 // DSH's web profile for Linux leaves its desktop keys unbound because a browser
 // keeps them. The dsh-linux runtime only runs inside its Electron shell, so
-// allow the five it already handles and make them the editable defaults in
+// allow the desktop keys it handles and make them the editable defaults in
 // Settings.
 export const LINUX_DESKTOP_DEFAULTS = {
-  'session.new': 'KeyN',
-  'sidebar.left.toggle': 'KeyB',
-  'session.search': 'KeyK',
-  'workspace.add': 'KeyO',
-  'settings.open': 'Comma',
+  'session.new': { code: 'KeyN', modifiers: ['primary'] },
+  'sidebar.left.toggle': { code: 'KeyB', modifiers: ['primary'] },
+  'session.search': { code: 'KeyK', modifiers: ['primary'] },
+  'workspace.add': { code: 'KeyO', modifiers: ['primary'] },
+  'session.rename': { code: 'KeyG', modifiers: ['primary', 'alt'] },
+  'session.fork': { code: 'KeyF', modifiers: ['primary', 'alt'] },
+  'session.archive': { code: 'Comma', modifiers: ['primary', 'shift'] },
+  'settings.open': { code: 'Comma', modifiers: ['primary'] },
+  'workspace.openLocal': { code: 'KeyO', modifiers: ['primary', 'alt'] },
+  'sidebar.right.toggle': { code: 'KeyB', modifiers: ['primary', 'alt'] },
 }
-const LINUX_DESKTOP_CODES = Object.values(LINUX_DESKTOP_DEFAULTS)
+const MODIFIER_ORDER = ['control', 'alt', 'shift', 'meta']
+const linuxWebAllowedKey = ({ code, modifiers }) => {
+  const physical = modifiers.map(modifier => modifier === 'primary' ? 'control' : modifier)
+  return [...MODIFIER_ORDER.filter(modifier => physical.includes(modifier)), code].join('+')
+}
+const ALLOWED_KEYS = Object.values(LINUX_DESKTOP_DEFAULTS).map(linuxWebAllowedKey)
+const TS_MODIFIERS = modifiers => `[${modifiers.map(modifier => `'${modifier}'`).join(', ')}]`
+const JS_MODIFIERS = modifiers => `[${modifiers.map(modifier => `"${modifier}"`).join(', ')}]`
+const MINIFIED_MODIFIERS = modifiers => `[${modifiers.map(modifier => `"${modifier}"`).join(',')}]`
 
 const TS_DEFAULTS = `const linuxWebDefaults: Readonly<Record<string, ShortcutBinding>> = {
-${Object.entries(LINUX_DESKTOP_DEFAULTS).map(([id, code]) => `  '${id}': { code: '${code}', modifiers: ['primary'] },`).join('\n')}
+${Object.entries(LINUX_DESKTOP_DEFAULTS)
+  .map(([id, { code, modifiers }]) => `  '${id}': { code: '${code}', modifiers: ${TS_MODIFIERS(modifiers)} },`).join('\n')}
 }
 
 `
 
 const JS_DEFAULTS = `const linuxWebDefaults = {
-${Object.entries(LINUX_DESKTOP_DEFAULTS).map(([id, code]) => `\t"${id}": { code: "${code}", modifiers: ["primary"] },`).join('\n')}
+${Object.entries(LINUX_DESKTOP_DEFAULTS)
+  .map(([id, { code, modifiers }]) => `\t"${id}": { code: "${code}", modifiers: ${JS_MODIFIERS(modifiers)} },`).join('\n')}
 };
 `
 
 const MINIFIED_DEFAULTS = `const linuxWebDefaults={${Object.entries(LINUX_DESKTOP_DEFAULTS)
-  .map(([id, code]) => `"${id}":{code:"${code}",modifiers:["primary"]}`).join(',')}};`
-const TS_CODES = LINUX_DESKTOP_CODES.map(code => `'${code}'`).join(', ')
-const JS_CODES = LINUX_DESKTOP_CODES.map(code => `"${code}"`).join(', ')
-const MINIFIED_CODES = LINUX_DESKTOP_CODES.map(code => '`' + code + '`').join(',')
+  .map(([id, { code, modifiers }]) => `"${id}":{code:"${code}",modifiers:${MINIFIED_MODIFIERS(modifiers)}}`).join(',')}};`
+const TS_ALLOWED_KEYS = ALLOWED_KEYS.map(key => `'${key}'`).join(', ')
+const JS_ALLOWED_KEYS = ALLOWED_KEYS.map(key => `"${key}"`).join(', ')
+const MINIFIED_ALLOWED_KEYS = ALLOWED_KEYS.map(key => '`' + key + '`').join(',')
 
 export const LINUX_SHORTCUT_EDITS = {
   'src/binding.ts': [
@@ -45,9 +60,8 @@ export const LINUX_SHORTCUT_EDITS = {
   ].some(candidate => bindingKey(binding) === bindingKey(normalizeBinding(candidate, platform)))`,
       after: `  // DSH for Linux runs the page in Electron, where these desktop keys reach the
   // app; upstream's Linux Web profile keeps only the browser-safe three above.
-  // normalizeBinding has already expanded primary to control on Linux.
-  if (platform === 'linux' && binding.modifiers.length === 1 && binding.modifiers[0] === 'control'
-    && [${TS_CODES}].includes(binding.code)) return true
+  // bindingKey has already expanded primary to control on Linux.
+  if (platform === 'linux' && [${TS_ALLOWED_KEYS}].includes(bindingKey(binding))) return true
   return [
     { code: 'Slash', modifiers: ['primary'] as const },
     { code: 'Comma', modifiers: ['primary', 'shift'] as const },
@@ -79,9 +93,9 @@ export const LINUX_SHORTCUT_EDITS = {
 			modifiers: ["primary"]
 		},`,
       after: `	}
-	// DSH for Linux's Electron shell owns these desktop keys; normalizeBinding
+	// DSH for Linux's Electron shell owns these desktop keys; bindingKey
 	// has already expanded primary to control on Linux.
-	if (platform === "linux" && binding.modifiers.length === 1 && binding.modifiers[0] === "control" && [${JS_CODES}].includes(binding.code)) return true;
+	if (platform === "linux" && [${JS_ALLOWED_KEYS}].includes(bindingKey(binding))) return true;
 	return [
 		{
 			code: "Slash",
@@ -104,7 +118,7 @@ export const LINUX_SHORTCUT_EDITS = {
     {
       name: 'Linux Web desktop combos',
       before: '}return[{code:`Slash`,modifiers:[`primary`]},{code:`Comma`,modifiers:[`primary`,`shift`]},{code:`Period`,modifiers:[`primary`,`shift`]}].some(candidate=>bindingKey(binding)===bindingKey(normalizeBinding(candidate,platform)))}',
-      after: '}if(platform===`linux`&&binding.modifiers.length===1&&binding.modifiers[0]===`control`&&[' + MINIFIED_CODES + '].includes(binding.code))return true;return[{code:`Slash`,modifiers:[`primary`]},{code:`Comma`,modifiers:[`primary`,`shift`]},{code:`Period`,modifiers:[`primary`,`shift`]}].some(candidate=>bindingKey(binding)===bindingKey(normalizeBinding(candidate,platform)))}',
+      after: '}if(platform===`linux`&&[' + MINIFIED_ALLOWED_KEYS + '].includes(bindingKey(binding)))return true;return[{code:`Slash`,modifiers:[`primary`]},{code:`Comma`,modifiers:[`primary`,`shift`]},{code:`Period`,modifiers:[`primary`,`shift`]}].some(candidate=>bindingKey(binding)===bindingKey(normalizeBinding(candidate,platform)))}',
     },
     {
       name: 'Linux Web desktop defaults',
