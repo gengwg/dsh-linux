@@ -30,7 +30,7 @@ module.exports = {
   // sandbox helper cannot be launched from a path containing spaces.
   productName: 'dsh-linux',
   executableName: 'dsh-linux',
-  copyright: 'MIT licensed. Not affiliated with DeepSeek.',
+  copyright: 'MIT + NO CLAUDE licensed (LicenseRef-MITNC-1.0). Not affiliated with DeepSeek.',
   directories: { output: join(root, 'dist'), buildResources: join(root, 'packaging') },
   files: ['src/**', 'ui/**', 'package.json'],
   extraMetadata: { version: buildVersion() },

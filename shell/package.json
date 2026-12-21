@@ -4,7 +4,7 @@
   "version": "0.3.0-rc.8",
   "private": true,
   "description": "A Linux desktop client for DeepSeek Harness (dsh): the official dsh web app in a desktop window, with curated defaults.",
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "homepage": "https://github.com/gengwg/dsh-linux",
   "author": "gengwg <gengwg@users.noreply.github.com>",
   "type": "module",
