@@ -25,7 +25,8 @@ window.__ModuleLoader__.load({
     ].join(', ')
     // The title/header band at the top of the dialog is the drag surface. DSH's
     // Modal header is 58px tall and Settings' title row 54px; 64px covers both
-    // without reaching into the scrolling body.
+    // without reaching into the scrolling body. This coupling is pinned in
+    // dialog-drag/test/upstream.test.mjs for every upstream header it covers.
     const HEADER_HEIGHT = 64
     const VIEWPORT_MARGIN = 8
 
@@ -78,13 +79,15 @@ window.__ModuleLoader__.load({
       }
 
       function dragSurface(target, dialog, event) {
-        if (target.closest(INTERACTIVE) !== null) return false
-        if (scrollsInside(target, dialog)) return false
         const rect = dialog.getBoundingClientRect()
         if (event.clientX < rect.left || event.clientX > rect.right) return false
         if (event.clientY < rect.top || event.clientY > rect.top + HEADER_HEIGHT) return false
-        const state = offsets.get(dialog) ?? { dx: 0, dy: 0 }
-        return roomToMove(baseRect(dialog, state))
+        if (target.closest(INTERACTIVE) !== null) return false
+        if (scrollsInside(target, dialog)) return false
+        const state = offsets.get(dialog)
+        const dx = state?.dx ?? 0
+        const dy = state?.dy ?? 0
+        return roomToMove({ left: rect.left - dx, top: rect.top - dy, width: rect.width, height: rect.height })
       }
 
       function applyOffset(dialog, state) {
@@ -115,17 +118,17 @@ window.__ModuleLoader__.load({
         const startY = event.clientY
         const startDx = state.dx
         const startDy = state.dy
-        const root = document.documentElement
+        const rootStyle = document.documentElement?.style
         const previousCursor = dialog.style.cursor
         const previousUserSelect = dialog.style.userSelect
-        const previousRootCursor = root?.style?.cursor
-        const previousRootUserSelect = root?.style?.userSelect
+        const previousRootCursor = rootStyle?.cursor
+        const previousRootUserSelect = rootStyle?.userSelect
         let captured = false
         try {
           dialog.setPointerCapture?.(pointerId)
           captured = true
         } catch (error) {
-          console.warn('dsh-dialog-drag: pointer capture failed', error)
+          console.warn('dsh-dialog-drag: pointer capture failed; dragging continues with window listeners', error)
         }
         const onMove = moveEvent => {
           if (moveEvent.pointerId !== pointerId) return
@@ -148,9 +151,9 @@ window.__ModuleLoader__.load({
               console.warn('dsh-dialog-drag: pointer capture release failed', error)
             }
           }
-          if (root?.style) {
-            root.style.cursor = previousRootCursor ?? ''
-            root.style.userSelect = previousRootUserSelect ?? ''
+          if (rootStyle) {
+            rootStyle.cursor = previousRootCursor
+            rootStyle.userSelect = previousRootUserSelect
           }
           dialog.style.cursor = previousCursor
           dialog.style.userSelect = previousUserSelect
@@ -162,14 +165,18 @@ window.__ModuleLoader__.load({
           window.addEventListener('pointerup', finish)
           window.addEventListener('pointercancel', finish)
           window.addEventListener('blur', finish)
-          if (root?.style) {
-            root.style.cursor = 'grabbing'
-            root.style.userSelect = 'none'
+          if (rootStyle) {
+            rootStyle.cursor = 'grabbing'
+            rootStyle.userSelect = 'none'
           }
           dialog.style.cursor = 'grabbing'
           dialog.style.userSelect = 'none'
         } catch (error) {
-          finish()
+          try {
+            finish()
+          } catch (cleanupError) {
+            console.warn('dsh-dialog-drag: drag setup cleanup failed', cleanupError)
+          }
           throw error
         }
       }
@@ -217,6 +224,7 @@ window.__ModuleLoader__.load({
             hovered = null
           }
           for (const dialog of document.querySelectorAll(DIALOG)) {
+            if (!offsets.has(dialog)) continue
             dialog.style.translate = ''
             dialog.style.cursor = ''
             dialog.style.userSelect = ''

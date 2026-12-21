@@ -32,6 +32,8 @@ test('dragging the header moves a Settings-sized dialog and clamps it to the vie
   try {
     const dialog = s.addDialog({ width: 824, height: 800 })
     const title = new FakeElement({ parent: dialog })
+    s.document.documentElement.style.cursor = 'wait'
+    s.document.documentElement.style.userSelect = 'text'
     const down = pointer(s, title, 400, 80)
     assert.equal(down.defaultPrevented, true)
     assert.equal(dialog.style.cursor, 'grabbing')
@@ -41,7 +43,8 @@ test('dragging the header moves a Settings-sized dialog and clamps it to the vie
     assert.equal(dialog.style.translate, '200px 40px')
     assert.equal(dialog.style.cursor, '')
     assert.equal(dialog.style.userSelect, '')
-    assert.equal(s.document.documentElement.style.cursor, '')
+    assert.equal(s.document.documentElement.style.cursor, 'wait')
+    assert.equal(s.document.documentElement.style.userSelect, 'text')
     assert.equal(dialog.capturedPointer, null)
 
     // A second drag starts from the moved rectangle, not from the centered base.
@@ -230,9 +233,14 @@ test('a pointercancel ends the drag and cleanup removes listeners and offsets', 
     assert.equal(s.window.listenerCount('pointermove'), 0)
     assert.equal(s.window.listenerCount('pointerup'), 0)
 
+    const untouched = s.addDialog({ width: 320, height: 240 })
+    untouched.style.cursor = 'crosshair'
+    untouched.style.translate = '7px 3px'
     s.dispose()
     assert.equal(dialog.style.translate, '')
     assert.equal(dialog.style.cursor, '')
+    assert.equal(untouched.style.cursor, 'crosshair')
+    assert.equal(untouched.style.translate, '7px 3px')
     assert.equal(s.window.listenerCount('resize'), 0)
     assert.equal(s.document.listenerCount('pointerdown'), 0)
     assert.equal(s.document.listenerCount('pointerover'), 0)
