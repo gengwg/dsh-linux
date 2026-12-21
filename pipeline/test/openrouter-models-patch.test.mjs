@@ -43,9 +43,9 @@ function entry(path) {
 
 test('OpenRouter 1214 patch writes exact metadata and is idempotent', (t) => {
   const { runtime, target } = stage(t)
-  patchOpenRouterModels(runtime)
+  assert.equal(patchOpenRouterModels(runtime), true)
   const once = readFileSync(target, 'utf8')
-  patchOpenRouterModels(runtime)
+  assert.equal(patchOpenRouterModels(runtime), false)
   assert.equal(readFileSync(target, 'utf8'), once)
   const model = entry(target)
   assert.deepEqual({
@@ -89,7 +89,7 @@ test('OpenRouter 1214 patch keeps an upstream-provided entry unchanged', (t) => 
   }
   const { runtime, target } = stage(t, catalog)
   const before = readFileSync(target, 'utf8')
-  patchOpenRouterModels(runtime)
+  assert.equal(patchOpenRouterModels(runtime), false)
   assert.equal(readFileSync(target, 'utf8'), before)
 })
 

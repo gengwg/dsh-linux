@@ -1,6 +1,7 @@
 import { readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+
 const CATALOG = 'node_modules/@earendil-works/pi-ai/dist/providers/data/openrouter.json'
 const SOURCE = 'chat:deepseek/deepseek-v4.1-flash-1017'
 const TARGET = 'chat:deepseek/deepseek-v4.1-flash-1214'
@@ -21,7 +22,7 @@ export function patchOpenRouterModels(runtimeRoot) {
   if (!models || typeof models !== 'object' || Array.isArray(models)) throw new Error(`${CATALOG}: openai-completions catalog is missing`)
   // The shipped catalog is the source of truth; pi-ai 1.11.0 added 1214 itself.
   // Leave an existing entry, upstream or locally patched, exactly as it is.
-  if (Object.hasOwn(models, TARGET)) return
+  if (Object.hasOwn(models, TARGET)) return false
   const source = models[SOURCE]
   if (!source || typeof source !== 'object') throw new Error(`${CATALOG}: ${SOURCE} source entry is missing`)
   const valid = typeof source.api === 'string' && typeof source.baseUrl === 'string' && Number.isFinite(source.contextWindow)
@@ -46,10 +47,11 @@ export function patchOpenRouterModels(runtimeRoot) {
     try { unlinkSync(tmp) } catch (cleanup) { if (cleanup.code !== 'ENOENT') leftover = `; could not remove ${tmp}` }
     throw new Error(`${path}: cannot write the patched catalog (${error.code ?? error.message})${leftover}; reinstall the runtime`)
   }
+  return true
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const runtimeRoot = resolve(process.argv[2] ?? 'runtime')
-  patchOpenRouterModels(runtimeRoot)
-  console.log(`Patched OpenRouter models in ${runtimeRoot}`)
+  const patched = patchOpenRouterModels(runtimeRoot)
+  console.log(patched ? `Patched OpenRouter models in ${runtimeRoot}` : `OpenRouter 1214 is already in ${runtimeRoot}; kept as is`)
 }
