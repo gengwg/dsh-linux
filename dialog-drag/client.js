@@ -39,14 +39,16 @@ window.__ModuleLoader__.load({
 
     function apply(ctx) {
       const offsets = new WeakMap()
+      const tracked = new Set()
       let active = null
-      let hovered = null
+      const hovered = new Set()
 
       function stateFor(dialog) {
         let state = offsets.get(dialog)
         if (state === undefined) {
           state = { dx: 0, dy: 0 }
           offsets.set(dialog, state)
+          tracked.add(dialog)
         }
         return state
       }
@@ -198,16 +200,18 @@ window.__ModuleLoader__.load({
         const dialog = target !== null && target !== undefined && typeof target.closest === 'function'
           ? target.closest(DIALOG)
           : null
-        if (hovered !== null && hovered !== dialog) {
-          if (active === null || active.dialog !== hovered) hovered.style.cursor = ''
-          hovered = null
+        for (const hoveredDialog of [...hovered]) {
+          if (hoveredDialog === dialog) continue
+          if (active === null || active.dialog !== hoveredDialog) hoveredDialog.style.cursor = ''
+          hovered.delete(hoveredDialog)
         }
         if (dialog === null) return
         if (active !== null && active.dialog === dialog) return
         const grab = dragSurface(target, dialog, event)
         const cursor = grab ? 'grab' : ''
         if (dialog.style.cursor !== cursor) dialog.style.cursor = cursor
-        hovered = grab ? dialog : null
+        if (grab) hovered.add(dialog)
+        else hovered.delete(dialog)
       }
 
       ctx.effect(() => {
@@ -219,16 +223,16 @@ window.__ModuleLoader__.load({
           document.removeEventListener('pointerover', onPointerOver, true)
           window.removeEventListener('resize', onResize)
           if (active !== null) active.finish()
-          if (hovered !== null) {
-            hovered.style.cursor = ''
-            hovered = null
+          for (const hoveredDialog of hovered) {
+            if (active === null || active.dialog !== hoveredDialog) hoveredDialog.style.cursor = ''
           }
-          for (const dialog of document.querySelectorAll(DIALOG)) {
-            if (!offsets.has(dialog)) continue
+          hovered.clear()
+          for (const dialog of tracked) {
             dialog.style.translate = ''
             dialog.style.cursor = ''
             dialog.style.userSelect = ''
           }
+          tracked.clear()
         }
       }, 'dialog-drag: pointer and resize listeners')
     }

@@ -165,6 +165,15 @@ test('hovering the draggable header shows a grab cursor, and leaves other areas 
     assert.equal(dialog.style.cursor, 'grab')
     s.over(outside, { x: 10, y: 10 })
     assert.equal(dialog.style.cursor, '')
+
+    const second = s.addDialog({ width: 480, height: 600 })
+    const secondHeader = new FakeElement({ tagName: 'header', parent: second })
+    const secondTitle = new FakeElement({ tagName: 'h2', parent: secondHeader })
+    s.over(title, { x: 500, y: 200 })
+    assert.equal(dialog.style.cursor, 'grab')
+    s.over(secondTitle, { x: 500, y: 200 })
+    assert.equal(dialog.style.cursor, '')
+    assert.equal(second.style.cursor, 'grab')
   } finally {
     s.dispose()
   }
@@ -248,6 +257,28 @@ test('a pointercancel ends the drag and cleanup removes listeners and offsets', 
     assert.equal(event.defaultPrevented, false)
     s.move({ x: 900, y: 500 })
     s.up()
+    assert.equal(dialog.style.translate, '')
+  } finally {
+    s.dispose()
+  }
+})
+
+test('a dialog removed mid-drag still releases the drag on pointerup', () => {
+  const s = setup()
+  try {
+    const dialog = s.addDialog({ width: 480, height: 600 })
+    const title = new FakeElement({ parent: dialog })
+    s.document.documentElement.style.cursor = 'wait'
+    pointer(s, title, 500, 200)
+    s.move({ x: 550, y: 220 })
+    dialog.isConnected = false
+    assert.equal(s.document.documentElement.style.cursor, 'grabbing')
+    s.up()
+    assert.equal(s.document.documentElement.style.cursor, 'wait')
+    assert.equal(s.document.documentElement.style.userSelect, '')
+    assert.equal(s.window.listenerCount('pointermove'), 0)
+    assert.equal(s.window.listenerCount('pointerup'), 0)
+    s.dispose()
     assert.equal(dialog.style.translate, '')
   } finally {
     s.dispose()
