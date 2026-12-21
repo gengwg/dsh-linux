@@ -63,6 +63,7 @@ test('renderNotes includes installation, previous tag, and changes', () => {
   const notes = renderNotes({ version: '0.4.0-beta.2', previousTag: 'v0.4.0-beta.1', subjects: ['Fix links (#22)', 'Add Cursor (#19)'] })
   assert.match(notes, /Prerelease of DSH for Linux/)
   assert.match(notes, /gh release download v0\.4\.0-beta\.2/)
+  assert.match(notes, /gh release download v0\.4\.0-beta\.2[^\n]*--clobber/)
   assert.match(notes, /## Changes since v0\.4\.0-beta\.1/)
   assert.match(notes, /- Fix links \(#22\)\n- Add Cursor \(#19\)/)
   assert.match(notes, /dsh-linux_0\.4\.0-beta\.2_amd64\.deb/)

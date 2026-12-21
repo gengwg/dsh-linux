@@ -67,7 +67,7 @@ export function renderNotes({ version, previousTag, subjects }) {
 ## Install
 
 \`\`\`sh
-gh release download v${version} -R gengwg/dsh-linux -p '*.deb' -p SHA256SUMS
+gh release download v${version} -R gengwg/dsh-linux -p '*.deb' -p SHA256SUMS --clobber
 sha256sum -c SHA256SUMS
 sudo apt install ./dsh-linux_${version}_amd64.deb
 \`\`\`

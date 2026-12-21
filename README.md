@@ -98,7 +98,7 @@ dsh is a developer preview without a security audit (see its [SAFETY.md](https:/
 
 ## Install (Ubuntu 24.04 or newer)
 
-Download both files for the same version from [GitHub Releases](https://github.com/gengwg/dsh-linux/releases), then verify and install:
+Download both files for the same version from [GitHub Releases](https://github.com/gengwg/dsh-linux/releases), or run `gh release download v<version> -R gengwg/dsh-linux -p '*.deb' -p SHA256SUMS --clobber`. Then verify and install:
 
 ```sh
 sha256sum -c SHA256SUMS
