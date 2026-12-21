@@ -130,6 +130,12 @@ async function discoveryDirs(projectDirs, current, extra = []) {
   return [...new Set([...saved, ...known, ...extra])]
 }
 
+function normalizeImport(entry) {
+  if (typeof entry === 'string') return { name: entry }
+  if (!entry || typeof entry !== 'object' || typeof entry.name !== 'string') return undefined
+  return { name: entry.name, ...(typeof entry.cwd === 'string' ? { cwd: entry.cwd } : {}) }
+}
+
 export async function setupState({ runtimeDir, env = process.env, useKeyring, dshHome, projectDirs }) {
   const home = env.HOME || homedir()
   const context = await loadContextModule(runtimeDir)
@@ -153,7 +159,7 @@ export async function setupState({ runtimeDir, env = process.env, useKeyring, ds
     setupDone: !!current.setupDone,
     sessionSources,
     sessionErrors: discovery.errors,
-    mcpImports: (current.mcpImports ?? []).map((e) => ({ name: typeof e === 'string' ? e : e?.name, ...(e && typeof e === 'object' && typeof e.cwd === 'string' ? { cwd: e.cwd } : {}) })).filter((e) => e.name),
+    mcpImports: (current.mcpImports ?? []).map(normalizeImport).filter(Boolean),
     connectors: current.connectors ?? [],
     gitlabTransport: normalizeGitlabTransport(current.gitlabTransport),
     grafanaUrl: typeof current.grafanaUrl === 'string' ? current.grafanaUrl : '',

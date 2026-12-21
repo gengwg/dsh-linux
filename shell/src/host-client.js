@@ -2,6 +2,7 @@
 // shell needs when the renderer is absent, stale or reloading.
 import { randomUUID } from 'node:crypto'
 
+/** Cache the project directories for one setup window; only failures are retried. */
 export function createProjectDirCache(listProjectDirs) {
   let pending
   return () => {
