@@ -8,13 +8,16 @@
 // property spelling where avoidable.
 import { before, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const HEADER_BAND = 64
 const root = process.env.DSH_NODE_MODULES
 before(() => {
   if (!root) throw new Error('DSH_NODE_MODULES must be set to an installed DSH node_modules')
+  if (!existsSync(join(root, '@deepseek-ai/dsh/package.json'))) {
+    throw new Error(`DSH_NODE_MODULES does not point at an installed DSH node_modules: ${root}`)
+  }
 })
 const read = (rel) => {
   const file = join(root, '@deepseek-ai', rel)
@@ -24,6 +27,11 @@ const read = (rel) => {
     throw new Error(`upstream source not found at ${file}; check DSH_NODE_MODULES`, { cause: error })
   }
 }
+function ruleOf(css, name) {
+  const matches = [...css.matchAll(new RegExp(`(^|\\n)\\.${name}\\s*\\{([^}]*)\\}`, 'g'))]
+  assert.equal(matches.length, 1, `expected exactly one top-level .${name} rule; review dialog-drag/test/upstream.test.mjs`)
+  return matches[0][2]
+}
 
 test('the Modal primitive still renders a centered aria-modal dialog', () => {
   const modal = read('dsh-client-ui-primitives/src/client/Modal.tsx')
@@ -31,7 +39,7 @@ test('the Modal primitive still renders a centered aria-modal dialog', () => {
   assert.match(modal, /aria-modal="true"/)
   assert.match(modal, /data-shortcut-modal=\{shortcutModal\}/)
   const css = read('dsh-client-ui-primitives/src/client/Modal.module.css')
-  const rootRule = css.match(/\.root\s*\{([^}]*)\}/)?.[1] ?? ''
+  const rootRule = ruleOf(css, 'root')
   assert.match(rootRule, /position:\s*fixed/)
   assert.match(rootRule, /display:\s*flex/)
   assert.match(rootRule, /align-items:\s*center/)
@@ -40,9 +48,9 @@ test('the Modal primitive still renders a centered aria-modal dialog', () => {
 
 test('the Modal header fits inside the 64px drag band', () => {
   const css = read('dsh-client-ui-primitives/src/client/Modal.module.css')
-  const headerRule = css.match(/\.header\s*\{([^}]*)\}/)?.[1] ?? ''
-  const closeRule = css.match(/\.close\s*\{([^}]*)\}/)?.[1] ?? ''
-  const titleRule = css.match(/\.title\s*\{([^}]*)\}/)?.[1] ?? ''
+  const headerRule = ruleOf(css, 'header')
+  const closeRule = ruleOf(css, 'close')
+  const titleRule = ruleOf(css, 'title')
   const paddingMatch = headerRule.match(/padding:\s*(\d+)px\s+\d+px\s+(\d+)px/)
   const padding = paddingMatch ? [Number(paddingMatch[1]), Number(paddingMatch[2])] : undefined
   const closeHeight = Number(closeRule.match(/height:\s*(\d+)px/)?.[1])
@@ -58,7 +66,7 @@ test('the Settings shell still renders a fixed centered aria-modal panel', () =>
   assert.match(rootTsx, /role="dialog"/)
   assert.match(rootTsx, /aria-modal="true"/)
   const css = read('dsh-client-ui-settings-general/src/client/SettingsRoot.module.css')
-  const overlayRule = css.match(/\.overlay\s*\{([^}]*)\}/)?.[1] ?? ''
+  const overlayRule = ruleOf(css, 'overlay')
   assert.match(overlayRule, /position:\s*fixed/)
   assert.match(overlayRule, /align-items:\s*center/)
   assert.match(overlayRule, /justify-content:\s*center/)
@@ -69,7 +77,7 @@ test('the Shortcuts reference still uses the headless Modal with a header title'
   assert.match(reference, /shortcutModal="shortcuts"/)
   assert.match(reference, /<header className=\{css\.header\}>/)
   const css = read('dsh-client-ui-shortcuts/src/client/Reference.module.css')
-  const headerRule = css.match(/\.header\s*\{([^}]*)\}/)?.[1] ?? ''
+  const headerRule = ruleOf(css, 'header')
   const height = Number(headerRule.match(/flex:\s*0 0 (\d+)px/)?.[1])
   assert.ok(Number.isFinite(height), 'Shortcuts header height changed; review dialog-drag/test/upstream.test.mjs')
   assert.ok(height <= HEADER_BAND, 'Shortcuts header no longer fits the drag band')
@@ -77,7 +85,7 @@ test('the Shortcuts reference still uses the headless Modal with a header title'
 
 test('the Settings title row stays within the 64px drag header band', () => {
   const css = read('dsh-client-ui-settings-general/src/client/SettingsRoot.module.css')
-  const titleRule = css.match(/\.navTitle\s*\{([^}]*)\}/)?.[1] ?? ''
+  const titleRule = ruleOf(css, 'navTitle')
   const padding = titleRule.match(/padding:\s*(\d+)px\s+\d+px\s+(\d+)px\s+\d+px/)?.slice(1, 3).map(Number)
   const lineHeight = Number(titleRule.match(/line-height:\s*(\d+)px/)?.[1])
   assert.ok(padding?.length === 2, 'Settings title padding shape changed; review dialog-drag/test/upstream.test.mjs')
