@@ -121,11 +121,11 @@ function normalizeGitlabTransport(value) {
   return value === 'glab' ? 'glab' : 'remote'
 }
 
-async function discoveryDirs(projectDirs, current) {
+async function discoveryDirs(projectDirs, current, extra = []) {
   let known = []
   try { known = await projectDirs?.() ?? [] } catch {}
   const saved = (current.mcpImports ?? []).map((entry) => entry?.cwd).filter((cwd) => typeof cwd === 'string')
-  return [...new Set([...saved, ...known])]
+  return [...new Set([...saved, ...known, ...extra])]
 }
 
 export async function setupState({ runtimeDir, env = process.env, useKeyring, dshHome, projectDirs }) {
@@ -136,9 +136,12 @@ export async function setupState({ runtimeDir, env = process.env, useKeyring, ds
   // Providers whose key is already saved (names only; values never leave main).
   const savedProviders = settings.PROVIDERS.filter((p) => typeof legacy.refs[p.credential] === 'string' && legacy.refs[p.credential]).map((p) => p.id)
   const current = (await loadSettingsModule(runtimeDir)).readSettings(env)
-  const workspaces = await discoveryDirs(projectDirs, current)
   let discovery = { sessions: [], errors: [] }
   if (!current.setupDone) discovery = await (await loadSessionSourcesModule(runtimeDir)).discoverSessions({ env })
+  // First run has no DSH sessions yet, so the projects of sessions about to be
+  // imported also need their .mcp.json servers offered.
+  const sessionDirs = discovery.sessions.map((session) => session.cwd).filter((cwd) => typeof cwd === 'string' && cwd !== '')
+  const workspaces = await discoveryDirs(projectDirs, current, sessionDirs)
   const sourceNames = { 'claude-code': 'Claude Code', opencode: 'OpenCode' }
   const sessionSources = Object.entries(sourceNames).map(([source, label]) => ({
     source, label,
@@ -205,11 +208,16 @@ export async function applySetup(choice, { runtimeDir, env = process.env, useKey
     throw new Error('This needs a glab that still has `glab mcp serve`. Choose remote MCP instead, or install a compatible glab.')
   }
   // Consent covers the server as it is configured right now (its fingerprint).
-  const picked = new Set(Array.isArray(choice.mcpImports) ? choice.mcpImports.map((e) => `${typeof e === 'string' ? e : e?.name}\0${typeof e === 'object' ? (e.cwd ?? '') : ''}`) : [])
-  const workspaces = await discoveryDirs(projectDirs, current)
+  const requested = Array.isArray(choice.mcpImports) ? choice.mcpImports : []
+  const picked = new Set(requested.map((e) => `${typeof e === 'string' ? e : e?.name}\0${typeof e === 'object' ? (e.cwd ?? '') : ''}`))
+  const pickedDirs = requested.map((e) => (typeof e === 'object' ? e?.cwd : undefined)).filter((cwd) => typeof cwd === 'string' && cwd !== '')
+  const workspaces = await discoveryDirs(projectDirs, current, pickedDirs)
   const discovered = context.discoverMcpServers(env, [env.HOME || homedir(), ...workspaces])
   const found = new Set(discovered.map((s) => `${s.name}\0${s.cwd ?? ''}`))
-  const preserved = (current.mcpImports ?? []).filter((entry) => entry && typeof entry === 'object' && typeof entry.cwd === 'string' && !found.has(`${entry.name}\0${entry.cwd}`))
+  // Keep approvals only for project directories that are unavailable right now;
+  // a server removed from a directory that was scanned loses its approval.
+  const preserved = (current.mcpImports ?? []).filter((entry) => entry && typeof entry === 'object' && typeof entry.cwd === 'string'
+    && !found.has(`${entry.name}\0${entry.cwd}`) && !existsSync(entry.cwd))
   const mcpImports = [...preserved, ...discovered.filter((s) => picked.has(`${s.name}\0${s.cwd ?? ''}`) && !s.unsupported)
     .map((s) => ({ name: s.name, ...(s.cwd === undefined ? {} : { cwd: s.cwd }), fingerprint: context.fingerprint(s) }))]
   let sessionImportQueue

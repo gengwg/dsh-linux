@@ -607,7 +607,10 @@ if (!hasSingleInstanceLock) {
     createTray()
     if (needsSetup) {
       replacementMarker.mark()
-      await requestRecovery(recoveries)
+      if (await requestRecovery(recoveries) === 'cancelled') {
+        await quitRequests.request()
+        return
+      }
     } else await startMain()
     shellLog('shell ready')
     if (wantsOncall(process.argv)) startOncall()
