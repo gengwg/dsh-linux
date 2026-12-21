@@ -207,7 +207,7 @@ check('regenerate presets from upstream', () => {
   const r = sh(process.execPath, [join(work, 'bundle/scripts/gen-presets.mjs'), join(work, 'runtime'), join(work, 'bundle/generated/presets.patch.yml')])
   if (r.status !== 0) return { ok: false, detail: r.stderr.slice(-400) }
   // The generated presets and local packages go into their runtime copies too.
-  for (const name of ['dsh-linux-bundle', 'dsh-linux-plugins', 'dsh-session-nav']) rmSync(join(work, 'runtime/node_modules', name), { recursive: true, force: true })
+  for (const name of ['dsh-linux-bundle', 'dsh-linux-plugins', 'dsh-history-nav', 'dsh-session-nav']) rmSync(join(work, 'runtime/node_modules', name), { recursive: true, force: true })
   const s = npm(['install', '--install-links', '--ignore-scripts', '--no-audit', '--no-fund', '--loglevel=error'], { cwd: join(work, 'runtime') })
   if (s.status !== 0) return { ok: false, detail: s.stderr.slice(-300) }
   const p = sh(process.execPath, [join(work, 'scripts/patch-account-launcher.mjs'), join(work, 'runtime')], { cwd: work })
@@ -268,6 +268,13 @@ if (existsSync(guidesDir)) {
 
 const env = { ...process.env, DSH_LINUX_RUNTIME: join(work, 'runtime') }
 const nodeTest = (files, extra = {}) => sh(process.execPath, ['--test', '--test-concurrency=1', ...files], { cwd: work, env: { ...env, ...extra }, timeout: 1_800_000 })
+const tapResult = (r, emptyDetail) => {
+  const output = `${r.stdout}\n${r.stderr}`
+  const skipped = /^# skipped [1-9]/m.test(output)
+  const passed = Number((output.match(/^# pass (\d+)/m) ?? [])[1] ?? 0)
+  const ok = r.status === 0 && !skipped && passed > 0
+  return { ok, detail: ok ? undefined : tail(r) || emptyDetail }
+}
 
 check('plugin unit tests', () => {
   symlinkSync(join(work, 'runtime/node_modules'), join(work, 'plugins/node_modules'))
@@ -276,14 +283,15 @@ check('plugin unit tests', () => {
   return { ok: r.status === 0, detail: r.status === 0 ? undefined : tail(r) }
 })
 
+// TAP, because the counts are parsed: Node 24 picks the spec reporter even when piped.
 check('session navigation tests against the candidate', () => {
-  // TAP, because the counts below are parsed: Node 24 picks the spec reporter even when piped.
   const r = nodeTest(['--test-reporter=tap', 'session-nav/test/nav.test.mjs', 'session-nav/test/upstream.test.mjs'], { DSH_NODE_MODULES: join(work, 'runtime/node_modules') })
-  const output = `${r.stdout}\n${r.stderr}`
-  const skipped = /^# skipped [1-9]/m.test(output)
-  const passed = Number((output.match(/^# pass (\d+)/m) ?? [])[1] ?? 0)
-  const ok = r.status === 0 && !skipped && passed > 0
-  return { ok, detail: ok ? undefined : tail(r) || 'session-nav contract tests skipped or empty' }
+  return tapResult(r, 'session-nav contract tests skipped or empty')
+})
+
+check('history navigation tests against the candidate', () => {
+  const r = nodeTest(['--test-reporter=tap', 'history-nav/test/nav.test.mjs', 'history-nav/test/upstream.test.mjs'], { DSH_NODE_MODULES: join(work, 'runtime/node_modules') })
+  return tapResult(r, 'history-nav contract tests skipped or empty')
 })
 
 check('compatibility checker rejects a known-incompatible plugin', () => {
@@ -315,6 +323,18 @@ for (const entry of curated.plugins) {
   }
   const env = { DSH_LINUX_COMPAT_SPEC: spec }
   if (resolved.version) { env.DSH_LINUX_COMPAT_NAME = resolved.name; env.DSH_LINUX_COMPAT_VERSION = resolved.version }
+  if (entry.allowBuilds !== undefined) {
+    check(`curated plugin ${spec} allowBuilds`, () => {
+      const valid = typeof entry.source?.url === 'string' && entry.source.url.startsWith('https://')
+        && typeof entry.source?.commit === 'string' && /^[0-9a-f]{40}$/.test(entry.source.commit)
+        && Array.isArray(entry.allowBuilds)
+        && entry.allowBuilds.length > 0
+        && entry.allowBuilds.every((key) => typeof key === 'string' && key.startsWith(`${entry.package}@`))
+      if (!valid) throw new Error('allowBuilds is only for reviewed Git entries pinned to a full commit and must list "<package>@<key>" strings')
+      return { ok: true, detail: entry.allowBuilds.join(', ') }
+    })
+    env.DSH_LINUX_COMPAT_ALLOW_BUILDS = JSON.stringify(entry.allowBuilds)
+  }
   const r = nodeTest(['pipeline/test/compat.test.mjs'], env)
   const status = r.status === 0 ? 'compatible' : /refused by dsh preflight/.test(r.stdout + r.stderr) ? 'incompatible' : 'error'
   report.curated.push({ spec, status, ...(status === 'compatible' ? {} : { detail: tail(r) }) })

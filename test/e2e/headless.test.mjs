@@ -10,6 +10,7 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createServer } from 'node:http'
 import { startMockLlm, agentRequestForPrompt } from '../support/mock-llm.mjs'
 import { makeHome, runDsh, mockProviderPatch, vendorEngram, approveImports, runtimeDir, vendorBin, vendorGrafana, fakeClaudePlugins, fakeSsh } from '../support/dsh-env.mjs'
+import { keyringSeed } from '../support/keyring.mjs'
 
 const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-headless', 'dsh-linux-bundle', '@deepseek-ai/dsh-experimental-forge-bundle']
 const fixture = resolve(import.meta.dirname, '../support/mcp-fixture.mjs')
@@ -457,14 +458,7 @@ test('connectors: every Grafana tool marked read-only runs freely, every other o
 const haveKeyring = ['secret-tool', 'dbus-run-session', 'gnome-keyring-daemon'].every((b) => spawnSync('sh', ['-c', `command -v ${b}`]).status === 0)
 
 test('keyring: the provider key is read from the Secret Service, not a file', { skip: !haveKeyring }, async () => {
-  const seed = [
-    'mkdir -p "$XDG_DATA_HOME/keyrings"',
-    'printf "[keyring]\\ndisplay-name=Login\\nctime=0\\nmtime=0\\nlock-on-idle=false\\nlock-after=false\\n" > "$XDG_DATA_HOME/keyrings/login.keyring"',
-    'echo login > "$XDG_DATA_HOME/keyrings/default"',
-    'printf "" | gnome-keyring-daemon --unlock --components=secrets >/dev/null 2>&1',
-    'printf "%s" keyring-secret-value | secret-tool store --label=t app dsh-linux kind ref name MOCK_API_KEY',
-    'exec "$@"',
-  ].join('; ')
+  const seed = keyringSeed('printf "%s" keyring-secret-value | secret-tool store --label=t app dsh-linux kind ref name MOCK_API_KEY')
   const { h, results, requests } = await scenario({
     rules: [{ when: 'hello', reply: { text: 'HELLO' } }],
     wrap: ['dbus-run-session', '--', 'sh', '-c', seed, 'sh'],

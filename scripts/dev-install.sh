@@ -1,6 +1,7 @@
 #!/bin/sh
 # Copy the bundle and local plugins into runtime/, then regenerate presets from
-# that installed runtime. Run after changing bundle/, plugins/ or session-nav/.
+# that installed runtime. Run after changing bundle/, plugins/, history-nav/ or
+# session-nav/.
 set -eu
 # Run as `npm run build`'s prebuild, npm passes a user .npmrc allow-scripts on
 # as npm_config_allow_scripts, which npm 11 rejects in the nested install below
@@ -9,7 +10,7 @@ unset npm_config_allow_scripts
 cd "$(dirname "$0")/.."
 cd runtime
 # npm treats an unchanged version as up to date; drop the copies to refresh them.
-rm -rf node_modules/dsh-linux-bundle node_modules/dsh-linux-plugins node_modules/dsh-session-nav
+rm -rf node_modules/dsh-linux-bundle node_modules/dsh-linux-plugins node_modules/dsh-history-nav node_modules/dsh-session-nav
 npm install --install-links --ignore-scripts --no-audit --no-fund --loglevel=error
 cd ..
 node bundle/scripts/gen-presets.mjs runtime bundle/generated/presets.patch.yml

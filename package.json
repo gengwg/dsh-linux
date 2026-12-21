@@ -2,11 +2,11 @@
   "name": "dsh-linux-repo",
   "private": true,
   "description": "DSH for Linux: repo scripts. The shipped pieces are shell/, bundle/, plugins/ and runtime/.",
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "scripts": {
     "setup": "./scripts/setup.sh",
     "test": "npm run test:unit && npm run test:e2e && npm run test:pipeline",
-    "test:unit": "npm --prefix plugins test && DSH_NODE_MODULES=\"$PWD/runtime/node_modules\" npm --prefix session-nav test && node --test shell/test/*.test.js bundle/test/*.test.js",
+    "test:unit": "npm --prefix plugins test && DSH_NODE_MODULES=\"$PWD/runtime/node_modules\" npm --prefix history-nav test && DSH_NODE_MODULES=\"$PWD/runtime/node_modules\" npm --prefix session-nav test && node --test shell/test/*.test.js bundle/test/*.test.js",
     "test:e2e": "node --test --test-concurrency=1 --test-timeout=300000 ${E2E_SHARD:+--test-shard=$E2E_SHARD} test/e2e/*.test.mjs",
     "test:pipeline": "node --test --test-concurrency=1 --test-timeout=900000 pipeline/test/*.test.mjs",
     "test:ubuntu": "test/container/run-in-ubuntu.sh ubuntu:26.04 && test/container/run-in-ubuntu.sh ubuntu:24.04",

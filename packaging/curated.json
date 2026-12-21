@@ -70,6 +70,24 @@
       "repository": "https://github.com/gengwg/dsh-kubectl-guard",
       "engines": { "dsh": ">=0.3.0-rc.1 <0.4.0-0" },
       "publishTimestamp": 1795117048
+    },
+    {
+      "package": "dsh-advisor",
+      "version": "0.8.2",
+      "kind": "bundle",
+      "publisher": "omdsh-dev (https://github.com/omdsh-dev)",
+      "license": "MIT",
+      "required": false,
+      "why": "Per-session independent reviewer model for dsh sessions: reviews each stepped turn and injects severity-ranked advice (nit/concern/blocker) into the conversation, plus optional next-prompt suggestions. Reviewed at 0.8.2, pinned to its tag commit. The tag has no built lib/ and runs prepare: pnpm build; that build script (tsc + esbuild) is allow-listed only for this exact Git package and commit, and Discover asks the user to approve it. The build output matches the npm 0.8.2 tarball except CSS-module class-name hashes. Runs with full host rights, sends transcript text to the configured reviewer model, and writes metadata-only delivery records under $DSH_HOME/state/advisor/journal. Off until enabled; inert until provider and model are configured.",
+      "description": "A second reviewer model for DSH sessions. It reviews each turn and injects nit/concern/blocker advice into the conversation (concern and blocker can steer the main agent), with optional next-prompt suggestions. Requires a provider and model, and does nothing until configured. Community plugin; off until enabled and runs with your full user rights. It sends transcript text to the reviewer model you choose and writes metadata-only delivery records under ~/.dsh/state/advisor/journal.",
+      "source": { "url": "https://github.com/omdsh-dev/dsh-advisor", "commit": "af0d17ceec331c6441f3085b0b378732470d57ea" },
+      "allowBuilds": ["dsh-advisor@https://codeload.github.com/omdsh-dev/dsh-advisor/tar.gz/af0d17ceec331c6441f3085b0b378732470d57ea"],
+      "title": "Advisor",
+      "author": "omdsh-dev (https://github.com/omdsh-dev)",
+      "homepage": "https://github.com/omdsh-dev/dsh-advisor#readme",
+      "repository": "https://github.com/omdsh-dev/dsh-advisor",
+      "engines": { "dsh": ">=0.3.0-rc.3 <0.4.0-0" },
+      "publishTimestamp": 1797440471
     }
   ]
 }
