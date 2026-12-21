@@ -8,7 +8,6 @@ import { patchOpenRouterModels } from '../../scripts/patch-openrouter-models.mjs
 const CATALOG = 'node_modules/@earendil-works/pi-ai/dist/providers/data/openrouter.json'
 const SOURCE = 'chat:deepseek/deepseek-v4.1-flash-1017'
 const TARGET = 'chat:deepseek/deepseek-v4.1-flash-1214'
-const MESSAGE = /existing chat:deepseek\/deepseek-v4\.1-flash-1214 entry differs from the expected 1214 metadata/
 
 // A minimal catalog, so the test needs no installed runtime.
 const FIXTURE = {
@@ -74,24 +73,24 @@ test('OpenRouter 1214 patch writes exact metadata and is idempotent', (t) => {
   })
 })
 
-test('OpenRouter 1214 patch rejects a stale or unrecognized existing entry', (t) => {
-  const { runtime, target } = stage(t)
+test('OpenRouter 1214 patch keeps an upstream-provided entry unchanged', (t) => {
+  const catalog = structuredClone(FIXTURE)
+  catalog['openai-completions'][TARGET] = {
+    id: 'deepseek/deepseek-v4.1-flash-1214',
+    name: 'DeepSeek: DeepSeek V4.1 Flash 1214',
+    api: 'openai-completions',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    reasoning: true,
+    input: ['text', 'image'],
+    cost: { input: 0.034, output: 0.6, cacheRead: 0.0165, cacheWrite: 0 },
+    contextWindow: 1048576,
+    maxTokens: 943718,
+    thinkingLevelMap: { off: 'none', low: 'low', high: 'high', max: 'max' },
+  }
+  const { runtime, target } = stage(t, catalog)
+  const before = readFileSync(target, 'utf8')
   patchOpenRouterModels(runtime)
-  const catalog = JSON.parse(readFileSync(target, 'utf8'))
-  catalog['openai-completions'][TARGET].maxTokens = 1
-  writeFileSync(target, JSON.stringify(catalog))
-  assert.throws(() => patchOpenRouterModels(runtime), MESSAGE)
-  assert.equal(entry(target).maxTokens, 1, 'a rejected existing entry is not overwritten')
-})
-
-test('OpenRouter 1214 patch validates cloned compatibility metadata', (t) => {
-  const { runtime, target } = stage(t)
-  patchOpenRouterModels(runtime)
-  const catalog = JSON.parse(readFileSync(target, 'utf8'))
-  catalog['openai-completions'][TARGET].compat.thinkingFormat = 'stale'
-  writeFileSync(target, JSON.stringify(catalog))
-  assert.throws(() => patchOpenRouterModels(runtime), MESSAGE)
-  assert.equal(entry(target).compat.thinkingFormat, 'stale', 'a rejected compatibility override is not overwritten')
+  assert.equal(readFileSync(target, 'utf8'), before)
 })
 
 test('OpenRouter 1214 patch rejects a source entry of an unexpected shape', (t) => {

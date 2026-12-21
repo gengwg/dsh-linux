@@ -1,8 +1,6 @@
 import { readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { isDeepStrictEqual } from 'node:util'
-
 const CATALOG = 'node_modules/@earendil-works/pi-ai/dist/providers/data/openrouter.json'
 const SOURCE = 'chat:deepseek/deepseek-v4.1-flash-1017'
 const TARGET = 'chat:deepseek/deepseek-v4.1-flash-1214'
@@ -21,6 +19,9 @@ export function patchOpenRouterModels(runtimeRoot) {
   const catalog = JSON.parse(raw)
   const models = catalog['openai-completions']
   if (!models || typeof models !== 'object' || Array.isArray(models)) throw new Error(`${CATALOG}: openai-completions catalog is missing`)
+  // The shipped catalog is the source of truth; pi-ai 1.11.0 added 1214 itself.
+  // Leave an existing entry, upstream or locally patched, exactly as it is.
+  if (Object.hasOwn(models, TARGET)) return
   const source = models[SOURCE]
   if (!source || typeof source !== 'object') throw new Error(`${CATALOG}: ${SOURCE} source entry is missing`)
   const valid = typeof source.api === 'string' && typeof source.baseUrl === 'string' && Number.isFinite(source.contextWindow)
@@ -33,13 +34,6 @@ export function patchOpenRouterModels(runtimeRoot) {
     name: 'DeepSeek: DeepSeek V4.1 Flash 1214',
     cost: { input: 0.15, output: 0.6, cacheRead: 0.003, cacheWrite: 0 },
     maxTokens: 393216,
-  }
-  // Never silently retain a stale local patch or overwrite an unrecognized upstream entry.
-  if (Object.hasOwn(models, TARGET)) {
-    if (!isDeepStrictEqual(models[TARGET], expected)) {
-      throw new Error(`${CATALOG}: existing ${TARGET} entry differs from the expected 1214 metadata`)
-    }
-    return
   }
   models[TARGET] = expected
   // Rename so a failed write cannot leave the shared catalog truncated.
