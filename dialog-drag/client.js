@@ -53,6 +53,21 @@ window.__ModuleLoader__.load({
         return state
       }
 
+      function pruneDetached() {
+        for (const dialog of tracked) {
+          if (!dialog.isConnected) {
+            dialog.style.translate = ''
+            dialog.style.cursor = ''
+            dialog.style.userSelect = ''
+            tracked.delete(dialog)
+            offsets.delete(dialog)
+          }
+        }
+        for (const dialog of hovered) {
+          if (!dialog.isConnected) hovered.delete(dialog)
+        }
+      }
+
       function baseRect(dialog, state) {
         const rect = dialog.getBoundingClientRect()
         return {
@@ -80,12 +95,11 @@ window.__ModuleLoader__.load({
         return false
       }
 
-      function dragSurface(target, dialog, event, checkScroll = true) {
+      function inHeaderBand(target, dialog, event) {
         const rect = dialog.getBoundingClientRect()
         if (event.clientX < rect.left || event.clientX > rect.right) return false
         if (event.clientY < rect.top || event.clientY > rect.top + HEADER_HEIGHT) return false
         if (target.closest(INTERACTIVE) !== null) return false
-        if (checkScroll && scrollsInside(target, dialog)) return false
         const state = offsets.get(dialog)
         const dx = state?.dx ?? 0
         const dy = state?.dy ?? 0
@@ -124,12 +138,13 @@ window.__ModuleLoader__.load({
       }
 
       function onResize() {
+        pruneDetached()
         for (const dialog of document.querySelectorAll(DIALOG)) clampDialog(dialog)
       }
 
       function startDrag(dialog, event) {
+        pruneDetached()
         const state = stateFor(dialog)
-        const base = baseRect(dialog, state)
         const pointerId = event.pointerId
         const startX = event.clientX
         const startY = event.clientY
@@ -167,8 +182,15 @@ window.__ModuleLoader__.load({
         }
         const onMove = moveEvent => {
           if (moveEvent.pointerId !== pointerId) return
-          state.dx = clampAxis(base.left, base.width, startDx + moveEvent.clientX - startX, window.innerWidth)
-          state.dy = clampAxis(base.top, base.height, startDy + moveEvent.clientY - startY, window.innerHeight)
+          if (!dialog.isConnected) {
+            finish()
+            return
+          }
+          const rect = dialog.getBoundingClientRect()
+          const left = rect.left - state.dx
+          const top = rect.top - state.dy
+          state.dx = clampAxis(left, rect.width, startDx + moveEvent.clientX - startX, window.innerWidth)
+          state.dy = clampAxis(top, rect.height, startDy + moveEvent.clientY - startY, window.innerHeight)
           applyOffset(dialog, state)
         }
         const finish = endEvent => {
@@ -187,6 +209,11 @@ window.__ModuleLoader__.load({
             }
           }
           restoreDragStyles()
+          if (!dialog.isConnected) {
+            dialog.style.translate = ''
+            tracked.delete(dialog)
+            offsets.delete(dialog)
+          }
         }
         const controller = { dialog, finish }
         active = controller
@@ -213,20 +240,20 @@ window.__ModuleLoader__.load({
         if (target === null || target === undefined || typeof target.closest !== 'function') return
         const dialog = target.closest(DIALOG)
         if (dialog === null) return
-        if (!dragSurface(target, dialog, event)) return
+        if (!inHeaderBand(target, dialog, event) || scrollsInside(target, dialog)) return
         event.preventDefault()
         startDrag(dialog, event)
       }
 
       function onPointerOver(event) {
+        pruneDetached()
         const target = event.target
-        const dialog = target !== null && target !== undefined && typeof target.closest === 'function'
-          ? target.closest(DIALOG)
-          : null
+        let dialog = null
+        if (target && typeof target.closest === 'function') dialog = target.closest(DIALOG)
         clearHoverCursors(dialog)
         if (dialog === null) return
         if (active !== null && active.dialog === dialog) return
-        setHoverCursor(dialog, dragSurface(target, dialog, event, false))
+        setHoverCursor(dialog, inHeaderBand(target, dialog, event))
       }
 
       ctx.effect(() => {

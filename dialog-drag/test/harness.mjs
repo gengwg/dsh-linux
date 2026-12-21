@@ -127,6 +127,7 @@ export class FakeDocument {
   }
 
   querySelectorAll(selector) {
+    // client.js only queries DIALOG on document; fail loudly if that changes.
     if (selector !== '[role="dialog"][aria-modal="true"]') throw new Error(`unexpected selector: ${selector}`)
     return this.dialogs.filter((dialog) => dialog.isConnected)
   }

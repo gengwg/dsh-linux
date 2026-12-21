@@ -16,7 +16,7 @@ test('package, host, client, and bundle patch share the plugin name', () => {
   assert.ok(patch.includes(`name: ${pkg.name}`), 'bundle patch name matches package.json')
 })
 
-test('declares its module name, no injected services, and stable selectors', () => {
+test('declares its module name, no injected services, and exposes selectors and constants', () => {
   const window = { addEventListener() {}, removeEventListener() {} }
   const { id, exports } = loadClient(window, { document: {} })
   assert.equal(id, 'dsh-dialog-drag')
