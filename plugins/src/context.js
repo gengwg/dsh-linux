@@ -5,9 +5,9 @@
 // name from the user's own selection, because a server config often carries
 // tokens and grants the agent new reach.
 import { createHash } from 'node:crypto'
-import { readFileSync, existsSync } from 'node:fs'
+import { readFileSync, existsSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import { resolveDshHome, resolveAgentsHome } from '@deepseek-ai/dsh-home-paths'
 import z from '@deepseek-ai/schemastery'
 import * as McpClient from '@deepseek-ai/dsh-mcp-client'
@@ -71,6 +71,8 @@ export function discoverMcpServers(env = process.env, cwd = process.cwd()) {
   const claudeJson = readJson(join(home, '.claude.json'))
   fromClaudeShape(claudeJson?.mcpServers, '~/.claude.json')
   for (const directory of new Set(Array.isArray(cwd) ? cwd : [cwd])) {
+    if (typeof directory !== 'string' || !isAbsolute(directory)) continue
+    try { if (!statSync(directory).isDirectory()) continue } catch { continue }
     fromClaudeShape(readJson(join(directory, '.mcp.json'))?.mcpServers, '.mcp.json', directory)
   }
   for (const file of ['opencode.json', 'opencode.jsonc']) {
