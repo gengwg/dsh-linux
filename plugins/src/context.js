@@ -329,7 +329,11 @@ export async function apply(ctx, config) {
       try {
         control.signal.throwIfAborted()
         const cwd = agent.session.header.cwd
-        if (typeof cwd !== 'string') { off(); projectReady.add(agent); return }
+        if (typeof cwd !== 'string') {
+          off()
+          projectReady.add(agent)
+          return
+        }
         const found = discoverMcpServers(process.env, cwd).filter((server) => server.source === '.mcp.json')
         const selected = selectImports(found, settings.mcpImports, reserved)
         const forks = await start(agent.ctx, selected, control.signal)

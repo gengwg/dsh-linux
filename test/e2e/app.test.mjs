@@ -71,20 +71,27 @@ test('app: chat in a workspace, sandboxed command runs, connector write waits fo
       inspector.close()
     }
     const setup = await app.attach((u) => u.endsWith('/ui/setup.html'))
-    await setup.waitFor(`[...document.querySelectorAll('#mcp input')].some((box) => box.value === 'fixture')`, { what: 'the project MCP import offered through Keys and connectors' })
+    await setup.waitFor(`[...document.querySelectorAll('#mcp input')].some((box) => box.dataset.name === 'fixture')`, { what: 'the project MCP import offered through Keys and connectors' })
     assert.equal(await setup.evaluate(`document.querySelector('#mcp input').checked`), false)
     await setup.evaluate(`document.querySelector('#mcp input').click()`)
     assert.equal(await setup.evaluate(`document.querySelector('#mcp input').checked`), true)
     assert.deepEqual(await setup.evaluate('chosenImports()'), [{ name: 'fixture', cwd: join(h.home, 'proj') }])
-    await setup.evaluate(`document.getElementById('skip').click()`)
+    // The setup window closes as soon as the save completes, sometimes before this reply arrives.
+    await setup.evaluate(`document.getElementById('skip').click()`).catch(() => {})
     let saved
+    let lastError
     for (const deadline = Date.now() + 10_000; Date.now() < deadline;) {
-      saved = JSON.parse(readFileSync(join(h.home, '.config/dsh-linux/settings.json'), 'utf8'))
-      if (Array.isArray(saved.mcpImports)) break
+      try {
+        saved = JSON.parse(readFileSync(join(h.home, '.config/dsh-linux/settings.json'), 'utf8'))
+        lastError = undefined
+        if (Array.isArray(saved.mcpImports)) break
+      } catch (error) {
+        lastError = error
+      }
       await new Promise((resolve) => setTimeout(resolve, 100))
     }
-    assert.ok(Array.isArray(saved.mcpImports), `settings after setup: ${JSON.stringify(saved)}`)
-    const setupError = await setup.evaluate(`document.getElementById('error').textContent`).catch((error) => error.message)
+    assert.ok(Array.isArray(saved?.mcpImports), `settings after setup: ${JSON.stringify(saved)}${lastError ? ` (${lastError.message})` : ''}`)
+    const setupError = await setup.evaluate(`document.getElementById('error').textContent`).catch((error) => `setup inspect failed: ${error.message}`)
     assert.deepEqual(saved.mcpImports, await approveImports(h, ['fixture'], join(h.home, 'proj')), `${setupError}\n${app.output().slice(-4000)}`)
     await app.kill()
     app = await launchApp({ env, command: appCommand, persistentDisplay: !!appCommand })

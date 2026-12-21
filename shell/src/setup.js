@@ -123,7 +123,9 @@ function normalizeGitlabTransport(value) {
 
 async function discoveryDirs(projectDirs, current, extra = []) {
   let known = []
-  try { known = await projectDirs?.() ?? [] } catch {}
+  try { known = await projectDirs?.() ?? [] } catch (error) {
+    console.warn('dsh-linux setup: could not list project directories:', error instanceof Error ? error.message : String(error))
+  }
   const saved = (current.mcpImports ?? []).map((entry) => entry?.cwd).filter((cwd) => typeof cwd === 'string')
   return [...new Set([...saved, ...known, ...extra])]
 }
