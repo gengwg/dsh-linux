@@ -93,6 +93,18 @@ test('OpenRouter 1214 patch keeps an upstream-provided entry unchanged', (t) => 
   assert.equal(readFileSync(target, 'utf8'), before)
 })
 
+test('OpenRouter 1214 patch keeps a stale existing entry unchanged and reports it', (t) => {
+  const { runtime, target } = stage(t)
+  assert.equal(patchOpenRouterModels(runtime), true)
+  const catalog = JSON.parse(readFileSync(target, 'utf8'))
+  catalog['openai-completions'][TARGET].maxTokens = 1
+  catalog['openai-completions'][TARGET].cost.input = 9
+  writeFileSync(target, JSON.stringify(catalog))
+  const stale = readFileSync(target, 'utf8')
+  assert.equal(patchOpenRouterModels(runtime), false)
+  assert.equal(readFileSync(target, 'utf8'), stale, 'an existing entry is never overwritten')
+})
+
 test('OpenRouter 1214 patch rejects a source entry of an unexpected shape', (t) => {
   const broken = structuredClone(FIXTURE)
   delete broken['openai-completions'][SOURCE].input
