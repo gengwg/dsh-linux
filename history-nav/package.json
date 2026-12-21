@@ -16,7 +16,7 @@
     "LICENSE",
     "README.md"
   ],
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "scripts": {
     "test": "test -d ../runtime/node_modules || (echo 'runtime/node_modules is missing; run ./scripts/dev-install.sh first' >&2; exit 1); DSH_NODE_MODULES=${DSH_NODE_MODULES:-../runtime/node_modules} node --test test/*.test.mjs"
   },

@@ -4,7 +4,7 @@
   "private": true,
   "description": "The DSH Linux client's default composition: Build/Review/Debug modes, shared memory, context from other coding agents, connector approvals, keyring credentials.",
   "type": "module",
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "files": [
     "cordis.patch.yml",
     "generated"
