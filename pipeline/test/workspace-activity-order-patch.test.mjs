@@ -15,6 +15,14 @@ function restorePristine(runtime) {
   rmSync(join(packageRoot, 'src/client/workspace-recency.js'), { force: true })
   const browser = join(packageRoot, 'src/client/rows/WorkspaceBrowser.tsx')
   let source = readFileSync(browser, 'utf8')
+  // Later local patches (Session moves, folded Workspace pending states) run
+  // after this test's patch; strip their additions so the activity patch sees
+  // the same pre-activity Workspace browser state.
+  for (const [after, before] of [
+    ['      workspaceParents: parents,\n', ''],
+    ['    [list, workspaces, rowState, statuses, expandedGroups, parents, ungroupedSessionIds],',
+      '    [list, workspaces, rowState, statuses, expandedGroups, ungroupedSessionIds],'],
+  ]) source = source.replace(after, before)
   for (const [after, before] of [
     ["import { orderWorkspacesByRecency } from '../workspace-recency.js'\n", ''],
     ["import { applyWorkspaceOrder, orderWorkspacesByRecency, workspaceOrderAfterDrop } from '../workspace-recency.js'\n", ''],
@@ -31,6 +39,19 @@ function restorePristine(runtime) {
 
   const bundle = join(packageRoot, 'lib/client.js')
   let text = readFileSync(bundle, 'utf8')
+  for (const [after, before] of [
+    ['const groups=(0,react.useMemo)(()=>deriveGroups(list,workspaces,rowState,statuses,{expandedGroups,ungroupedOrder:ungroupedSessionIds,workspaceParents:parents}),[list,workspaces,rowState,statuses,expandedGroups,parents,ungroupedSessionIds]);',
+      'const groups=(0,react.useMemo)(()=>deriveGroups(list,workspaces,rowState,statuses,{expandedGroups,ungroupedOrder:ungroupedSessionIds}),[list,workspaces,rowState,statuses,expandedGroups,ungroupedSessionIds]);'],
+    ['const PENDING_INTERACTION_RANK={approval:0,"plan-review":1,question:2};function strongerPendingInteraction(current,next){if(current===void 0)return next;if(next===void 0)return current;return PENDING_INTERACTION_RANK[next]<PENDING_INTERACTION_RANK[current]?next:current}function groupPendingInteraction(members,statuses,archived){let pending;for(const session of members){if(archived.has(session.id))continue;const kind=visiblePendingKind(statuses.get(session.id)?.pendingInteraction?.kind);if(kind!==void 0)pending=strongerPendingInteraction(pending,kind)}return pending}', ''],
+    ['function deriveGroups(list,workspaces,rowState,statuses,view){const archived=new Set(rowState.archivedSessionIds);const pinned=new Set(rowState.pinnedSessionIds);const expandedGroups=new Set(view.expandedGroups);const current=currentRowSessionId(list);const currentGroup=current===void 0?void 0:owningGroupKey(workspaces,current);const groups=[];for(const g of groupByWorkspace(list,workspaces,archived,rowState.archivedFilter,view.ungroupedOrder)){const expanded=expandedGroups.has(g.key);const members=sectionMembers(g.sessions,pinned,archived);const pendingInteraction=groupPendingInteraction(members,statuses,archived);groups.push({key:g.key,workspaceId:g.workspaceId,cwd:g.cwd,createdAt:g.createdAt,label:g.label,sessionCount:g.sessions.length,expanded,containsCurrent:g.key===currentGroup,...pendingInteraction===void 0?{}:{pendingInteraction},sessions:expanded?members.map(session=>sessionNode(session,list,statuses,pinned,archived)):[]})}if(view.workspaceParents!==void 0){const byKey=new Map(groups.map(group=>[group.key,group]));for(const group of groups){if(group.pendingInteraction===void 0)continue;const seen=new Set([group.key]);let pending=group.pendingInteraction;for(let owner=view.workspaceParents.get(group.key);owner!==void 0&&!seen.has(owner);owner=view.workspaceParents.get(owner)){seen.add(owner);const parent=byKey.get(owner);if(parent===void 0)continue;pending=strongerPendingInteraction(parent.pendingInteraction,pending);if(pending===void 0)break;parent.pendingInteraction=pending}}}return groups}',
+      'function deriveGroups(list,workspaces,rowState,statuses,view){const archived=new Set(rowState.archivedSessionIds);const pinned=new Set(rowState.pinnedSessionIds);const expandedGroups=new Set(view.expandedGroups);const current=currentRowSessionId(list);const currentGroup=current===void 0?void 0:owningGroupKey(workspaces,current);const groups=[];for(const g of groupByWorkspace(list,workspaces,archived,rowState.archivedFilter,view.ungroupedOrder)){const expanded=expandedGroups.has(g.key);groups.push({key:g.key,workspaceId:g.workspaceId,cwd:g.cwd,createdAt:g.createdAt,label:g.label,sessionCount:g.sessions.length,expanded,containsCurrent:g.key===currentGroup,sessions:expanded?sectionMembers(g.sessions,pinned,archived).map(session=>sessionNode(session,list,statuses,pinned,archived)):[]})}return groups}'],
+    ['function pendingStatus(kind,t){switch(kind){case`approval`:return{state:`warning`,label:t(`status.waitingApproval`),trailingLabel:t(`status.compact.approval`)};case`plan-review`:return{state:`warning`,label:t(`status.planReview`),trailingLabel:t(`status.compact.planReview`)};case`question`:return{state:`warning`,label:t(`status.waitingAnswer`),trailingLabel:t(`status.compact.answer`)};default:return assertNever(kind)}}', ''],
+    ['const pending=node.pendingInteraction===void 0?void 0:pendingStatus(node.pendingInteraction,t);const completion=',
+      'let pending;switch(node.pendingInteraction){case`approval`:pending={state:`warning`,label:t(`status.waitingApproval`),trailingLabel:t(`status.compact.approval`)};break;case`plan-review`:pending={state:`warning`,label:t(`status.planReview`),trailingLabel:t(`status.compact.planReview`)};break;case`question`:pending={state:`warning`,label:t(`status.waitingAnswer`),trailingLabel:t(`status.compact.answer`)};break;case void 0:break;default:return assertNever(node.pendingInteraction)}const completion='],
+    ['const active=containsCurrentDescendant||group.expanded&&group.containsCurrent;const pending=!row.expanded&&row.pendingInteraction!==void 0?pendingStatus(row.pendingInteraction,t):void 0;const menuOpener=',
+      'const active=containsCurrentDescendant||group.expanded&&group.containsCurrent;const menuOpener='],
+    ['pending!==void 0&&(0,react_jsx_runtime.jsxs)(`span`,{className:Rows_module_css_default.rowResting,role:`img`,"aria-label":pending.label,title:pending.label,children:[(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.StateDot,{state:pending.state}),(0,react_jsx_runtime.jsx)(`span`,{className:Rows_module_css_default.time,children:pending.trailingLabel})]}),', ''],
+  ]) text = text.replace(after, before)
   const helperStart = text.indexOf('}function orderWorkspacesByRecency(')
   if (helperStart >= 0) {
     const helperEnd = text.indexOf('function reconcileManualOrder(', helperStart)
