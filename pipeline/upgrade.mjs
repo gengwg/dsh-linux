@@ -207,7 +207,7 @@ check('regenerate presets from upstream', () => {
   const r = sh(process.execPath, [join(work, 'bundle/scripts/gen-presets.mjs'), join(work, 'runtime'), join(work, 'bundle/generated/presets.patch.yml')])
   if (r.status !== 0) return { ok: false, detail: r.stderr.slice(-400) }
   // The generated presets and local packages go into their runtime copies too.
-  for (const name of ['dsh-linux-bundle', 'dsh-linux-plugins', 'dsh-history-nav', 'dsh-session-nav']) rmSync(join(work, 'runtime/node_modules', name), { recursive: true, force: true })
+  for (const name of ['dsh-linux-bundle', 'dsh-linux-plugins', 'dsh-history-nav', 'dsh-session-nav', 'dsh-dialog-drag']) rmSync(join(work, 'runtime/node_modules', name), { recursive: true, force: true })
   const s = npm(['install', '--install-links', '--ignore-scripts', '--no-audit', '--no-fund', '--loglevel=error'], { cwd: join(work, 'runtime') })
   if (s.status !== 0) return { ok: false, detail: s.stderr.slice(-300) }
   const p = sh(process.execPath, [join(work, 'scripts/patch-account-launcher.mjs'), join(work, 'runtime')], { cwd: work })
@@ -294,6 +294,11 @@ check('session navigation tests against the candidate', () => {
 check('history navigation tests against the candidate', () => {
   const r = nodeTest(['--test-reporter=tap', 'history-nav/test/nav.test.mjs', 'history-nav/test/upstream.test.mjs'], { DSH_NODE_MODULES: join(work, 'runtime/node_modules') })
   return tapResult(r, 'history-nav contract tests skipped or empty')
+})
+
+check('dialog dragging tests against the candidate', () => {
+  const r = nodeTest(['--test-reporter=tap', 'dialog-drag/test/nav.test.mjs', 'dialog-drag/test/upstream.test.mjs'], { DSH_NODE_MODULES: join(work, 'runtime/node_modules') })
+  return tapResult(r, 'dialog-drag contract tests skipped or empty')
 })
 
 check('compatibility checker rejects a known-incompatible plugin', () => {
