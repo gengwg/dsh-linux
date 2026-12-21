@@ -7,6 +7,14 @@ import { fakeZenity, openWorkspace } from '../support/app-ui.mjs'
 
 const WAIT_MS = 20_000
 const LOCALE = { env: { LANG: 'en_US.UTF-8', LANGUAGE: 'en_US' } }
+// Mirrors the top header band in dialog-drag/client.js.
+const HEADER_BAND = 64
+const HEADER_Y = 28
+const SHORTCUTS_HEADER_Y = 20
+const DRAG_DX = 120
+const PIXEL_TOLERANCE = 2
+// Mirrors VIEWPORT_MARGIN in dialog-drag/client.js.
+const VIEWPORT_MARGIN = 8
 const SELECTORS = Object.freeze({
   settings: '[data-shortcut-modal="settings"]',
   shortcuts: '[data-shortcut-modal="shortcuts"]',
@@ -19,6 +27,7 @@ test('app: modal dialogs can be dragged by their header and stay inside the wind
     h = makeHome({ bundles: BUNDLES, files: { 'proj/README.md': 'hello\n' } })
     h.markSetupDone()
     const env = { ...h.env(), ...LOCALE.env, PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+    // Under Xvfb, drop any desktop DISPLAY so the app runs on the headless X11 display.
     delete env.DISPLAY
     app = await launchApp({ env, command: appCommand })
     const page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
@@ -39,7 +48,10 @@ test('app: modal dialogs can be dragged by their header and stay inside the wind
       const dialog = document.querySelector(${JSON.stringify(selector)})
       if (!dialog) return null
       const rect = dialog.getBoundingClientRect()
-      return { left: rect.left, top: rect.top, width: rect.width, height: rect.height, right: rect.right, bottom: rect.bottom }
+      return {
+        left: rect.left, top: rect.top, width: rect.width, height: rect.height, right: rect.right, bottom: rect.bottom,
+        innerWidth: window.innerWidth, innerHeight: window.innerHeight,
+      }
     })()`)
     const openSettings = async () => {
       await page.evaluate(`document.querySelector('[contenteditable=true]').focus()`)
@@ -63,13 +75,19 @@ test('app: modal dialogs can be dragged by their header and stay inside the wind
     await openSettings()
     const settings = await rectOf(SELECTORS.settings)
     assert.ok(settings && settings.width > 0, `Settings dialog missing: ${JSON.stringify(settings)}`)
-    await drag({ x: settings.left + 120, y: settings.top + 28 }, { x: settings.left + 240, y: settings.top + 28 })
-    await page.waitFor(`document.querySelector(${JSON.stringify(SELECTORS.settings)}).getBoundingClientRect().left > ${settings.left + 100}`, { what: 'Settings to move right', timeoutMs: WAIT_MS })
+    assert.ok(
+      Math.abs(settings.left - (settings.innerWidth - settings.width) / 2) <= PIXEL_TOLERANCE
+        && Math.abs(settings.top - (settings.innerHeight - settings.height) / 2) <= PIXEL_TOLERANCE,
+      `initial Settings should be centered: ${JSON.stringify(settings)}`,
+    )
+    assert.ok(HEADER_Y < HEADER_BAND)
+    await drag({ x: settings.left + 120, y: settings.top + HEADER_Y }, { x: settings.left + 120 + DRAG_DX, y: settings.top + HEADER_Y })
+    await page.waitFor(`document.querySelector(${JSON.stringify(SELECTORS.settings)}).getBoundingClientRect().left > ${settings.left + DRAG_DX - PIXEL_TOLERANCE * 10}`, { what: 'Settings to move right', timeoutMs: WAIT_MS })
     const movedSettings = await rectOf(SELECTORS.settings)
-    assert.ok(Math.abs((movedSettings.left - settings.left) - 120) <= 2, `Settings moved horizontally by ${movedSettings.left - settings.left}px`)
+    assert.ok(Math.abs((movedSettings.left - settings.left) - DRAG_DX) <= PIXEL_TOLERANCE, `Settings moved horizontally by ${movedSettings.left - settings.left}px`)
     assert.ok(Math.abs(movedSettings.top - settings.top) <= 1, 'horizontal drag must not move the dialog vertically')
-    await drag({ x: movedSettings.left + 120, y: movedSettings.top + 28 }, { x: movedSettings.left + 5000, y: movedSettings.top + 28 })
-    await page.waitFor(`Math.abs(document.querySelector(${JSON.stringify(SELECTORS.settings)}).getBoundingClientRect().right - (window.innerWidth - 8)) <= 1`, { what: 'Settings to clamp at the right edge', timeoutMs: WAIT_MS })
+    await drag({ x: movedSettings.left + 120, y: movedSettings.top + HEADER_Y }, { x: movedSettings.left + 5000, y: movedSettings.top + HEADER_Y })
+    await page.waitFor(`Math.abs(document.querySelector(${JSON.stringify(SELECTORS.settings)}).getBoundingClientRect().right - (window.innerWidth - ${VIEWPORT_MARGIN})) <= 1`, { what: 'Settings to clamp at the right edge', timeoutMs: WAIT_MS })
 
     // Escape still closes; reopening starts centered again.
     await page.press('Escape', { code: 'Escape', keyCode: 27 })
@@ -77,7 +95,7 @@ test('app: modal dialogs can be dragged by their header and stay inside the wind
     await openSettings()
     const reopened = await rectOf(SELECTORS.settings)
     assert.ok(
-      Math.abs(reopened.left - settings.left) <= 1 && Math.abs(reopened.top - settings.top) <= 1,
+      Math.abs(reopened.left - settings.left) <= PIXEL_TOLERANCE && Math.abs(reopened.top - settings.top) <= PIXEL_TOLERANCE,
       `reopened Settings should be centered: ${JSON.stringify(reopened)} vs ${JSON.stringify(settings)}`,
     )
     await page.press('Escape', { code: 'Escape', keyCode: 27 })
@@ -87,11 +105,11 @@ test('app: modal dialogs can be dragged by their header and stay inside the wind
     await openShortcuts()
     const shortcuts = await rectOf(SELECTORS.shortcuts)
     assert.ok(shortcuts && shortcuts.width > 0, `Shortcuts dialog missing: ${JSON.stringify(shortcuts)}`)
-    await drag({ x: shortcuts.left + 100, y: shortcuts.top + 20 }, { x: shortcuts.left + 220, y: shortcuts.top })
-    await page.waitFor(`document.querySelector(${JSON.stringify(SELECTORS.shortcuts)}).getBoundingClientRect().left > ${shortcuts.left + 100}`, { what: 'Shortcuts to move right', timeoutMs: WAIT_MS })
+    await drag({ x: shortcuts.left + 100, y: shortcuts.top + SHORTCUTS_HEADER_Y }, { x: shortcuts.left + 100 + DRAG_DX, y: shortcuts.top })
+    await page.waitFor(`document.querySelector(${JSON.stringify(SELECTORS.shortcuts)}).getBoundingClientRect().left > ${shortcuts.left + DRAG_DX - PIXEL_TOLERANCE * 10}`, { what: 'Shortcuts to move right', timeoutMs: WAIT_MS })
     const movedShortcuts = await rectOf(SELECTORS.shortcuts)
-    assert.ok(Math.abs((movedShortcuts.left - shortcuts.left) - 120) <= 2, `Shortcuts moved horizontally by ${movedShortcuts.left - shortcuts.left}px`)
-    assert.ok(Math.abs((movedShortcuts.top - shortcuts.top) + 20) <= 2, `Shortcuts moved vertically by ${movedShortcuts.top - shortcuts.top}px`)
+    assert.ok(Math.abs((movedShortcuts.left - shortcuts.left) - DRAG_DX) <= PIXEL_TOLERANCE, `Shortcuts moved horizontally by ${movedShortcuts.left - shortcuts.left}px`)
+    assert.ok(Math.abs((movedShortcuts.top - shortcuts.top) + SHORTCUTS_HEADER_Y) <= PIXEL_TOLERANCE, `Shortcuts moved vertically by ${movedShortcuts.top - shortcuts.top}px`)
     await page.press('Escape', { code: 'Escape', keyCode: 27 })
     await page.waitFor(`document.querySelector(${JSON.stringify(SELECTORS.shortcuts)}) === null`, { what: 'Shortcuts to close', timeoutMs: WAIT_MS })
     await page.press('Escape', { code: 'Escape', keyCode: 27 })

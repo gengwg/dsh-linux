@@ -154,8 +154,8 @@ window.__ModuleLoader__.load({
             }
           }
           if (rootStyle) {
-            rootStyle.cursor = previousRootCursor
-            rootStyle.userSelect = previousRootUserSelect
+            if (rootStyle.cursor === 'grabbing') rootStyle.cursor = previousRootCursor
+            if (rootStyle.userSelect === 'none') rootStyle.userSelect = previousRootUserSelect
           }
           dialog.style.cursor = previousCursor
           dialog.style.userSelect = previousUserSelect
