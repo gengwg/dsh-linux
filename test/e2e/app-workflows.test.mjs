@@ -439,6 +439,7 @@ test('app: a client bundle changing on disk is not pushed into the open page', {
   try {
     const page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
     await openWorkspace(page)
+    await page.waitFor(`!document.body.innerText.includes('Unable to create default workspace')`, { what: 'the transient workspace notice to clear', timeoutMs: 5_000 })
     // The plugin events stream is an authenticated Remote stream the page cannot
     // read directly, so watch what the swap would do: reload or blank the page.
     await page.evaluate('window.__beforeTouch = true')
