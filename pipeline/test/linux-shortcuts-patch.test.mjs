@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { LINUX_SHORTCUT_EDITS, patchLinuxShortcuts } from '../../scripts/patch-linux-shortcuts.mjs'
+import { LINUX_DESKTOP_DEFAULTS, LINUX_SHORTCUT_EDITS, patchLinuxShortcuts } from '../../scripts/patch-linux-shortcuts.mjs'
 
 const repo = resolve(import.meta.dirname, '../..')
 const PACKAGE = 'node_modules/@deepseek-ai/dsh-client-shortcuts'
@@ -38,7 +38,7 @@ test('patched shortcut protocol gives Linux Web the five desktop defaults', asyn
   patchLinuxShortcuts(runtime)
   const protocol = await import(pathToFileURL(join(runtime, PACKAGE, 'lib/protocol.js')).href)
   const binding = (code, modifiers = ['primary']) => protocol.normalizeBinding({ code, modifiers }, 'linux')
-  for (const code of ['KeyN', 'KeyB', 'KeyK', 'KeyO', 'Comma']) {
+  for (const code of Object.values(LINUX_DESKTOP_DEFAULTS)) {
     assert.equal(protocol.isWebBindingAllowed(binding(code), 'linux'), true, `${code} should be allowed on Linux Web`)
   }
   assert.equal(protocol.isWebBindingAllowed(binding('Slash'), 'linux'), true)
@@ -46,7 +46,7 @@ test('patched shortcut protocol gives Linux Web the five desktop defaults', asyn
   assert.equal(protocol.isWebBindingAllowed(binding('KeyW'), 'linux'), false)
   assert.equal(protocol.isWebBindingAllowed(binding('KeyN'), 'windows'), false)
 
-  const expected = { 'session.new': 'KeyN', 'sidebar.left.toggle': 'KeyB', 'session.search': 'KeyK', 'workspace.add': 'KeyO', 'settings.open': 'Comma' }
+  const expected = LINUX_DESKTOP_DEFAULTS
   for (const [id, code] of Object.entries(expected)) {
     assert.deepEqual(protocol.resolveShortcutDefault({ id, defaults: {} }, 'web', 'linux'), { code, modifiers: ['primary'] })
     assert.equal(protocol.bindingIssue(binding(code), 'web', 'linux'), null)
@@ -84,4 +84,18 @@ test('shortcut patch rejects an unrecognized upstream bundle', (t) => {
   const path = join(runtime, PACKAGE, 'lib/client.js')
   writeFileSync(path, readFileSync(path, 'utf8').replace('function resolveShortcutDefault', 'function resolveShortcutDefaultX'))
   assert.throws(() => patchLinuxShortcuts(runtime), /Linux Web desktop defaults anchor not found/)
+})
+
+test('shortcut patch rolls back earlier files when a write fails', (t) => {
+  const runtime = stage(t)
+  const before = snapshot(runtime)
+  let calls = 0
+  const failingWrite = (path, text) => {
+    calls += 1
+    if (calls === 2) throw new Error('simulated write failure')
+    writeFileSync(path, text)
+  }
+  assert.throws(() => patchLinuxShortcuts(runtime, failingWrite), /simulated write failure/)
+  assert.ok(calls >= 3, 'rollback must write the failing file and the earlier file')
+  assert.deepEqual(snapshot(runtime), before)
 })

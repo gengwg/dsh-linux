@@ -7,24 +7,31 @@ const PACKAGE = 'node_modules/@deepseek-ai/dsh-client-shortcuts'
 // DSH's web profile for Linux leaves its desktop keys unbound because a browser
 // keeps them. The Electron shell delivers them to the page, so allow the five
 // it already handles and make them the editable defaults in Settings.
-const LINUX_WEB_DEFAULTS = `const linuxWebDefaults: Readonly<Record<string, ShortcutBinding>> = {
-  'session.new': { code: 'KeyN', modifiers: ['primary'] },
-  'sidebar.left.toggle': { code: 'KeyB', modifiers: ['primary'] },
-  'session.search': { code: 'KeyK', modifiers: ['primary'] },
-  'workspace.add': { code: 'KeyO', modifiers: ['primary'] },
-  'settings.open': { code: 'Comma', modifiers: ['primary'] },
+export const LINUX_DESKTOP_DEFAULTS = {
+  'session.new': 'KeyN',
+  'sidebar.left.toggle': 'KeyB',
+  'session.search': 'KeyK',
+  'workspace.add': 'KeyO',
+  'settings.open': 'Comma',
+}
+const LINUX_DESKTOP_CODES = Object.values(LINUX_DESKTOP_DEFAULTS)
+
+const TS_DEFAULTS = `const linuxWebDefaults: Readonly<Record<string, ShortcutBinding>> = {
+${Object.entries(LINUX_DESKTOP_DEFAULTS).map(([id, code]) => `  '${id}': { code: '${code}', modifiers: ['primary'] },`).join('\n')}
 }
 
 `
 
-const LINUX_WEB_DEFAULTS_JS = `const linuxWebDefaults = {
-	"session.new": { code: "KeyN", modifiers: ["primary"] },
-	"sidebar.left.toggle": { code: "KeyB", modifiers: ["primary"] },
-	"session.search": { code: "KeyK", modifiers: ["primary"] },
-	"workspace.add": { code: "KeyO", modifiers: ["primary"] },
-	"settings.open": { code: "Comma", modifiers: ["primary"] }
+const JS_DEFAULTS = `const linuxWebDefaults = {
+${Object.entries(LINUX_DESKTOP_DEFAULTS).map(([id, code]) => `\t"${id}": { code: "${code}", modifiers: ["primary"] },`).join('\n')}
 };
 `
+
+const MINIFIED_DEFAULTS = `const linuxWebDefaults={${Object.entries(LINUX_DESKTOP_DEFAULTS)
+  .map(([id, code]) => `"${id}":{code:"${code}",modifiers:["primary"]}`).join(',')}};`
+const TS_CODES = LINUX_DESKTOP_CODES.map(code => `'${code}'`).join(', ')
+const JS_CODES = LINUX_DESKTOP_CODES.map(code => `"${code}"`).join(', ')
+const MINIFIED_CODES = LINUX_DESKTOP_CODES.map(code => '`' + code + '`').join(',')
 
 export const LINUX_SHORTCUT_EDITS = {
   'src/binding.ts': [
@@ -38,7 +45,7 @@ export const LINUX_SHORTCUT_EDITS = {
       after: `  // DSH for Linux runs the page in Electron, where these desktop keys reach the
   // app; upstream's Linux Web profile keeps only the browser-safe three above.
   if (platform === 'linux' && binding.modifiers.length === 1 && binding.modifiers[0] === 'control'
-    && ['KeyN', 'KeyB', 'KeyK', 'KeyO', 'Comma'].includes(binding.code)) return true
+    && [${TS_CODES}].includes(binding.code)) return true
   return [
     { code: 'Slash', modifiers: ['primary'] as const },
     { code: 'Comma', modifiers: ['primary', 'shift'] as const },
@@ -53,7 +60,7 @@ export const LINUX_SHORTCUT_EDITS = {
   platform: ShortcutPlatform): ShortcutBinding | undefined {
   return definition.defaults[\`\${runtime}:\${platform}\`]
 }`,
-      after: `${LINUX_WEB_DEFAULTS}export function resolveShortcutDefault(definition: ShortcutDefinition, runtime: ShortcutRuntime,
+      after: `${TS_DEFAULTS}export function resolveShortcutDefault(definition: ShortcutDefinition, runtime: ShortcutRuntime,
   platform: ShortcutPlatform): ShortcutBinding | undefined {
   return definition.defaults[\`\${runtime}:\${platform}\`]
     ?? (runtime === 'web' && platform === 'linux' ? linuxWebDefaults[definition.id] : undefined)
@@ -70,7 +77,7 @@ export const LINUX_SHORTCUT_EDITS = {
 			modifiers: ["primary"]
 		},`,
       after: `	}
-	if (platform === "linux" && binding.modifiers.length === 1 && binding.modifiers[0] === "control" && ["KeyN", "KeyB", "KeyK", "KeyO", "Comma"].includes(binding.code)) return true;
+	if (platform === "linux" && binding.modifiers.length === 1 && binding.modifiers[0] === "control" && [${JS_CODES}].includes(binding.code)) return true;
 	return [
 		{
 			code: "Slash",
@@ -82,7 +89,7 @@ export const LINUX_SHORTCUT_EDITS = {
       before: `function resolveShortcutDefault(definition, runtime, platform) {
 	return definition.defaults[\`\${runtime}:\${platform}\`];
 }`,
-      after: `${LINUX_WEB_DEFAULTS_JS}function resolveShortcutDefault(definition, runtime, platform) {
+      after: `${JS_DEFAULTS}function resolveShortcutDefault(definition, runtime, platform) {
 	const explicit = definition.defaults[\`\${runtime}:\${platform}\`];
 	if (explicit !== void 0) return explicit;
 	return runtime === "web" && platform === "linux" ? linuxWebDefaults[definition.id] : void 0;
@@ -93,12 +100,12 @@ export const LINUX_SHORTCUT_EDITS = {
     {
       name: 'Linux Web desktop combos',
       before: '}return[{code:`Slash`,modifiers:[`primary`]},{code:`Comma`,modifiers:[`primary`,`shift`]},{code:`Period`,modifiers:[`primary`,`shift`]}].some(candidate=>bindingKey(binding)===bindingKey(normalizeBinding(candidate,platform)))}',
-      after: '}if(platform===`linux`&&binding.modifiers.length===1&&binding.modifiers[0]===`control`&&[`KeyN`,`KeyB`,`KeyK`,`KeyO`,`Comma`].includes(binding.code))return true;return[{code:`Slash`,modifiers:[`primary`]},{code:`Comma`,modifiers:[`primary`,`shift`]},{code:`Period`,modifiers:[`primary`,`shift`]}].some(candidate=>bindingKey(binding)===bindingKey(normalizeBinding(candidate,platform)))}',
+      after: '}if(platform===`linux`&&binding.modifiers.length===1&&binding.modifiers[0]===`control`&&[' + MINIFIED_CODES + '].includes(binding.code))return true;return[{code:`Slash`,modifiers:[`primary`]},{code:`Comma`,modifiers:[`primary`,`shift`]},{code:`Period`,modifiers:[`primary`,`shift`]}].some(candidate=>bindingKey(binding)===bindingKey(normalizeBinding(candidate,platform)))}',
     },
     {
       name: 'Linux Web desktop defaults',
       before: 'function resolveShortcutDefault(definition,runtime,platform){return definition.defaults[`${runtime}:${platform}`]}',
-      after: 'const linuxWebDefaults={"session.new":{code:"KeyN",modifiers:["primary"]},"sidebar.left.toggle":{code:"KeyB",modifiers:["primary"]},"session.search":{code:"KeyK",modifiers:["primary"]},"workspace.add":{code:"KeyO",modifiers:["primary"]},"settings.open":{code:"Comma",modifiers:["primary"]}};function resolveShortcutDefault(definition,runtime,platform){const explicit=definition.defaults[`${runtime}:${platform}`];if(explicit!==void 0)return explicit;return runtime===`web`&&platform===`linux`?linuxWebDefaults[definition.id]:void 0}',
+      after: MINIFIED_DEFAULTS + 'function resolveShortcutDefault(definition,runtime,platform){const explicit=definition.defaults[`${runtime}:${platform}`];if(explicit!==void 0)return explicit;return runtime===`web`&&platform===`linux`?linuxWebDefaults[definition.id]:void 0}',
     },
   ],
 }

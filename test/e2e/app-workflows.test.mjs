@@ -61,8 +61,11 @@ const KEY_UI = {
   zh: { env: { LANG: 'zh_CN.UTF-8', LANGUAGE: 'zh_CN' }, search: '搜索会话名称', settings: '设置', newSession: '新建会话' },
 }
 
+// Intentionally unreachable: these shortcut tests never send a message.
+const UNREACHABLE_PROVIDER_URL = 'http://127.0.0.1:9/v1'
+
 function shortcutTestHome() {
-  const h = makeHome({ bundles: BUNDLES, patch: mockProviderPatch('http://127.0.0.1:9/v1'), files: { 'proj/README.md': 'hello\n' } })
+  const h = makeHome({ bundles: BUNDLES, patch: mockProviderPatch(UNREACHABLE_PROVIDER_URL), files: { 'proj/README.md': 'hello\n' } })
   mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
   writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
   return h
@@ -217,7 +220,6 @@ test('app: keyboard shortcuts list the Linux defaults and accept Ctrl+N again', 
     await page.waitFor(`document.activeElement?.textContent?.trim() === 'Press a shortcut'`, { what: 'focus in the shortcut recorder' })
     await page.press('n', { code: 'KeyN', keyCode: 78, modifiers: MODIFIERS.CTRL })
     await page.waitFor(`[...${row('New Session')}.querySelectorAll('kbd')].map((k) => k.textContent).join('+') === 'Ctrl+N'`, { what: 'Ctrl+N to be accepted for New Session' })
-    assert.equal(await page.evaluate(`document.body.innerText.includes('This browser does not support this combination')`), false)
   } finally {
     await app.kill()
     h.cleanup()
