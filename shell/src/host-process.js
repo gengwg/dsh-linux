@@ -119,6 +119,8 @@ export async function runSupervisor(config) {
   let exited
   try {
     if (config.gate) {
+      const gateTimeoutMs = config.gateTimeoutMs ?? 120_000
+      const gateDeadline = Date.now() + gateTimeoutMs
       while (!existsSync(join(lock, 'start'))) {
         if (stopping) {
           clearTimeout(forceTimer)
@@ -126,6 +128,7 @@ export async function runSupervisor(config) {
           log.end()
           return 0
         }
+        if (Date.now() >= gateDeadline) throw new Error(`supervisor start authorization was not received within ${gateTimeoutMs}ms`)
         await sleep(20)
       }
       if (readFileSync(join(lock, 'start'), 'utf8') !== nonce) throw new Error('supervisor start authorization does not match its owner')

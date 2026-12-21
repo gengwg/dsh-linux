@@ -39,6 +39,17 @@ test('update Restart uses stop mode and intercepts will-quit once for cleanup', 
   assert.equal(gate.preserving, false)
 })
 
+test('a failed stop reports the error and force-exits instead of hanging Quit', async () => {
+  const { gate, events } = await lifecycle({
+    stop: async () => { events.push('stop'); throw new Error('/proc read failed') },
+    onStopError: (error) => events.push(error.message),
+  })
+  let prevented = 0
+  await gate.willQuit({ preventDefault: () => { prevented++ } })
+  assert.equal(prevented, 1)
+  assert.deepEqual(events, ['stop', '/proc read failed', 'exit'])
+})
+
 test('cancelled Quit leaves the shell lifecycle untouched', async () => {
   const { gate, events } = await lifecycle()
   const quit = createQuitCoordinator({

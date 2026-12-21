@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { commitRuntimeUpdates } from './patch-session-workspace-move.mjs'
 
 const PACKAGE = 'node_modules/@deepseek-ai/dsh-agent-loop'
 const sha256 = (text) => createHash('sha256').update(text).digest('hex')
@@ -269,7 +270,7 @@ export function patchModelFailover(runtimeRoot) {
     if (sha256(updated) !== expected.patched) throw new Error(`${relative}: model failover patched content hash mismatch`)
     updates.set(path, updated)
   }
-  for (const [path, text] of updates) writeFileSync(path, text)
+  commitRuntimeUpdates(updates)
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

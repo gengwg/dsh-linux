@@ -2,7 +2,7 @@
 import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-export function createShellLifecycle({ relaunch, quit, exit = quit, stop, onQuitting = () => {} }) {
+export function createShellLifecycle({ relaunch, quit, exit = quit, stop, onStopError = () => {}, onQuitting = () => {} }) {
   let quitting = false
   let preserving = false
   let stopping = false
@@ -25,7 +25,10 @@ export function createShellLifecycle({ relaunch, quit, exit = quit, stop, onQuit
       if (preserving || stopping) return
       event.preventDefault()
       stopping = true
-      await stop()
+      try { await stop() } catch (error) {
+        onStopError(error)
+        exit()
+      }
     },
     get quitting() { return quitting },
     get preserving() { return preserving },

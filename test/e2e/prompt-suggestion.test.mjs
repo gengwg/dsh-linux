@@ -86,7 +86,7 @@ test('app: prompt suggestions default off and save from General Settings', { ski
   writeFileSync(settingsPath(h), JSON.stringify({ setupDone: true }))
   const log = join(h.home, 'mock-requests.jsonl')
   const llm = await startMockLlm({ log, rules: [
-    { when: 'first question', reply: { text: 'E2E-FIRST-REPLY' } },
+    { when: 'first question', reply: { text: 'E2E-FIRST-REPLY', delayMs: 500 } },
   ] })
   const env = prepareEnv(h, llm.url)
   const expectedSystem = expectedSystemPrompt(h)

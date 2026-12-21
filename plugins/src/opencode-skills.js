@@ -45,7 +45,7 @@ async function parseSkill(path, id, bundle, provider, source, rank, logger) {
   try {
     invocation = {
       modelInvocable: boolean(metadata?.['opencode/autoinvoke'], !boolean(data['disable-model-invocation'], false)),
-      userInvocable: !boolean(data['user-invocable'], false),
+      userInvocable: boolean(data['user-invocable'], true),
     }
   } catch (error) {
     logger.warn(`OpenCode skill ${path} ignored: ${error.message}`)

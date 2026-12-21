@@ -11,7 +11,7 @@ import { migrateImportedModelList } from './model-migration.js'
 import { applySetup, keyringAvailable, loadSettingsModule, setupState } from './setup.js'
 import { watchInstall } from './install-watch.js'
 import { createRecoveryCoordinator, createRestartCoordinator, withTimeout } from './idle-restart.js'
-import { createHostClient } from './host-client.js'
+import { createHostClient, createProjectDirCache } from './host-client.js'
 import { createQuitCoordinator } from './quit.js'
 import { createHostMonitor, createReplacementMarker, createShellLifecycle, hostPage, requestRecovery, restartForRecovery } from './lifecycle.js'
 import { aboutPanelOptions } from './about.js'
@@ -193,6 +193,7 @@ const shellLifecycle = createShellLifecycle({
   quit: () => app.quit(),
   exit: () => app.exit(0),
   stop: async () => { await stopCurrentHost(); host = undefined; app.quit() },
+  onStopError: (error) => shellLog(`host cleanup failed during quit: ${error.message}`),
   onQuitting: () => { quitting = true },
 })
 const quitRequests = createQuitCoordinator({ checkRunning: queryRunningSessions, ask: askQuit, quit: (mode) => shellLifecycle.exit(mode) })
@@ -248,7 +249,7 @@ function lockDownSession(ses) {
 let setupWindow
 async function runSetup(useKeyring) {
   if (setupWindow && !setupWindow.isDestroyed()) { setupWindow.focus(); throw new Error('setup already open') }
-  const ctx = { runtimeDir: paths.runtime, env, useKeyring, dshHome: dshHome(env) }
+  const ctx = { runtimeDir: paths.runtime, env, useKeyring, dshHome: dshHome(env), projectDirs: createProjectDirCache(() => hostClient?.listProjectDirs() ?? []) }
   const win = setupWindow = new BrowserWindow({
     width: 820, height: 900, title: 'DSH for Linux: set up', backgroundColor: '#151517', show: false, autoHideMenuBar: true,
     webPreferences: { preload: join(here, 'preload-setup.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false },
@@ -582,11 +583,20 @@ if (!hasSingleInstanceLock) {
     ]))
     const useKeyring = env.DSH_LINUX_CREDENTIALS_OVERRIDE ? env.DSH_LINUX_CREDENTIALS_OVERRIDE === 'keyring' : keyringAvailable()
     currentKeyring = useKeyring
-    if (!settings.readSettings(env).setupDone) {
-      try { await runSetup(useKeyring) } catch { app.quit(); return }
+    const needsSetup = !settings.readSettings(env).setupDone
+    if (needsSetup) {
+      const setupHost = await launchHost(useKeyring)
+      try { await runSetup(useKeyring) } catch {
+        if (setupHost.attached) shellLifecycle.exit('preserve')
+        else app.quit()
+        return
+      }
     }
     createTray()
-    await startMain()
+    if (needsSetup) {
+      replacementMarker.mark()
+      await requestRecovery(recoveries)
+    } else await startMain()
     shellLog('shell ready')
     if (wantsOncall(process.argv)) startOncall()
   }).catch((error) => {

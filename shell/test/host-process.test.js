@@ -37,11 +37,11 @@ function fixture(t) {
   return { dir, fake, marker, execArgv }
 }
 
-function start(t, f, stateDir = join(f.dir, 'state')) {
+function start(t, f, stateDir = join(f.dir, 'state'), extra = {}) {
   assert.ok(existsSync(SUPERVISOR), 'standalone supervisor entry exists')
   const child = spawn(process.execPath, [SUPERVISOR, JSON.stringify({
     node: process.execPath, dshBin: f.fake, profile: 'test', env: {}, cwd: f.dir,
-    stateDir, logFile: join(stateDir, 'dsh.log'), identity: 'app+dsh+settings',
+    stateDir, logFile: join(stateDir, 'dsh.log'), identity: 'app+dsh+settings', ...extra,
   })], { detached: true, stdio: 'ignore' })
   let exited
   const done = new Promise((resolve) => { exited = resolve })
@@ -102,6 +102,18 @@ test('a second supervisor cannot claim a live lifetime lock or start another DSH
   assert.equal(readFileSync(f.marker, 'utf8').trim().split('\n').length, 1)
   try { process.kill(-first.child.pid, 'SIGTERM') } catch {}
   await first.done
+})
+
+test('an unauthorized supervisor times out, retires its lock and never starts DSH', async (t) => {
+  const f = fixture(t)
+  const stateDir = join(f.dir, 'state')
+  const host = start(t, f, stateDir, { gate: true, gateTimeoutMs: 50 })
+  const result = await Promise.race([host.done, sleep(1000).then(() => 'still waiting')])
+  assert.notEqual(result, 'still waiting', 'the gate must not wait forever')
+  assert.equal(result.code, 1)
+  assert.equal(existsSync(join(stateDir, 'host/lock')), false)
+  assert.equal(existsSync(f.marker), false)
+  assert.match(readFileSync(join(stateDir, 'dsh.log'), 'utf8'), /start authorization.*50ms/)
 })
 
 test('a symlinked host-state directory is refused without launching DSH', async (t) => {

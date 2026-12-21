@@ -17,7 +17,7 @@ import { CONNECTOR_SERVERS } from './official-connectors.js'
 export { grafanaUrl }
 
 export const name = 'dsh-linux-context'
-export const inject = { systemPrompt: { required: false } }
+export const inject = { systemPrompt: { required: false }, agents: { required: false } }
 
 // Stricter than dsh's own pattern: no `__` (it would blur the server/tool
 // boundary in mcp__server__tool) and no leading or trailing underscore.
@@ -54,14 +54,15 @@ export function discoverMcpServers(env = process.env, cwd = process.cwd()) {
   const home = env.HOME || homedir()
   const xdg = env.XDG_CONFIG_HOME || join(home, '.config')
   const found = []
-  const fromClaudeShape = (servers, source) => {
+  const fromClaudeShape = (servers, source, projectCwd) => {
     for (const [serverName, s] of Object.entries(servers ?? {})) {
       if (!s || typeof s !== 'object') continue
       const type = s.type ?? (s.url ? 'http' : 'stdio')
+      const scope = projectCwd === undefined ? {} : { cwd: projectCwd }
       if (type === 'stdio' && s.command) {
-        found.push({ name: serverName, source, config: { transport: 'stdio', command: s.command, args: s.args ?? [], env: s.env ?? {} } })
+        found.push({ name: serverName, source, ...scope, config: { transport: 'stdio', command: s.command, args: s.args ?? [], env: s.env ?? {}, ...scope } })
       } else if ((type === 'http' || type === 'streamable-http') && s.url) {
-        found.push({ name: serverName, source, config: { transport: 'streamable-http', url: s.url, headers: s.headers ?? {} } })
+        found.push({ name: serverName, source, ...scope, config: { transport: 'streamable-http', url: s.url, headers: s.headers ?? {} } })
       } else {
         found.push({ name: serverName, source, unsupported: `transport "${type}"` })
       }
@@ -69,7 +70,9 @@ export function discoverMcpServers(env = process.env, cwd = process.cwd()) {
   }
   const claudeJson = readJson(join(home, '.claude.json'))
   fromClaudeShape(claudeJson?.mcpServers, '~/.claude.json')
-  fromClaudeShape(readJson(join(cwd, '.mcp.json'))?.mcpServers, '.mcp.json')
+  for (const directory of new Set(Array.isArray(cwd) ? cwd : [cwd])) {
+    fromClaudeShape(readJson(join(directory, '.mcp.json'))?.mcpServers, '.mcp.json', directory)
+  }
   for (const file of ['opencode.json', 'opencode.jsonc']) {
     const path = join(xdg, 'opencode', file)
     if (!existsSync(path)) continue
@@ -168,7 +171,7 @@ export function connectorServers(settings, env = process.env) {
 
 /** What the user approved for one server: its command or URL, not just its name. */
 export function fingerprint(server) {
-  return createHash('sha256').update(JSON.stringify({ source: server.source, config: server.config })).digest('hex').slice(0, 16)
+  return createHash('sha256').update(JSON.stringify({ source: server.source, config: server.config, cwd: server.cwd })).digest('hex').slice(0, 16)
 }
 
 /**
@@ -178,14 +181,16 @@ export function fingerprint(server) {
  * enough.)
  */
 export function selectImports(found, selection, reserved = new Set()) {
-  const wanted = new Map((selection ?? []).filter((e) => e && typeof e === 'object').map((e) => [e.name, e.fingerprint]))
+  const key = (name, cwd) => `${name}\0${cwd ?? ''}`
+  const wanted = new Map((selection ?? []).filter((e) => e && typeof e === 'object').map((e) => [key(e.name, e.cwd), e.fingerprint]))
   const taken = new Set()
   const out = []
   for (const s of found) {
     // Switched off in the other tool stays off; `memory` is the bundled Engram row, whose tools never ask.
-    if (!wanted.has(s.name) || s.unsupported || s.disabled || RESERVED.has(s.name) || reserved.has(s.name) || taken.has(s.name) || !SERVER_NAME.test(s.name)) continue
-    if (wanted.get(s.name) !== fingerprint(s)) continue
-    taken.add(s.name)
+    const identity = key(s.name, s.cwd)
+    if (!wanted.has(identity) || s.unsupported || s.disabled || RESERVED.has(s.name) || reserved.has(s.name) || taken.has(identity) || !SERVER_NAME.test(s.name)) continue
+    if (wanted.get(identity) !== fingerprint(s)) continue
+    taken.add(identity)
     out.push(s)
   }
   return out
@@ -245,7 +250,8 @@ export async function apply(ctx, config) {
   const reserved = installedConnectorServers(config.profilePackage)
   const shadowed = (settings.mcpImports ?? []).map((e) => e?.name).filter((name) => reserved.has(name))
   if (shadowed.length) ctx.logger.warn('dsh-linux-context: not importing %s: the official connector of that name is installed', shadowed.join(', '))
-  const imports = [...selectImports(discoverMcpServers(), settings.mcpImports, reserved), ...connectorServers(settings)]
+  const globalServers = discoverMcpServers(process.env, home).filter((server) => server.source !== '.mcp.json')
+  const imports = [...selectImports(globalServers, settings.mcpImports, reserved), ...connectorServers(settings)]
   const seen = new Set()
   for (let i = imports.length - 1; i >= 0; i--) {
     if (seen.has(imports[i].name)) imports.splice(i, 1)
@@ -254,13 +260,100 @@ export async function apply(ctx, config) {
   // Wait for the imported servers like dsh waits for its own MCP rows, so their
   // tools exist before the first request. One broken server must not hold up
   // the rest: each has a startup budget and failures are logged, not thrown.
-  const start = async (scope, servers) => {
+  const dispose = (forks) => Promise.allSettled(forks.map((fork) => fork.dispose()))
+  const start = async (scope, servers, signal) => {
     const forks = servers.map((server) => scope.plugin(McpClient, { serverName: server.name, startupTimeoutMs: 20000, ...server.config }))
-    const settled = await Promise.allSettled(forks.map((fork) => fork.await()))
-    settled.forEach((r, i) => {
-      if (r.status === 'rejected') ctx.logger.warn('dsh-linux-context: imported MCP server %s did not start: %s', servers[i].name, r.reason?.message ?? r.reason)
+    let onAbort
+    const aborted = new Promise((_, reject) => {
+      if (!signal) return
+      onAbort = () => {
+        const error = new Error('aborted', { cause: signal.reason })
+        error.name = 'AbortError'
+        reject(error)
+      }
+      if (signal.aborted) onAbort()
+      else signal.addEventListener('abort', onAbort, { once: true })
+    })
+    try {
+      const ready = Promise.allSettled(forks.map((fork) => fork.await()))
+      const settled = await (signal ? Promise.race([ready, aborted]) : ready)
+      settled.forEach((r, i) => {
+        if (r.status === 'rejected') ctx.logger.warn('dsh-linux-context: imported MCP server %s did not start: %s', servers[i].name, r.reason?.message ?? r.reason)
+      })
+      return forks
+    } catch (error) {
+      await dispose(forks)
+      throw error
+    } finally {
+      if (signal && onAbort) signal.removeEventListener('abort', onAbort)
+    }
+  }
+  const projectForks = new Map()
+  const projectStarts = new Map()
+  const projectControls = new Map()
+  let contextDisposed = false
+  ctx.effect(() => async () => {
+    contextDisposed = true
+    for (const control of projectControls.values()) control.abort()
+    await Promise.allSettled([...projectStarts.values()])
+    await Promise.allSettled([...projectForks.values()].map((cleanup) => cleanup()))
+  }, 'dsh-linux-context: project imports')
+  // A desktop Host is shared, but a project .mcp.json belongs only to its own
+  // agent. Creation and the first model step wait for these tools before the request.
+  const projectReady = new WeakSet()
+  const waitForStart = (starting, signal) => {
+    if (!signal) return starting
+    return new Promise((resolve, reject) => {
+      const onAbort = () => {
+        const error = new Error('aborted', { cause: signal.reason })
+        error.name = 'AbortError'
+        reject(error)
+      }
+      if (signal.aborted) onAbort()
+      else signal.addEventListener('abort', onAbort, { once: true })
+      starting.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort))
     })
   }
+  const startProject = (agent, signal) => {
+    if (projectReady.has(agent)) return
+    if (projectStarts.has(agent)) return waitForStart(projectStarts.get(agent), signal)
+    const control = new AbortController()
+    const onAbort = () => control.abort(signal.reason)
+    if (signal?.aborted) onAbort()
+    else signal?.addEventListener('abort', onAbort, { once: true })
+    const starting = (async () => {
+      const off = agent.ctx.on('agent/pre-step', async ({ agent: current, signal: stepSignal }, next) => {
+        await startProject(current, stepSignal)
+        return next()
+      })
+      try {
+        control.signal.throwIfAborted()
+        const cwd = agent.session.header.cwd
+        if (typeof cwd !== 'string') { off(); projectReady.add(agent); return }
+        const found = discoverMcpServers(process.env, cwd).filter((server) => server.source === '.mcp.json')
+        const selected = selectImports(found, settings.mcpImports, reserved)
+        const forks = await start(agent.ctx, selected, control.signal)
+        if (contextDisposed) { off(); await dispose(forks); return }
+        projectReady.add(agent)
+        const cleanup = async () => { off(); if (projectForks.delete(agent)) await dispose(forks) }
+        projectForks.set(agent, cleanup)
+        agent.ctx.effect(() => cleanup, 'dsh-linux-context: project imports')
+      } catch (error) {
+        off()
+        throw error
+      }
+    })()
+    projectStarts.set(agent, starting)
+    projectControls.set(agent, control)
+    return starting.finally(() => {
+      if (projectStarts.get(agent) === starting) projectStarts.delete(agent)
+      if (projectControls.get(agent) === control) projectControls.delete(agent)
+      signal?.removeEventListener('abort', onAbort)
+    })
+  }
+  ctx.on('agent/created', ({ agent, signal }) => startProject(agent, signal))
+  const liveAgents = ctx.agents?.list?.() ?? ctx.get?.('agents')?.list?.() ?? []
+  await Promise.all(liveAgents.map((agent) => startProject(agent)))
   // A connector's token is a ${credential:NAME} the credential store fills in,
   // and dsh refuses such a server unless the store is already running; it may
   // start after this plugin. Wait for it, but not forever: a composition

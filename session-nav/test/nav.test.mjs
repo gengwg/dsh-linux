@@ -120,6 +120,37 @@ test('sidebar navigation skips archived rows even when they are displayed', () =
   assert.deepEqual(s.opened, [['session', 'old']])
 })
 
+test('sidebar navigation skips blank rows except the current session', () => {
+  const s = setup({
+    rows: ['workspace:w1', 'session:new', 'session:empty', 'session:old'],
+    sessions: [{ id: 'new' }, { id: 'empty', blank: true }, { id: 'old' }],
+    current: 'new',
+  })
+  s.press('ArrowDown')
+  assert.deepEqual(s.opened, [['session', 'old']])
+})
+
+test('a current session hidden from the sidebar falls back to recency order', () => {
+  const s = setup({
+    rows: ['workspace:w1', 'session:a', 'session:b'],
+    sessions: [{ id: 'current', updatedAt: 4 }, { id: 'next', updatedAt: 3 }, { id: 'a', updatedAt: 2 }, { id: 'b', updatedAt: 1 }],
+    current: 'current',
+  })
+  s.press('ArrowDown')
+  assert.deepEqual(s.opened, [['session', 'next']])
+})
+
+test('workspace navigation finds the current membership when its row is hidden', () => {
+  const s = setup({
+    rows: ['workspace:w1', 'workspace:w2', 'session:b'],
+    sessions: [{ id: 'a' }, { id: 'b' }],
+    current: 'a',
+    workspaceItems: [{ workspaceId: 'w1', sessionIds: ['a'] }, { workspaceId: 'w2', sessionIds: ['b'] }],
+  })
+  assert.equal(s.press('ArrowDown', { shift: true }), true)
+  assert.deepEqual(s.opened, [['session', 'b']])
+})
+
 test('session rows before any workspace stay in the leading group', () => {
   const s = setup({
     rows: ['session:a', 'session:b', 'workspace:w1', 'session:c'],
@@ -161,6 +192,15 @@ test('Alt+Shift moves to a collapsed or empty workspace by opening it', () => {
   assert.deepEqual(s.opened, [['workspace', 'w3']])
 })
 
+test('workspace navigation finds a hidden current session in collapsed Ungrouped', () => {
+  const s = setup({
+    rows: ['workspace:w1', 'workspace:w3', 'workspace:'],
+    sessions: [{ id: 'd' }], current: 'd', workspaceItems: [],
+  })
+  assert.equal(s.press('ArrowUp', { shift: true }), true)
+  assert.deepEqual(s.opened, [['workspace', 'w3']])
+})
+
 test('Alt+Shift+Up from Ungrouped reaches the workspace above', () => {
   const s = setup({ rows: sidebar, sessions, current: 'd' })
   s.press('ArrowUp', { shift: true })
@@ -170,6 +210,13 @@ test('Alt+Shift+Up from Ungrouped reaches the workspace above', () => {
 test('Alt+Shift never tries to open the Ungrouped section itself', () => {
   const s = setup({ rows: ['workspace:w1', 'session:a', 'workspace:'], sessions: [{ id: 'a' }], current: 'a' })
   assert.equal(s.press('ArrowDown', { shift: true }), false)
+  assert.deepEqual(s.opened, [])
+})
+
+test('workspace navigation has no Ungrouped anchor without a current session', () => {
+  const s = setup({ rows: ['workspace:w1', 'workspace:'], sessions: [] })
+  assert.equal(s.press('ArrowDown', { shift: true }), false)
+  assert.equal(s.press('ArrowUp', { shift: true }), false)
   assert.deepEqual(s.opened, [])
 })
 

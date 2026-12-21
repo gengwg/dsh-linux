@@ -1,6 +1,7 @@
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { commitRuntimeUpdates } from './patch-session-workspace-move.mjs'
 
 const PACKAGE = 'node_modules/@deepseek-ai/dsh-client-ui-settings-account'
 const localizedAccount = new Map([
@@ -112,7 +113,7 @@ export function patchAccountLauncher(runtimeRoot) {
   edit('lib/types/client/locales.d.ts', (text, file) =>
     replace(text, '"Signed in to DeepSeek"', '"DeepSeek account"', file, 'locale Signed in to DeepSeek'))
 
-  for (const [path, text] of updates) writeFileSync(path, text)
+  commitRuntimeUpdates(updates)
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

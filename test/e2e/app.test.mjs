@@ -9,7 +9,7 @@ import { execFileSync } from 'node:child_process'
 import { launchApp, electronBin, MODIFIERS } from '../support/cdp.mjs'
 import { startMockLlm, agentRequestForPrompt, mainAgentRequests } from '../support/mock-llm.mjs'
 import { BUNDLES, skip, appCommand, makeHome, mockProviderPatch, approveImports, fakeClaudePlugins, fakeSsh } from '../support/dsh-env.mjs'
-import { fakeZenity, clickExpr, openWorkspace, assertPortalRequest, readJsonl } from '../support/app-ui.mjs'
+import { fakeZenity, clickExpr, openWorkspace, sendMessage, assertPortalRequest, readJsonl } from '../support/app-ui.mjs'
 import { PORTAL_TIMEOUT_MESSAGE, PORTAL_TIMEOUT_MS } from '../../shell/src/external-link.js'
 import { startPortalFixture } from '../support/desktop-portal.mjs'
 
@@ -24,14 +24,15 @@ test('app: chat in a workspace, sandboxed command runs, connector write waits fo
   ] })
   const h = makeHome({ bundles: BUNDLES, patch: mockProviderPatch(llm.url), files: {
     'proj/README.md': 'hello\n',
-    '.claude.json': JSON.stringify({ mcpServers: { fixture: { command: process.execPath, args: [fixture] } } }),
+    'proj/tool.mjs': readFileSync(fixture, 'utf8'),
+    'proj/.mcp.json': JSON.stringify({ mcpServers: { fixture: { command: process.execPath, args: ['tool.mjs'] } } }),
   } })
   // A real repository with a commit: the worktree option needs a branch to start from.
   for (const args of [['init', '-q', '-b', 'main'], ['add', '.'], ['commit', '-q', '-m', 'first']]) {
     execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { cwd: join(h.home, 'proj'), stdio: 'ignore' })
   }
   mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
-  writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true, mcpImports: await approveImports(h, ['fixture']) }))
+  writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
   mkdirSync(join(h.home, '.claude/plugins'), { recursive: true })
   fakeClaudePlugins(h.home)
   // A tool in ~/.local/bin, which a desktop launch does not have on PATH: the
@@ -41,9 +42,53 @@ test('app: chat in a workspace, sandboxed command runs, connector write waits fo
   const fixtureLog = join(h.home, 'fixture.jsonl')
   const env = { ...h.env(), PATH: fakeZenity(h), FIXTURE_LOG: fixtureLog, DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
   delete env.DISPLAY
-  const app = await launchApp({ env, command: appCommand })
+  let app = await launchApp({ env, command: appCommand, inspect: !appCommand, persistentDisplay: !!appCommand })
   try {
-    const page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
+    let page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
+    await openWorkspace(page)
+    if (appCommand) {
+      const displayEnv = { ...process.env, DISPLAY: app.display }
+      execFileSync('xdotool', ['search', '--name', 'DSH for Linux', 'windowfocus', '--sync'], { env: displayEnv })
+      execFileSync('xdotool', ['key', 'alt'], { env: displayEnv })
+      execFileSync('xdotool', ['key', 'Down'], { env: displayEnv })
+      execFileSync('xdotool', ['key', 'Down'], { env: displayEnv })
+      execFileSync('xdotool', ['key', 'Return'], { env: displayEnv })
+    } else {
+      const inspector = await app.attachInspector()
+      assert.ok(await inspector.evaluate(`(() => {
+        const { Menu } = require('electron')
+        const find = (menu) => {
+          for (const item of menu.items) {
+            if (item.label === 'Keys and connectors…') return item
+            if (item.submenu) { const found = find(item.submenu); if (found) return found }
+          }
+        }
+        const item = find(Menu.getApplicationMenu())
+        if (!item) return false
+        item.click()
+        return true
+      })()`))
+      inspector.close()
+    }
+    const setup = await app.attach((u) => u.endsWith('/ui/setup.html'))
+    await setup.waitFor(`[...document.querySelectorAll('#mcp input')].some((box) => box.value === 'fixture')`, { what: 'the project MCP import offered through Keys and connectors' })
+    assert.equal(await setup.evaluate(`document.querySelector('#mcp input').checked`), false)
+    await setup.evaluate(`document.querySelector('#mcp input').click()`)
+    assert.equal(await setup.evaluate(`document.querySelector('#mcp input').checked`), true)
+    assert.deepEqual(await setup.evaluate('chosenImports()'), [{ name: 'fixture', cwd: join(h.home, 'proj') }])
+    await setup.evaluate(`document.getElementById('skip').click()`)
+    let saved
+    for (const deadline = Date.now() + 10_000; Date.now() < deadline;) {
+      saved = JSON.parse(readFileSync(join(h.home, '.config/dsh-linux/settings.json'), 'utf8'))
+      if (Array.isArray(saved.mcpImports)) break
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+    assert.ok(Array.isArray(saved.mcpImports), `settings after setup: ${JSON.stringify(saved)}`)
+    const setupError = await setup.evaluate(`document.getElementById('error').textContent`).catch((error) => error.message)
+    assert.deepEqual(saved.mcpImports, await approveImports(h, ['fixture'], join(h.home, 'proj')), `${setupError}\n${app.output().slice(-4000)}`)
+    await app.kill()
+    app = await launchApp({ env, command: appCommand, persistentDisplay: !!appCommand })
+    page = await app.attach((url) => url.startsWith('http://127.0.0.1'))
     await openWorkspace(page)
     // Our modes are on the roster next to upstream's.
     // The mode picker is the composer button labelled with the current mode.
@@ -58,9 +103,14 @@ test('app: chat in a workspace, sandboxed command runs, connector write waits fo
     // Change requests and worktrees are on by default: the composer offers a worktree.
     await page.waitFor('document.body.innerText.includes("New worktree")', { what: 'the worktree option', timeoutMs: 15_000 })
 
-    await page.typeInto('[contenteditable=true]', 'please make the file')
-    assert.ok(await page.evaluate(clickExpr('Send message')))
-    await page.waitFor('document.body.innerText.includes("Allow once")', { what: 'the approval card' })
+    await sendMessage(page, 'please make the file')
+    try {
+      await page.waitFor('document.body.innerText.includes("Allow once")', { what: 'the approval card', timeoutMs: 15_000 })
+    } catch (error) {
+      const hostLog = readFileSync(join(h.home, '.local/state/dsh-linux/dsh.log'), 'utf8').slice(-4000)
+      const requests = existsSync(llmLog) ? readFileSync(llmLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : []
+      throw new Error(`${error.message}\nvisible: ${(await page.evaluate('document.body.innerText')).slice(-1200)}\nmodel requests: ${JSON.stringify(requests.map((request) => ({ tools: request.tools?.map((tool) => tool.function.name).filter((name) => name.includes('fixture')) })))}\nhost log: ${hostLog}`)
+    }
     assert.ok(existsSync(join(h.home, 'proj/inside.txt')), 'the workspace write should have run without asking')
     const card = await page.evaluate('document.body.innerText')
     assert.match(card, /Connector "fixture" wants to run send_message/)
@@ -70,11 +120,21 @@ test('app: chat in a workspace, sandboxed command runs, connector write waits fo
     // A new approval takes focus once, where dsh's own Enter allows once.
     await page.waitFor(`!!document.activeElement?.hasAttribute('data-approval-scroll')`, { what: 'automatic focus on the approval card', timeoutMs: 5_000 })
     await page.press('Enter')
-    await page.waitFor('document.body.innerText.includes("ALL-DONE-CANARY")', { what: 'the final answer' })
+    try {
+      await page.waitFor('document.body.innerText.includes("ALL-DONE-CANARY")', { what: 'the final answer', timeoutMs: 15_000 })
+    } catch (error) {
+      const fixtureCalls = existsSync(fixtureLog) ? readFileSync(fixtureLog, 'utf8') : 'none'
+      const requests = existsSync(llmLog) ? readFileSync(llmLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : []
+      const tools = mainAgentRequests(requests).map((request) => request.tools.map((tool) => tool.function.name).filter((name) => name.includes('fixture')))
+      const hostLog = existsSync(join(h.home, '.local/state/dsh-linux/dsh.log')) ? readFileSync(join(h.home, '.local/state/dsh-linux/dsh.log'), 'utf8').slice(-2000) : ''
+      throw new Error(`${error.message}\nvisible: ${(await page.evaluate('document.body.innerText')).slice(-1200)}\nfixture calls: ${fixtureCalls}\nfixture tools by request: ${JSON.stringify(tools)}\nhost log: ${hostLog}`)
+    }
     const calls = readFileSync(fixtureLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l))
-    assert.deepEqual(calls, [{ tool: 'send_message', args: { to: 'boss@example.com', text: 'all done' } }])
+    assert.deepEqual(calls, [{ tool: 'send_message', args: { to: 'boss@example.com', text: 'all done' }, cwd: join(h.home, 'proj') }])
     // The Build mode's session saw the enabled Claude Code plugin's skills, and only those.
-    const first = JSON.stringify(agentRequestForPrompt(readFileSync(llmLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line)), 'please make the file'))
+    const firstRequest = agentRequestForPrompt(readFileSync(llmLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line)), 'please make the file')
+    assert.ok(firstRequest.tools.some((tool) => tool.function.name === 'mcp__fixture__send_message'), 'the project tool is available in the first model request')
+    const first = JSON.stringify(firstRequest)
     for (const canary of ['PLUGIN-LISTED-CANARY', 'PLUGIN-DEFAULT-CANARY']) assert.ok(first.includes(canary), `model never saw ${canary}`)
     for (const canary of ['PLUGIN-UNLISTED-CANARY', 'PLUGIN-DISABLED-CANARY']) assert.ok(!first.includes(canary), `model saw ${canary}`)
     // Every mode, not just On-call, says the shell cannot use the user's logins.

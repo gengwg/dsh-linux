@@ -1,7 +1,8 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { commitRuntimeUpdates } from './patch-session-workspace-move.mjs'
 
 const PACKAGE = 'node_modules/@deepseek-ai/dsh-client-ui-workspace'
 const EXPECTED = {
@@ -157,7 +158,7 @@ export function patchWorkspaceActivityOrder(runtimeRoot) {
     return text
   })
 
-  for (const [path, text] of updates) writeFileSync(path, text)
+  commitRuntimeUpdates(updates)
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

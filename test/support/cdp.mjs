@@ -99,7 +99,7 @@ export async function launchApp({ env, command, args = [], checkout = false, ins
     if (!inspectPort) throw new Error('launchApp was not given inspect: true')
     const page = await attach(inspectPort, () => true, timeoutMs)
     pages.add(page)
-    await page.waitFor(`typeof require('electron').app === 'object'`, { what: 'Electron in the inspected main process' })
+    await page.waitFor(`typeof require('electron').app === 'object' && typeof require('electron').BrowserWindow?.getAllWindows === 'function'`, { what: 'Electron windows in the inspected main process' })
     return page
   }
   // For a launch that should quit by itself, such as a second instance handing over.

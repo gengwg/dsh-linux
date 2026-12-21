@@ -48,12 +48,13 @@ window.__ModuleLoader__.load({
       const snapshot = () => ctx.sessions.list.getSnapshot()
       const archivedSessions = () => new Set(ctx.workspaces.list.getSnapshot().archivedSessionIds)
       const currentId = list => Object.values(list.byId).find(s => (s.retainedBy?.mainView ?? 0) > 0)?.id
+      const navigable = (s, current, archived) => s !== undefined && s.origin === undefined && !archived.has(s.id) && (!s.blank || s.id === current)
 
       /** Sidebar membership: top-level, unarchived, and no blank session but the current one. */
       function byRecency(list, current, archived) {
         return list.ids
           .map(id => list.byId[id])
-          .filter(s => s !== undefined && s.origin === undefined && !archived.has(s.id) && (!s.blank || s.id === current))
+          .filter(s => navigable(s, current, archived))
           .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0) || (a.id < b.id ? -1 : 1))
           .map(s => s.id)
       }
@@ -62,8 +63,10 @@ window.__ModuleLoader__.load({
         const list = snapshot()
         const current = currentId(list)
         const archived = archivedSessions()
-        const fromSidebar = sidebarGroups().flatMap(g => g.sessions).filter(id => !archived.has(id))
-        const order = fromSidebar.length > 0 ? fromSidebar : byRecency(list, current, archived)
+        const fromSidebar = sidebarGroups().flatMap(g => g.sessions).filter(id => navigable(list.byId[id], current, archived))
+        const order = fromSidebar.length > 0 && (current === undefined || fromSidebar.includes(current))
+          ? fromSidebar
+          : byRecency(list, current, archived)
         const at = order.indexOf(current)
         const target = stepTarget(order, at, direction)
         if (target === undefined) return false
@@ -73,13 +76,19 @@ window.__ModuleLoader__.load({
 
       function stepWorkspace(direction) {
         const groups = sidebarGroups()
-        const current = currentId(snapshot())
-        const at = groups.findIndex(g => g.sessions.includes(current))
+        const list = snapshot()
+        const current = currentId(list)
+        let at = groups.findIndex(g => g.sessions.includes(current))
+        if (at === -1) {
+          const owner = ctx.workspaces.list.getSnapshot().items.find(item => item.sessionIds.includes(current))
+          if (owner !== undefined) at = groups.findIndex(g => g.workspace === owner.workspaceId)
+          else if (current !== undefined && list.byId[current]?.origin === undefined) at = groups.findIndex(g => !g.workspace)
+        }
         if (at === -1) return false
         const target = groups[at + direction]
         if (target === undefined) return false
         const archived = archivedSessions()
-        const first = target.sessions.find(id => !archived.has(id))
+        const first = target.sessions.find(id => navigable(list.byId[id], current, archived))
         if (first !== undefined) {
           ctx.uiWorkspace.openSession(first)
           return true

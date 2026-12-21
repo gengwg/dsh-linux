@@ -89,6 +89,9 @@ test('a pass is reused only for the same clean commit and an equally thorough ru
     assert.equal(r.status, 0, r.stderr)
     assert.match(r.stdout, /already passed at then/)
     assert.match(run('--skip-app').stdout, /already passed/, 'a full pass covers a lighter run')
+    const applying = run('--apply')
+    assert.notEqual(applying.status, 0, '--apply must run the pipeline instead of reusing the pass and exiting')
+    assert.doesNotMatch(applying.stdout, /already passed/, '--apply must reach the scratch candidate')
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 

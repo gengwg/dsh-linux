@@ -16,4 +16,5 @@ Environment=PATH=%h/projects/dsh-linux/vendor/x64/node/bin:/usr/local/bin:/usr/b
 # concurrent pulls corrupt FETCH_HEAD) and each run's tests need several GB.
 ExecStart=/usr/bin/flock %t/dsh-linux-upgrade.lock /bin/sh -c 'git pull --ff-only --quiet && exec node pipeline/upgrade.mjs --channel "$1" --build' sh %i
 Nice=10
-TimeoutStartSec=2h
+# Current test/build budgets total 7h; leave time for installs and the final report.
+TimeoutStartSec=8h

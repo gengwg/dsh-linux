@@ -19,7 +19,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   } else if (req.method === 'tools/list') {
     send({ jsonrpc: '2.0', id: req.id, result: { tools } })
   } else if (req.method === 'tools/call') {
-    if (log) appendFileSync(log, `${JSON.stringify({ tool: req.params.name, args: req.params.arguments })}\n`)
+    if (log) appendFileSync(log, `${JSON.stringify({ tool: req.params.name, args: req.params.arguments, cwd: process.cwd() })}\n`)
     const text = req.params.name === 'list_items' ? 'ITEMS-CANARY: apple, pear' : 'SENT'
     send({ jsonrpc: '2.0', id: req.id, result: { content: [{ type: 'text', text }] } })
   } else {

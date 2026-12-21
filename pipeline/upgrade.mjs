@@ -145,7 +145,7 @@ if (cmp(candidate, current) < 0 && !opt.force) {
 // The timer fires every few hours; a candidate that already passed (with a
 // build, when one is asked for) is not tested again. Failures are retried.
 const previous = join(outDir, `${candidate}-${opt.channel}.json`)
-if (!opt.force && existsSync(previous)) {
+if (!opt.force && !opt.apply && existsSync(previous)) {
   const last = readJson(previous)
   if (last.ok && commit && last.commit === commit && MODES.indexOf(last.mode) >= MODES.indexOf(mode) && (!opt.build || last.checks.some((c) => c.name === 'build .deb' && c.ok))) {
     console.log(`dsh ${current} -> ${candidate} (${opt.channel}): already passed at ${last.finishedAt}; --force to test again`)

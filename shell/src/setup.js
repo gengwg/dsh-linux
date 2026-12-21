@@ -121,7 +121,14 @@ function normalizeGitlabTransport(value) {
   return value === 'glab' ? 'glab' : 'remote'
 }
 
-export async function setupState({ runtimeDir, env = process.env, useKeyring, dshHome }) {
+async function discoveryDirs(projectDirs, current) {
+  let known = []
+  try { known = await projectDirs?.() ?? [] } catch {}
+  const saved = (current.mcpImports ?? []).map((entry) => entry?.cwd).filter((cwd) => typeof cwd === 'string')
+  return [...new Set([...saved, ...known])]
+}
+
+export async function setupState({ runtimeDir, env = process.env, useKeyring, dshHome, projectDirs }) {
   const home = env.HOME || homedir()
   const context = await loadContextModule(runtimeDir)
   const legacy = await legacyCredentials({ dshHome, runtimeDir })
@@ -129,6 +136,7 @@ export async function setupState({ runtimeDir, env = process.env, useKeyring, ds
   // Providers whose key is already saved (names only; values never leave main).
   const savedProviders = settings.PROVIDERS.filter((p) => typeof legacy.refs[p.credential] === 'string' && legacy.refs[p.credential]).map((p) => p.id)
   const current = (await loadSettingsModule(runtimeDir)).readSettings(env)
+  const workspaces = await discoveryDirs(projectDirs, current)
   let discovery = { sessions: [], errors: [] }
   if (!current.setupDone) discovery = await (await loadSessionSourcesModule(runtimeDir)).discoverSessions({ env })
   const sourceNames = { 'claude-code': 'Claude Code', opencode: 'OpenCode' }
@@ -140,7 +148,7 @@ export async function setupState({ runtimeDir, env = process.env, useKeyring, ds
     setupDone: !!current.setupDone,
     sessionSources,
     sessionErrors: discovery.errors,
-    mcpImports: (current.mcpImports ?? []).map((e) => (typeof e === 'string' ? e : e?.name)).filter(Boolean),
+    mcpImports: (current.mcpImports ?? []).map((e) => ({ name: typeof e === 'string' ? e : e?.name, ...(e && typeof e === 'object' && typeof e.cwd === 'string' ? { cwd: e.cwd } : {}) })).filter((e) => e.name),
     connectors: current.connectors ?? [],
     gitlabTransport: normalizeGitlabTransport(current.gitlabTransport),
     grafanaUrl: typeof current.grafanaUrl === 'string' ? current.grafanaUrl : '',
@@ -149,7 +157,7 @@ export async function setupState({ runtimeDir, env = process.env, useKeyring, ds
     claudeMd: existsSync(join(home, '.claude/CLAUDE.md')),
     agentsMd: existsSync(join(dshHome, 'AGENTS.md')),
     skills: countSkills(join(home, '.claude/skills')) + countSkills(join(home, '.agents/skills')),
-    mcpServers: context.discoverMcpServers(env, home).map((s) => ({ name: s.name, source: s.source, unsupported: s.unsupported ?? null, disabled: !!s.disabled })),
+    mcpServers: context.discoverMcpServers(env, [home, ...workspaces]).map((s) => ({ name: s.name, source: s.source, cwd: s.cwd ?? null, unsupported: s.unsupported ?? null, disabled: !!s.disabled })),
     legacyKeys: useKeyring ? Object.keys(legacy.refs).length + Object.keys(legacy.records).length : 0,
     savedProviders,
   }
@@ -188,7 +196,7 @@ export async function checkConnectorToken({ url, token, label, scopeHint, timeou
  *   { kind: 'ollama', model, mcpImports, copyLegacy }
  *   { kind: 'skip', mcpImports, copyLegacy }
  */
-export async function applySetup(choice, { runtimeDir, env = process.env, useKeyring, dshHome, checkToken = checkConnectorToken, checkGlab = glabMcpAvailable }) {
+export async function applySetup(choice, { runtimeDir, env = process.env, useKeyring, dshHome, projectDirs, checkToken = checkConnectorToken, checkGlab = glabMcpAvailable }) {
   const settings = await loadSettingsModule(runtimeDir)
   const context = await loadContextModule(runtimeDir)
   const current = settings.readSettings(env)
@@ -197,9 +205,13 @@ export async function applySetup(choice, { runtimeDir, env = process.env, useKey
     throw new Error('This needs a glab that still has `glab mcp serve`. Choose remote MCP instead, or install a compatible glab.')
   }
   // Consent covers the server as it is configured right now (its fingerprint).
-  const picked = new Set(Array.isArray(choice.mcpImports) ? choice.mcpImports.filter((n) => typeof n === 'string') : [])
-  const mcpImports = context.discoverMcpServers(env, env.HOME || homedir()).filter((s) => picked.has(s.name) && !s.unsupported)
-    .map((s) => ({ name: s.name, fingerprint: context.fingerprint(s) }))
+  const picked = new Set(Array.isArray(choice.mcpImports) ? choice.mcpImports.map((e) => `${typeof e === 'string' ? e : e?.name}\0${typeof e === 'object' ? (e.cwd ?? '') : ''}`) : [])
+  const workspaces = await discoveryDirs(projectDirs, current)
+  const discovered = context.discoverMcpServers(env, [env.HOME || homedir(), ...workspaces])
+  const found = new Set(discovered.map((s) => `${s.name}\0${s.cwd ?? ''}`))
+  const preserved = (current.mcpImports ?? []).filter((entry) => entry && typeof entry === 'object' && typeof entry.cwd === 'string' && !found.has(`${entry.name}\0${entry.cwd}`))
+  const mcpImports = [...preserved, ...discovered.filter((s) => picked.has(`${s.name}\0${s.cwd ?? ''}`) && !s.unsupported)
+    .map((s) => ({ name: s.name, ...(s.cwd === undefined ? {} : { cwd: s.cwd }), fingerprint: context.fingerprint(s) }))]
   let sessionImportQueue
   if (Array.isArray(choice.sessionImports)) {
     const sources = await loadSessionSourcesModule(runtimeDir)

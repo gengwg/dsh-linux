@@ -46,6 +46,20 @@ test('scanner handles flat, direct and grouped skills with path IDs and bounded 
   assert.ok(logger.warnings.some((line) => line.includes('invalid skill ID')))
 })
 
+test('explicit user-invocable values follow DSH semantics and missing defaults to invocable', async (t) => {
+  const root = home(t)
+  skill(root, 'hidden/SKILL.md', { extra: 'user-invocable: false\n' })
+  skill(root, 'shown/SKILL.md', { extra: 'user-invocable: true\n' })
+  skill(root, 'defaulted/SKILL.md')
+  const found = await discoverSkills([{ path: root, rank: 250 }], { logger })
+  const byName = new Map(found.map((candidate) => [candidate.name, candidate.invocation.userInvocable]))
+  assert.deepEqual(byName, new Map([
+    ['defaulted', true],
+    ['hidden', false],
+    ['shown', true],
+  ]))
+})
+
 test('provider ranks nearest project roots above ancestors and globals and reloads bodies', async (t) => {
   const h = home(t)
   const project = join(h, 'project')

@@ -1,6 +1,7 @@
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { commitRuntimeUpdates } from './patch-session-workspace-move.mjs'
 
 const PACKAGE = 'node_modules/@deepseek-ai/dsh-session-title-all-prompts-llm'
 
@@ -180,7 +181,7 @@ export function patchSessionTitle(runtimeRoot) {
     for (const [before, after] of edits) text = replaceOnce(text, before, after, relative)
     updates.set(path, text)
   }
-  for (const [path, text] of updates) writeFileSync(path, text)
+  commitRuntimeUpdates(updates)
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

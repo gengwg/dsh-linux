@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { discoverMcpServers, selectImports, installedConnectorServers, claudeInstructionsText, settingsFile, memoryGuideText, connectorServers, fingerprint, grafanaUrl, GRAFANA_DEFAULT_AREAS, CONNECTORS } from '../src/context.js'
@@ -40,6 +40,28 @@ test('discovers Claude Code, project and opencode MCP servers in place', () => {
     assert.deepEqual(byName.local1.config.args, ['-y', 'srv'])
     assert.equal(byName.local1.disabled, true)
   } finally { f.cleanup() }
+})
+
+test('project MCP discovery scopes consent and stdio cwd to each workspace', () => {
+  const f = fixture()
+  const other = join(f.home, 'other')
+  try {
+    mkdirSync(other)
+    writeFileSync(join(other, '.mcp.json'), readFileSync(join(f.proj, '.mcp.json')))
+    const found = discoverMcpServers(f.env, [f.proj, other]).filter((s) => s.name === 'projtool')
+    assert.equal(found.length, 2)
+    assert.deepEqual(found.map((s) => s.cwd), [f.proj, other])
+    assert.deepEqual(found.map((s) => s.config.cwd), [f.proj, other])
+    assert.notEqual(fingerprint(found[0]), fingerprint(found[1]))
+  } finally { f.cleanup() }
+})
+
+test('same-named project servers are selected by workspace identity', () => {
+  const a = { name: 'tool', cwd: '/work/a', source: '.mcp.json', config: { transport: 'stdio', command: 'node', args: ['a.js'], env: {}, cwd: '/work/a' } }
+  const b = { name: 'tool', cwd: '/work/b', source: '.mcp.json', config: { transport: 'stdio', command: 'node', args: ['b.js'], env: {}, cwd: '/work/b' } }
+  assert.deepEqual(selectImports([a, b], [{ name: 'tool', cwd: '/work/a', fingerprint: fingerprint(a) }]).map((s) => s.cwd), ['/work/a'])
+  assert.deepEqual(selectImports([a, b], [{ name: 'tool', cwd: '/work/a', fingerprint: fingerprint(a) }, { name: 'tool', cwd: '/work/b', fingerprint: fingerprint(b) }]).map((s) => s.cwd), ['/work/a', '/work/b'])
+  assert.deepEqual(selectImports([a], [{ name: 'tool', fingerprint: fingerprint(a) }]), [], 'a global approval cannot select a project server')
 })
 
 test('opencode 2.x nests servers under mcp.servers; OAuth servers are not imported yet', () => {
