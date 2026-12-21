@@ -70,26 +70,41 @@ window.__ModuleLoader__.load({
 
       function scrollsInside(node, dialog) {
         for (let current = node; current !== null && current !== dialog; current = current.parentElement ?? null) {
+          const scrollsY = current.scrollHeight > current.clientHeight
+          const scrollsX = current.scrollWidth > current.clientWidth
+          if (!scrollsY && !scrollsX) continue
           const style = getComputedStyle(current)
-          const scrollsY = (style.overflowY === 'auto' || style.overflowY === 'scroll')
-            && current.scrollHeight > current.clientHeight
-          const scrollsX = (style.overflowX === 'auto' || style.overflowX === 'scroll')
-            && current.scrollWidth > current.clientWidth
-          if (scrollsY || scrollsX) return true
+          if (scrollsY && (style.overflowY === 'auto' || style.overflowY === 'scroll')) return true
+          if (scrollsX && (style.overflowX === 'auto' || style.overflowX === 'scroll')) return true
         }
         return false
       }
 
-      function dragSurface(target, dialog, event) {
+      function dragSurface(target, dialog, event, checkScroll = true) {
         const rect = dialog.getBoundingClientRect()
         if (event.clientX < rect.left || event.clientX > rect.right) return false
         if (event.clientY < rect.top || event.clientY > rect.top + HEADER_HEIGHT) return false
         if (target.closest(INTERACTIVE) !== null) return false
-        if (scrollsInside(target, dialog)) return false
+        if (checkScroll && scrollsInside(target, dialog)) return false
         const state = offsets.get(dialog)
         const dx = state?.dx ?? 0
         const dy = state?.dy ?? 0
         return roomToMove({ left: rect.left - dx, top: rect.top - dy, width: rect.width, height: rect.height })
+      }
+
+      function clearHoverCursors(except) {
+        for (const hoveredDialog of [...hovered]) {
+          if (hoveredDialog === except) continue
+          if (active === null || active.dialog !== hoveredDialog) hoveredDialog.style.cursor = ''
+          hovered.delete(hoveredDialog)
+        }
+      }
+
+      function setHoverCursor(dialog, grab) {
+        const cursor = grab ? 'grab' : ''
+        if (dialog.style.cursor !== cursor) dialog.style.cursor = cursor
+        if (grab) hovered.add(dialog)
+        else hovered.delete(dialog)
       }
 
       function applyOffset(dialog, state) {
@@ -121,10 +136,28 @@ window.__ModuleLoader__.load({
         const startDx = state.dx
         const startDy = state.dy
         const rootStyle = document.documentElement?.style
-        const previousCursor = dialog.style.cursor
-        const previousUserSelect = dialog.style.userSelect
-        const previousRootCursor = rootStyle?.cursor
-        const previousRootUserSelect = rootStyle?.userSelect
+        const previousStyles = {
+          cursor: dialog.style.cursor,
+          userSelect: dialog.style.userSelect,
+          rootCursor: rootStyle?.cursor,
+          rootUserSelect: rootStyle?.userSelect,
+        }
+        const setDragStyles = () => {
+          if (rootStyle) {
+            rootStyle.cursor = 'grabbing'
+            rootStyle.userSelect = 'none'
+          }
+          dialog.style.cursor = 'grabbing'
+          dialog.style.userSelect = 'none'
+        }
+        const restoreDragStyles = () => {
+          if (rootStyle) {
+            if (rootStyle.cursor === 'grabbing') rootStyle.cursor = previousStyles.rootCursor
+            if (rootStyle.userSelect === 'none') rootStyle.userSelect = previousStyles.rootUserSelect
+          }
+          dialog.style.cursor = previousStyles.cursor
+          dialog.style.userSelect = previousStyles.userSelect
+        }
         let captured = false
         try {
           dialog.setPointerCapture?.(pointerId)
@@ -153,12 +186,7 @@ window.__ModuleLoader__.load({
               console.warn('dsh-dialog-drag: pointer capture release failed', error)
             }
           }
-          if (rootStyle) {
-            if (rootStyle.cursor === 'grabbing') rootStyle.cursor = previousRootCursor
-            if (rootStyle.userSelect === 'none') rootStyle.userSelect = previousRootUserSelect
-          }
-          dialog.style.cursor = previousCursor
-          dialog.style.userSelect = previousUserSelect
+          restoreDragStyles()
         }
         const controller = { dialog, finish }
         active = controller
@@ -167,12 +195,7 @@ window.__ModuleLoader__.load({
           window.addEventListener('pointerup', finish)
           window.addEventListener('pointercancel', finish)
           window.addEventListener('blur', finish)
-          if (rootStyle) {
-            rootStyle.cursor = 'grabbing'
-            rootStyle.userSelect = 'none'
-          }
-          dialog.style.cursor = 'grabbing'
-          dialog.style.userSelect = 'none'
+          setDragStyles()
         } catch (error) {
           try {
             finish()
@@ -200,18 +223,10 @@ window.__ModuleLoader__.load({
         const dialog = target !== null && target !== undefined && typeof target.closest === 'function'
           ? target.closest(DIALOG)
           : null
-        for (const hoveredDialog of [...hovered]) {
-          if (hoveredDialog === dialog) continue
-          if (active === null || active.dialog !== hoveredDialog) hoveredDialog.style.cursor = ''
-          hovered.delete(hoveredDialog)
-        }
+        clearHoverCursors(dialog)
         if (dialog === null) return
         if (active !== null && active.dialog === dialog) return
-        const grab = dragSurface(target, dialog, event)
-        const cursor = grab ? 'grab' : ''
-        if (dialog.style.cursor !== cursor) dialog.style.cursor = cursor
-        if (grab) hovered.add(dialog)
-        else hovered.delete(dialog)
+        setHoverCursor(dialog, dragSurface(target, dialog, event, false))
       }
 
       ctx.effect(() => {
@@ -223,10 +238,7 @@ window.__ModuleLoader__.load({
           document.removeEventListener('pointerover', onPointerOver, true)
           window.removeEventListener('resize', onResize)
           if (active !== null) active.finish()
-          for (const hoveredDialog of hovered) {
-            if (active === null || active.dialog !== hoveredDialog) hoveredDialog.style.cursor = ''
-          }
-          hovered.clear()
+          clearHoverCursors()
           for (const dialog of tracked) {
             dialog.style.translate = ''
             dialog.style.cursor = ''

@@ -6,15 +6,17 @@
 // failure must be reviewed before the candidate ships. The header checks assert
 // the title/header rows still fit the client's 64px drag band, not exact CSS
 // property spelling where avoidable.
-import { test } from 'node:test'
+import { before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const HEADER_BAND = 64
 const root = process.env.DSH_NODE_MODULES
-const read = (rel) => {
+before(() => {
   if (!root) throw new Error('DSH_NODE_MODULES must be set to an installed DSH node_modules')
+})
+const read = (rel) => {
   const file = join(root, '@deepseek-ai', rel)
   try {
     return readFileSync(file, 'utf8')
@@ -22,10 +24,6 @@ const read = (rel) => {
     throw new Error(`upstream source not found at ${file}; check DSH_NODE_MODULES`, { cause: error })
   }
 }
-
-test('DSH_NODE_MODULES is set for upstream contract checks', () => {
-  assert.ok(root, 'DSH_NODE_MODULES must be set for dialog-drag contract tests')
-})
 
 test('the Modal primitive still renders a centered aria-modal dialog', () => {
   const modal = read('dsh-client-ui-primitives/src/client/Modal.tsx')
@@ -45,12 +43,13 @@ test('the Modal header fits inside the 64px drag band', () => {
   const headerRule = css.match(/\.header\s*\{([^}]*)\}/)?.[1] ?? ''
   const closeRule = css.match(/\.close\s*\{([^}]*)\}/)?.[1] ?? ''
   const titleRule = css.match(/\.title\s*\{([^}]*)\}/)?.[1] ?? ''
-  const padding = headerRule.match(/padding:\s*(\d+)px\s+\d+px\s+(\d+)px/)?.[0]?.match(/\d+/g)?.map(Number)
+  const paddingMatch = headerRule.match(/padding:\s*(\d+)px\s+\d+px\s+(\d+)px/)
+  const padding = paddingMatch ? [Number(paddingMatch[1]), Number(paddingMatch[2])] : undefined
   const closeHeight = Number(closeRule.match(/height:\s*(\d+)px/)?.[1])
   const titleLine = Number(titleRule.match(/line-height:\s*(\d+)px/)?.[1])
-  assert.ok(padding?.length === 3, 'Modal header padding shape changed; review dialog-drag/test/upstream.test.mjs')
+  assert.ok(padding, 'Modal header padding shape changed; review dialog-drag/test/upstream.test.mjs')
   assert.ok(Number.isFinite(closeHeight) && Number.isFinite(titleLine), 'Modal control sizes changed; review dialog-drag/test/upstream.test.mjs')
-  assert.ok(padding[0] + Math.max(closeHeight, titleLine) + padding[2] <= HEADER_BAND, 'Modal header no longer fits the drag band')
+  assert.ok(padding[0] + Math.max(closeHeight, titleLine) + padding[1] <= HEADER_BAND, 'Modal header no longer fits the drag band')
 })
 
 test('the Settings shell still renders a fixed centered aria-modal panel', () => {

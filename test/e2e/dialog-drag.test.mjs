@@ -9,8 +9,7 @@ const WAIT_MS = 20_000
 const LOCALE = { env: { LANG: 'en_US.UTF-8', LANGUAGE: 'en_US' } }
 // Mirrors the top header band in dialog-drag/client.js.
 const HEADER_BAND = 64
-const HEADER_Y = 28
-const SHORTCUTS_HEADER_Y = 20
+const VERTICAL_DRAG = 20
 const DRAG_DX = 120
 const PIXEL_TOLERANCE = 2
 // Mirrors VIEWPORT_MARGIN in dialog-drag/client.js.
@@ -53,6 +52,13 @@ test('app: modal dialogs can be dragged by their header and stay inside the wind
         innerWidth: window.innerWidth, innerHeight: window.innerHeight,
       }
     })()`)
+    const headerPoint = (selector, headerSelector) => page.evaluate(`(() => {
+      const dialog = document.querySelector(${JSON.stringify(selector)})
+      const header = dialog?.querySelector(${JSON.stringify(headerSelector)})
+      if (!header) return null
+      const rect = header.getBoundingClientRect()
+      return { x: rect.left + Math.min(rect.width / 2, 48), y: rect.top + rect.height / 2 }
+    })()`)
     const openSettings = async () => {
       await page.evaluate(`document.querySelector('[contenteditable=true]').focus()`)
       await page.press(',', { code: 'Comma', keyCode: 188, modifiers: MODIFIERS.CTRL })
@@ -80,13 +86,14 @@ test('app: modal dialogs can be dragged by their header and stay inside the wind
         && Math.abs(settings.top - (settings.innerHeight - settings.height) / 2) <= PIXEL_TOLERANCE,
       `initial Settings should be centered: ${JSON.stringify(settings)}`,
     )
-    assert.ok(HEADER_Y < HEADER_BAND)
-    await drag({ x: settings.left + 120, y: settings.top + HEADER_Y }, { x: settings.left + 120 + DRAG_DX, y: settings.top + HEADER_Y })
-    await page.waitFor(`document.querySelector(${JSON.stringify(SELECTORS.settings)}).getBoundingClientRect().left > ${settings.left + DRAG_DX - PIXEL_TOLERANCE * 10}`, { what: 'Settings to move right', timeoutMs: WAIT_MS })
+    const settingsHeader = await headerPoint(SELECTORS.settings, ':scope > [id]')
+    assert.ok(settingsHeader && settingsHeader.y - settings.top <= HEADER_BAND, `Settings header point outside drag band: ${JSON.stringify(settingsHeader)}`)
+    await drag(settingsHeader, { x: settingsHeader.x + DRAG_DX, y: settingsHeader.y })
+    await page.waitFor(`Math.abs(document.querySelector(${JSON.stringify(SELECTORS.settings)}).getBoundingClientRect().left - ${settings.left + DRAG_DX}) <= ${PIXEL_TOLERANCE}`, { what: 'Settings to move right', timeoutMs: WAIT_MS })
     const movedSettings = await rectOf(SELECTORS.settings)
     assert.ok(Math.abs((movedSettings.left - settings.left) - DRAG_DX) <= PIXEL_TOLERANCE, `Settings moved horizontally by ${movedSettings.left - settings.left}px`)
     assert.ok(Math.abs(movedSettings.top - settings.top) <= 1, 'horizontal drag must not move the dialog vertically')
-    await drag({ x: movedSettings.left + 120, y: movedSettings.top + HEADER_Y }, { x: movedSettings.left + 5000, y: movedSettings.top + HEADER_Y })
+    await drag({ x: settingsHeader.x + DRAG_DX, y: settingsHeader.y }, { x: settingsHeader.x + DRAG_DX + 5000, y: settingsHeader.y })
     await page.waitFor(`Math.abs(document.querySelector(${JSON.stringify(SELECTORS.settings)}).getBoundingClientRect().right - (window.innerWidth - ${VIEWPORT_MARGIN})) <= 1`, { what: 'Settings to clamp at the right edge', timeoutMs: WAIT_MS })
 
     // Escape still closes; reopening starts centered again.
@@ -105,13 +112,16 @@ test('app: modal dialogs can be dragged by their header and stay inside the wind
     await openShortcuts()
     const shortcuts = await rectOf(SELECTORS.shortcuts)
     assert.ok(shortcuts && shortcuts.width > 0, `Shortcuts dialog missing: ${JSON.stringify(shortcuts)}`)
-    await drag({ x: shortcuts.left + 100, y: shortcuts.top + SHORTCUTS_HEADER_Y }, { x: shortcuts.left + 100 + DRAG_DX, y: shortcuts.top })
-    await page.waitFor(`document.querySelector(${JSON.stringify(SELECTORS.shortcuts)}).getBoundingClientRect().left > ${shortcuts.left + DRAG_DX - PIXEL_TOLERANCE * 10}`, { what: 'Shortcuts to move right', timeoutMs: WAIT_MS })
+    const shortcutsHeader = await headerPoint(SELECTORS.shortcuts, 'header')
+    assert.ok(shortcutsHeader && shortcutsHeader.y - shortcuts.top <= HEADER_BAND, `Shortcuts header point outside drag band: ${JSON.stringify(shortcutsHeader)}`)
+    await drag(shortcutsHeader, { x: shortcutsHeader.x + DRAG_DX, y: shortcutsHeader.y - VERTICAL_DRAG })
+    await page.waitFor(`Math.abs(document.querySelector(${JSON.stringify(SELECTORS.shortcuts)}).getBoundingClientRect().left - ${shortcuts.left + DRAG_DX}) <= ${PIXEL_TOLERANCE}`, { what: 'Shortcuts to move right', timeoutMs: WAIT_MS })
     const movedShortcuts = await rectOf(SELECTORS.shortcuts)
     assert.ok(Math.abs((movedShortcuts.left - shortcuts.left) - DRAG_DX) <= PIXEL_TOLERANCE, `Shortcuts moved horizontally by ${movedShortcuts.left - shortcuts.left}px`)
-    assert.ok(Math.abs((movedShortcuts.top - shortcuts.top) + SHORTCUTS_HEADER_Y) <= PIXEL_TOLERANCE, `Shortcuts moved vertically by ${movedShortcuts.top - shortcuts.top}px`)
+    assert.ok(Math.abs((movedShortcuts.top - shortcuts.top) + VERTICAL_DRAG) <= PIXEL_TOLERANCE, `Shortcuts moved vertically by ${movedShortcuts.top - shortcuts.top}px`)
     await page.press('Escape', { code: 'Escape', keyCode: 27 })
     await page.waitFor(`document.querySelector(${JSON.stringify(SELECTORS.shortcuts)}) === null`, { what: 'Shortcuts to close', timeoutMs: WAIT_MS })
+    await page.waitFor(`document.activeElement?.closest(${JSON.stringify(SELECTORS.settings)}) !== null`, { what: 'focus back in Settings', timeoutMs: WAIT_MS })
     await page.press('Escape', { code: 'Escape', keyCode: 27 })
     await page.waitFor(`document.querySelector(${JSON.stringify(SELECTORS.settings)}) === null`, { what: 'Settings to close', timeoutMs: WAIT_MS })
   } finally {
