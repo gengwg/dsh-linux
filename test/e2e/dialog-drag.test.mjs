@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { launchApp, MODIFIERS } from '../support/cdp.mjs'
-import { BUNDLES, skip, appCommand, makeHome } from '../support/dsh-env.mjs'
+import { BUNDLES, skip, appCommand, makeHome, mockProviderPatch } from '../support/dsh-env.mjs'
 import { fakeZenity, openWorkspace } from '../support/app-ui.mjs'
 
 const WAIT_MS = 20_000
@@ -28,7 +28,8 @@ test('app: modal dialogs can be dragged by their header and stay inside the wind
   let h
   let app
   try {
-    h = makeHome({ bundles: BUNDLES, files: { 'proj/README.md': 'hello\n' } })
+    // Configure a provider so the first-run sign-in modal does not cover the workspace.
+    h = makeHome({ bundles: BUNDLES, patch: mockProviderPatch('http://127.0.0.1:9/v1'), files: { 'proj/README.md': 'hello\n' } })
     h.markSetupDone()
     const env = { ...h.env(), ...LOCALE.env, PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
     // Under Xvfb, drop any desktop DISPLAY so the app runs on the headless X11 display.
