@@ -229,7 +229,9 @@ check('regenerate presets from upstream', () => {
   const o = sh(process.execPath, [join(work, 'scripts/patch-openrouter-models.mjs'), join(work, 'runtime')], { cwd: work })
   if (o.status !== 0) return { ok: false, detail: o.stderr.slice(-300) }
   const b = sh(process.execPath, [join(work, 'scripts/patch-worktree-base.mjs'), join(work, 'runtime')], { cwd: work })
-  return { ok: b.status === 0, detail: b.status === 0 ? undefined : b.stderr.slice(-300) }
+  if (b.status !== 0) return { ok: false, detail: b.stderr.slice(-300) }
+  const k = sh(process.execPath, [join(work, 'scripts/patch-linux-shortcuts.mjs'), join(work, 'runtime')], { cwd: work })
+  return { ok: k.status === 0, detail: k.status === 0 ? undefined : k.stderr.slice(-300) }
 })
 
 // Our plugins import upstream packages by name from the runtime's top level.

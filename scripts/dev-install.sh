@@ -26,3 +26,4 @@ node scripts/patch-provider-error-classification.mjs runtime
 node scripts/patch-settings-expressions.mjs runtime
 node scripts/patch-openrouter-models.mjs runtime
 node scripts/patch-worktree-base.mjs runtime
+node scripts/patch-linux-shortcuts.mjs runtime

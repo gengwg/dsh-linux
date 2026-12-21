@@ -61,10 +61,18 @@ const KEY_UI = {
   zh: { env: { LANG: 'zh_CN.UTF-8', LANGUAGE: 'zh_CN' }, search: '搜索会话名称', settings: '设置', newSession: '新建会话' },
 }
 
-for (const [lang, ui] of Object.entries(KEY_UI)) test(`app (${lang}): desktop keys work on Linux: Ctrl+B, Ctrl+K, Ctrl+O, Ctrl+, and Ctrl+N`, { skip }, async () => {
-  const h = makeHome({ bundles: BUNDLES, files: { 'proj/README.md': 'hello\n' } })
+// Intentionally unreachable: these shortcut tests never send a message.
+const UNREACHABLE_PROVIDER_URL = 'http://127.0.0.1:9/v1'
+
+function shortcutTestHome() {
+  const h = makeHome({ bundles: BUNDLES, patch: mockProviderPatch(UNREACHABLE_PROVIDER_URL), files: { 'proj/README.md': 'hello\n' } })
   mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
   writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
+  return h
+}
+
+for (const [lang, ui] of Object.entries(KEY_UI)) test(`app (${lang}): desktop keys work on Linux: Ctrl+B, Ctrl+K, Ctrl+O and Ctrl+, work, Ctrl+N is the New session default`, { skip }, async () => {
+  const h = shortcutTestHome()
   const env = { ...h.env(), ...ui.env, PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
   // Count workspace pickers: openWorkspace uses one, Ctrl+O must open another.
   const calls = join(h.home, 'zenity-calls')
@@ -77,6 +85,7 @@ for (const [lang, ui] of Object.entries(KEY_UI)) test(`app (${lang}): desktop ke
     const page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
     await openWorkspace(page, UI[lang])
     const toggleOpen = await page.evaluate(toggleLabel)
+    assert.equal(await page.evaluate(`document.querySelector('[data-sidebar-toggle]')?.getAttribute('aria-keyshortcuts')`), 'Control+B')
     await page.typeInto('[contenteditable=true]', 'draft text')
     await page.evaluate(`${composer}.focus(); document.execCommand('selectAll')`)
     await page.press('b', { code: 'KeyB', keyCode: 66, modifiers: MODIFIERS.CTRL })
@@ -99,11 +108,9 @@ for (const [lang, ui] of Object.entries(KEY_UI)) test(`app (${lang}): desktop ke
     while (pickers() < 2 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 200))
     assert.equal(pickers(), 2, 'Ctrl+O should open the workspace picker')
 
-    // Ctrl+N's own test sends messages in English; here it only has to press the button.
-    await page.evaluate(`(() => { window.__newSessionPressed = false; for (const b of document.querySelectorAll('button[aria-label=${JSON.stringify(ui.newSession)}]')) b.addEventListener('click', () => { window.__newSessionPressed = true }, true) })()`)
-    await page.evaluate(`${composer}.focus()`)
-    await page.press('n', { code: 'KeyN', keyCode: 78, modifiers: MODIFIERS.CTRL })
-    await page.waitFor('window.__newSessionPressed === true', { what: 'Ctrl+N to press New session', timeoutMs: 5_000 })
+    // Ctrl+N's own test covers starting a session; here it only has to be the
+    // New session default.
+    await page.waitFor(`document.querySelector('button[aria-label=${JSON.stringify(ui.newSession)}]')?.getAttribute('aria-keyshortcuts') === 'Control+N'`, { what: 'Ctrl+N as the New session default' })
 
     await page.waitFor('!!document.querySelector("[contenteditable=true]")', { what: 'the composer' })
     await page.evaluate(`${composer}.focus()`)
@@ -112,7 +119,6 @@ for (const [lang, ui] of Object.entries(KEY_UI)) test(`app (${lang}): desktop ke
     // Inside a dialog the keys are left alone, so Ctrl+B does not fold the sidebar behind it.
     await page.waitFor(`document.activeElement?.closest('[role=dialog]') !== null`, { what: 'focus inside Settings' })
     await page.press('b', { code: 'KeyB', keyCode: 66, modifiers: MODIFIERS.CTRL })
-    await new Promise((r) => setTimeout(r, 800))
     assert.equal(await page.evaluate(toggleLabel), toggleOpen)
   } finally {
     await app.kill()
@@ -175,6 +181,46 @@ test('app: Ctrl+= zooms in the same way as Ctrl+Shift+=', { skip }, async () => 
     assert.ok(Math.abs(ctrlEqual - ctrlShiftEqual) < 1e-6, `Ctrl+= (${ctrlEqual}) should zoom by the same step as Ctrl+Shift+= (${ctrlShiftEqual})`)
   } finally {
     inspector?.close()
+    await app.kill()
+    h.cleanup()
+  }
+})
+
+test('app: keyboard shortcuts list the Linux defaults and accept Ctrl+N again', { skip }, async () => {
+  const h = shortcutTestHome()
+  const env = { ...h.env(), ...KEY_UI.en.env, PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+  // Run under the test Xvfb rather than the host display.
+  delete env.DISPLAY
+  const app = await launchApp({ env, command: appCommand })
+  const dialog = `[...document.querySelectorAll('[role=dialog]')].find((d) => d.getClientRects().length && d.innerText.startsWith('Keyboard shortcuts'))`
+  const row = (label) => `[...${dialog}.querySelectorAll('li')].find((li) => li.querySelector('span')?.textContent === ${JSON.stringify(label)})`
+  const buttonByText = (text) => `[...${dialog}.querySelectorAll('button')].find((b) => b.textContent.trim() === ${JSON.stringify(text)})`
+  try {
+    const page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
+    await openWorkspace(page)
+    await page.evaluate(`document.querySelector('[contenteditable=true]').focus()`)
+    await page.press('/', { code: 'Slash', keyCode: 191, modifiers: MODIFIERS.CTRL })
+    await page.waitFor(`!!${dialog}`, { what: 'the keyboard shortcuts dialog', timeoutMs: 5_000 })
+    await page.waitFor(`${row('Open settings')}?.querySelectorAll('kbd').length === 2`, { what: 'the shortcut list to render' })
+    const bindings = JSON.parse(await page.evaluate(`JSON.stringify(Object.fromEntries([...${dialog}.querySelectorAll('li')].map((li) => [li.querySelector('span')?.textContent, [...li.querySelectorAll('kbd')].map((k) => k.textContent).join('+')])))`))
+    assert.equal(bindings['New Session'], 'Ctrl+N')
+    assert.equal(bindings['Toggle left sidebar'], 'Ctrl+B')
+    assert.equal(bindings['Search sessions'], 'Ctrl+K')
+    assert.equal(bindings['Add workspace'], 'Ctrl+O')
+    assert.equal(bindings['Open settings'], 'Ctrl+,')
+
+    await page.evaluate(`${row('New Session')}.querySelector('button[aria-label^="Edit shortcut"]').click()`)
+    await page.waitFor(`!!${buttonByText('Remove')}`, { what: 'the Remove button' })
+    await page.evaluate(`${buttonByText('Remove')}.click()`)
+    await page.waitFor(`${row('New Session')}?.innerText.includes('No shortcut')`, { what: 'New Session to be unbound' })
+
+    await page.evaluate(`${row('New Session')}.querySelector('button[aria-label^="Edit shortcut"]').click()`)
+    await page.waitFor(`(() => { const b = ${buttonByText('Press a shortcut')}; return !!b && !b.disabled })()`, { what: 'the shortcut recorder' })
+    await page.evaluate(`(() => { const b = ${buttonByText('Press a shortcut')}; b.focus(); b.click(); return true })()`)
+    await page.waitFor(`document.activeElement?.textContent?.trim() === 'Press a shortcut'`, { what: 'focus in the shortcut recorder' })
+    await page.press('n', { code: 'KeyN', keyCode: 78, modifiers: MODIFIERS.CTRL })
+    await page.waitFor(`[...${row('New Session')}.querySelectorAll('kbd')].map((k) => k.textContent).join('+') === 'Ctrl+N'`, { what: 'Ctrl+N to be accepted for New Session' })
+  } finally {
     await app.kill()
     h.cleanup()
   }

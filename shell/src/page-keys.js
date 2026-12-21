@@ -1,17 +1,15 @@
-// Keys dsh's web page leaves unbound on Linux, installed in the page on every
-// load ahead of its own key handlers.
+// Fallback page keys installed ahead of dsh's own key handlers.
 //
 // A new approval card takes keyboard focus once unless another editor or dialog
 // is active; Ctrl+Shift+A returns to it.
 // dsh answers Enter (allow once) and Esc (reject) only while the card has focus.
 // Moving focus away does not retrigger auto-focus, so Enter outside the card is safe.
 //
-// Ctrl+N (new session), Ctrl+B (left sidebar), Ctrl+K (search sessions),
-// Ctrl+O (add workspace) and Ctrl+, (settings) are the keys dsh's own desktop
-// apps use; its browser profile for Linux has none of them, because a browser
-// keeps them for itself. Each presses the button that does the same thing,
-// found by its English or Chinese label (dsh's own strings for both).
-// They do nothing while focus is in a dialog or menu, as in dsh's desktop apps.
+// Ctrl+N, Ctrl+K, Ctrl+O and Ctrl+, are dsh shortcut defaults on Linux Web via
+// scripts/patch-linux-shortcuts.mjs, so Settings edits them. Ctrl+B stays here
+// while it is the default: the message box consumes Ctrl+B as bold before dsh's
+// shortcut service sees it. A custom binding in Settings changes the button's
+// aria-keyshortcuts and is left to the shortcut service.
 //
 // Typing a character while focus is outside any text field (on the page, a
 // sidebar row or a button) moves focus to the end of the message box first, so
@@ -25,18 +23,6 @@ export const installPageKeysScript = `(() => {
   if (window.__dshLinuxPageKeys) return
   window.__dshLinuxPageKeys = true
   const only = (event, code, shift) => event.ctrlKey && event.shiftKey === shift && !event.altKey && !event.metaKey && event.code === code
-  const button = (...labels) => [...document.querySelectorAll('button[aria-label]')].find((b) => labels.includes(b.getAttribute('aria-label')))
-  // Settings sits in the account menu, which renders its items after the click;
-  // look for up to two seconds, then leave the menu open for the user.
-  const openSettings = () => {
-    const until = performance.now() + 2000
-    const pick = () => {
-      const item = [...document.querySelectorAll('[role=menuitem]')].find((i) => i.getClientRects().length && ['Settings', '设置'].includes(i.innerText.trim()))
-      if (item) item.click()
-      else if (performance.now() < until) requestAnimationFrame(pick)
-    }
-    requestAnimationFrame(pick)
-  }
   const inDialog = (el) => el instanceof Element && !!el.closest('[role=dialog],[role=menu],[role=listbox]')
   const typing = (el) => el instanceof Element && (el.isContentEditable || !!el.closest('input,textarea,select'))
   const approvalSelector = '[data-approval-key]:not([aria-busy="true"]) [data-approval-scroll]'
@@ -75,19 +61,24 @@ export const installPageKeysScript = `(() => {
     getSelection().addRange(range)
   }
   window.addEventListener('keydown', (event) => {
-    let target, then
-    if (only(event, 'KeyA', true)) target = document.querySelector(approvalSelector)
-    else if (only(event, 'KeyN', false)) target = button('New session', '新建会话')
-    else if (only(event, 'KeyB', false)) target = document.querySelector('[data-sidebar-toggle]')
-    else if (only(event, 'KeyK', false)) target = button('Search sessions', '搜索会话')
-    else if (only(event, 'KeyO', false)) target = button('Add workspace', '添加工作区')
-    else if (only(event, 'Comma', false)) { target = button('Account menu', '账号菜单'); then = openSettings }
-    else { toComposer(event); return }
+    if (only(event, 'KeyB', false)) {
+      const toggle = document.querySelector('[data-sidebar-toggle]')
+      if (toggle?.getAttribute('aria-keyshortcuts') !== 'Control+B' || inDialog(event.target)) return
+      event.preventDefault()
+      event.stopPropagation()
+      // Holding the chord must not toggle the sidebar repeatedly.
+      if (!event.repeat) toggle.click()
+      return
+    }
+    if (!only(event, 'KeyA', true)) {
+      toComposer(event)
+      return
+    }
     if (inDialog(event.target)) return
     event.preventDefault()
     event.stopPropagation()
-    if (event.repeat || !target) return
-    if (target.tagName === 'BUTTON') { target.click(); then?.(); return }
-    focusApproval(target)
+    if (event.repeat) return
+    const target = document.querySelector(approvalSelector)
+    if (target) focusApproval(target)
   }, true)
 })()`
