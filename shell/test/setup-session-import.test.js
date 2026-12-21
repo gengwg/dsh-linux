@@ -12,11 +12,11 @@ function home(t) {
   t.after(() => rmSync(value, { recursive: true, force: true }))
   return value
 }
-function claude(home, id, prompt = 'import this') {
+function claude(home, id, prompt = 'import this', cwd = home) {
   const dir = join(home, '.claude/projects/project')
   mkdirSync(dir, { recursive: true })
   const rows = [
-    { type: 'user', uuid: `u-${id}`, timestamp: '2026-01-01T00:00:00.000Z', cwd: home, message: { role: 'user', content: prompt } },
+    { type: 'user', uuid: `u-${id}`, timestamp: '2026-01-01T00:00:00.000Z', cwd, message: { role: 'user', content: prompt } },
     { type: 'assistant', uuid: `a-${id}`, timestamp: '2026-01-01T00:00:01.000Z', message: { role: 'assistant', content: [{ type: 'text', text: 'answer' }] } },
   ]
   writeFileSync(join(dir, `${id}.jsonl`), `${rows.map(JSON.stringify).join('\n')}\n`)
@@ -71,7 +71,35 @@ test('setup discovers and approves project MCP servers from known workspaces', a
   assert.match(settings(h).mcpImports[0].fingerprint, /^[0-9a-f]{16}$/)
   rmSync(join(project, '.mcp.json'))
   await applySetup({ kind: 'skip', mcpImports: [] }, { runtimeDir, env, useKeyring: false, dshHome: join(h, '.dsh'), projectDirs: async () => [] })
-  assert.equal(settings(h).mcpImports.length, 1, 'an unrelated save preserves a scoped approval whose inventory is unavailable')
+  assert.equal(settings(h).mcpImports.length, 0, 'removing a project .mcp.json drops its approval')
+})
+
+test('first-run setup offers project MCP servers from sessions it is about to import', async (t) => {
+  const h = home(t)
+  const project = join(h, 'project')
+  mkdirSync(project, { recursive: true })
+  writeFileSync(join(project, '.mcp.json'), JSON.stringify({ mcpServers: { projtool: { command: 'node', args: ['tool.js'] } } }))
+  claude(h, ID, 'import this', project)
+  const env = { HOME: h, XDG_CONFIG_HOME: join(h, '.config'), PATH: fakeOpenCode(h) }
+  const projectDirs = async () => []
+  const state = await setupState({ runtimeDir, env, useKeyring: false, dshHome: join(h, '.dsh'), projectDirs })
+  assert.deepEqual(state.mcpServers.map((server) => [server.name, server.cwd]), [['projtool', project]])
+  await applySetup({ kind: 'skip', mcpImports: [{ name: 'projtool', cwd: project }] }, { runtimeDir, env, useKeyring: false, dshHome: join(h, '.dsh'), projectDirs })
+  assert.equal(settings(h).mcpImports.length, 1)
+  assert.equal(settings(h).mcpImports[0].cwd, project)
+})
+
+test('an unrelated save preserves scoped approvals while their project directory is unavailable', async (t) => {
+  const h = home(t)
+  const project = join(h, 'project')
+  mkdirSync(project, { recursive: true })
+  writeFileSync(join(project, '.mcp.json'), JSON.stringify({ mcpServers: { projtool: { command: 'node', args: ['tool.js'] } } }))
+  const env = { HOME: h, XDG_CONFIG_HOME: join(h, '.config'), PATH: fakeOpenCode(h) }
+  await applySetup({ kind: 'skip', mcpImports: [{ name: 'projtool', cwd: project }] }, { runtimeDir, env, useKeyring: false, dshHome: join(h, '.dsh'), projectDirs: async () => [] })
+  assert.equal(settings(h).mcpImports.length, 1)
+  rmSync(project, { recursive: true, force: true })
+  await applySetup({ kind: 'skip', mcpImports: [] }, { runtimeDir, env, useKeyring: false, dshHome: join(h, '.dsh'), projectDirs: async () => [] })
+  assert.equal(settings(h).mcpImports.length, 1, 'a scoped approval survives a missing project directory')
   assert.equal(settings(h).mcpImports[0].cwd, project)
 })
 
