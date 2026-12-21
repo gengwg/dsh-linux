@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { apply, discoverMcpServers, fingerprint } from '../src/context.js'
 
-async function harness(t, { stall = false, existing = false, projectAtHome = false } = {}) {
+async function harness(t, { stall = false, existing = false, projectAtHome = false, effective = false, secondProject = false } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'context-apply-'))
   t.after(() => rmSync(home, { recursive: true, force: true }))
   const project = projectAtHome ? home : join(home, 'project')
@@ -13,8 +13,17 @@ async function harness(t, { stall = false, existing = false, projectAtHome = fal
   writeFileSync(join(project, '.mcp.json'), JSON.stringify({ mcpServers: { projtool: { command: process.execPath, args: ['tool.js'] } } }))
   const env = { HOME: home, XDG_CONFIG_HOME: join(home, '.config') }
   const server = discoverMcpServers(env, project).find((s) => s.name === 'projtool')
+  const otherProject = join(home, 'project-b')
+  const imports = [{ name: 'projtool', cwd: project, fingerprint: fingerprint(server) }]
+  if (secondProject) {
+    mkdirSync(otherProject, { recursive: true })
+    writeFileSync(join(otherProject, '.mcp.json'), JSON.stringify({ mcpServers: { projtool: { command: process.execPath, args: ['tool.js'] } } }))
+    const other = discoverMcpServers(env, otherProject).find((s) => s.name === 'projtool')
+    imports.push({ name: 'projtool', cwd: otherProject, fingerprint: fingerprint(other) })
+  }
   const settingsPath = join(home, 'settings.json')
-  writeFileSync(settingsPath, JSON.stringify({ mcpImports: [{ name: 'projtool', cwd: project, fingerprint: fingerprint(server) }] }))
+  writeFileSync(settingsPath, JSON.stringify({ mcpImports: imports }))
+  const working = { current: project }
   const listeners = new Map()
   const parentEffects = []
   const forks = []
@@ -23,6 +32,7 @@ async function harness(t, { stall = false, existing = false, projectAtHome = fal
     on(name, listener) { listeners.set(name, listener) },
     effect(fn) { parentEffects.push(fn()) },
     get(name) { return name === 'agents' && existing ? { list: () => [agent] } : undefined },
+    workingDirectory: effective ? { get: () => working.current } : undefined,
   }
   const agentEffects = []
   const agent = {
@@ -46,7 +56,7 @@ async function harness(t, { stall = false, existing = false, projectAtHome = fal
     claudeInstructions: false, memoryGuide: false, memoryServer: 'memory',
     profilePackage: '', settingsPath, credentialsWaitMs: 1,
   })
-  return { home, listeners, parentEffects, agentEffects, agent, forks }
+  return { home, listeners, parentEffects, agentEffects, agent, forks, setDirectory: (dir) => { working.current = dir }, otherProject }
 }
 
 test('a home project MCP starts only for the home agent, never on the root context', async (t) => {
@@ -121,4 +131,21 @@ test('aborting agent creation disposes a stalled project MCP startup', async (t)
   ])
   await assert.rejects(outcome, (error) => error.name === 'AbortError')
   assert.equal(h.forks[0].disposals, 1)
+})
+
+test('a session moved to another workspace restarts its project servers on the pre-step', async (t) => {
+  const h = await harness(t, { effective: true, secondProject: true })
+  await h.listeners.get('agent/created')({ agent: h.agent, signal: new AbortController().signal })
+  assert.equal(h.forks.length, 1)
+  h.setDirectory(h.otherProject)
+  let entered = false
+  await h.listeners.get('agent/pre-step')({ agent: h.agent, signal: new AbortController().signal }, async () => { entered = true; return { kind: 'enter' } })
+  assert.equal(entered, true)
+  assert.equal(h.forks.length, 2, 'the moved workspace gets its own project server')
+  assert.equal(h.forks[0].disposals, 1, 'the previous workspace servers are disposed')
+  assert.equal(h.forks[1].disposals, 0)
+  await h.listeners.get('agent/pre-step')({ agent: h.agent, signal: new AbortController().signal }, async () => ({ kind: 'enter' }))
+  assert.equal(h.forks.length, 2, 'an unchanged directory reuses the running server')
+  await h.parentEffects[0]()
+  assert.equal(h.forks[1].disposals, 1)
 })

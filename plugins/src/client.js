@@ -1105,6 +1105,8 @@ window.__ModuleLoader__.load({
               pending.abort()
               pending = undefined
             }
+            // A new turn clears the old recap text; keep only its marker for deduplication.
+            store.dismiss(sessionId)
             onRecap(null)
           } else if (completed || initialIdle) {
             void request()
