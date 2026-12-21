@@ -38,6 +38,7 @@ test('patched shortcut protocol gives Linux Web the five desktop defaults', asyn
   patchLinuxShortcuts(runtime)
   const protocol = await import(pathToFileURL(join(runtime, PACKAGE, 'lib/protocol.js')).href)
   const binding = (code, modifiers = ['primary']) => protocol.normalizeBinding({ code, modifiers }, 'linux')
+  assert.deepEqual(protocol.normalizeBinding({ code: 'KeyN', modifiers: ['primary'] }, 'linux'), { code: 'KeyN', modifiers: ['control'] })
   for (const code of Object.values(LINUX_DESKTOP_DEFAULTS)) {
     assert.equal(protocol.isWebBindingAllowed(binding(code), 'linux'), true, `${code} should be allowed on Linux Web`)
   }

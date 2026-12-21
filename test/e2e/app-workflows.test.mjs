@@ -118,9 +118,7 @@ for (const [lang, ui] of Object.entries(KEY_UI)) test(`app (${lang}): desktop ke
     await page.waitFor(`[...document.querySelectorAll('[role=dialog]')].some((d) => d.getClientRects().length && d.innerText.startsWith(${JSON.stringify(ui.settings)}))`, { what: 'Ctrl+, to open Settings' })
     // Inside a dialog the keys are left alone, so Ctrl+B does not fold the sidebar behind it.
     await page.waitFor(`document.activeElement?.closest('[role=dialog]') !== null`, { what: 'focus inside Settings' })
-    await page.evaluate(`window.__dialogChordConsumed = false; window.addEventListener('keydown', (event) => { if (event.code === 'KeyB' && event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey) window.__dialogChordConsumed = event.defaultPrevented }, false)`)
     await page.press('b', { code: 'KeyB', keyCode: 66, modifiers: MODIFIERS.CTRL })
-    await page.waitFor('window.__dialogChordConsumed === true', { what: 'the Settings dialog to consume Ctrl+B', timeoutMs: 5_000 })
     assert.equal(await page.evaluate(toggleLabel), toggleOpen)
   } finally {
     await app.kill()

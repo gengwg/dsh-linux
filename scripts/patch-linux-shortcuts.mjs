@@ -5,8 +5,9 @@ import { fileURLToPath } from 'node:url'
 const PACKAGE = 'node_modules/@deepseek-ai/dsh-client-shortcuts'
 
 // DSH's web profile for Linux leaves its desktop keys unbound because a browser
-// keeps them. The Electron shell delivers them to the page, so allow the five
-// it already handles and make them the editable defaults in Settings.
+// keeps them. The dsh-linux runtime only runs inside its Electron shell, so
+// allow the five it already handles and make them the editable defaults in
+// Settings.
 export const LINUX_DESKTOP_DEFAULTS = {
   'session.new': 'KeyN',
   'sidebar.left.toggle': 'KeyB',
@@ -44,6 +45,7 @@ export const LINUX_SHORTCUT_EDITS = {
   ].some(candidate => bindingKey(binding) === bindingKey(normalizeBinding(candidate, platform)))`,
       after: `  // DSH for Linux runs the page in Electron, where these desktop keys reach the
   // app; upstream's Linux Web profile keeps only the browser-safe three above.
+  // normalizeBinding has already expanded primary to control on Linux.
   if (platform === 'linux' && binding.modifiers.length === 1 && binding.modifiers[0] === 'control'
     && [${TS_CODES}].includes(binding.code)) return true
   return [
@@ -77,6 +79,8 @@ export const LINUX_SHORTCUT_EDITS = {
 			modifiers: ["primary"]
 		},`,
       after: `	}
+	// DSH for Linux's Electron shell owns these desktop keys; normalizeBinding
+	// has already expanded primary to control on Linux.
 	if (platform === "linux" && binding.modifiers.length === 1 && binding.modifiers[0] === "control" && [${JS_CODES}].includes(binding.code)) return true;
 	return [
 		{
