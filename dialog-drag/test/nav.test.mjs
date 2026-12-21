@@ -205,6 +205,20 @@ test('resizing the window pulls a moved dialog back inside the viewport', () => 
   }
 })
 
+test('a dialog too wide for the viewport stays centered horizontally while it moves vertically', () => {
+  const s = setup()
+  try {
+    const dialog = s.addDialog({ width: 1440 - 8 * 2, height: 600, left: 8 })
+    const title = new FakeElement({ parent: dialog })
+    pointer(s, title, 400, 180)
+    s.move({ x: 700, y: 220 })
+    s.up()
+    assert.equal(dialog.style.translate, '0px 40px')
+  } finally {
+    s.dispose()
+  }
+})
+
 test('each open dialog has its own offset, and closing/reopening starts centered again', () => {
   const s = setup()
   try {
