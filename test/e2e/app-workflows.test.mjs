@@ -315,6 +315,7 @@ test('app: Alt arrows navigate sessions and workspaces in sidebar order', { skip
 
     // A collapsed current Workspace still owns the session in the Host model.
     const otherRow = JSON.stringify(workspaces[other].key)
+    await page.waitFor(`!!document.querySelector('[data-row-key="' + ${otherRow} + '"]')`, { what: 'the current workspace row' })
     await page.evaluate(`(() => { const row = document.querySelector('[data-row-key="' + ${otherRow} + '"]'); if (row.getAttribute('aria-expanded') !== 'false') row.click() })()`)
     await page.waitFor(`document.querySelector('[data-row-key="' + ${otherRow} + '"]').getAttribute('aria-expanded') === 'false'`, { what: 'the current workspace to collapse' })
     await page.evaluate(`${composer}.focus()`)
@@ -593,6 +594,7 @@ test('app: --oncall opens the shift session once, also from a second launch', { 
   const title = shiftTitle(new Date())
   const briefings = () => {
     if (!existsSync(log)) return 0
+    // Poll while the mock appends; readJsonl would throw on the in-progress final line.
     const lines = readFileSync(log, 'utf8').split('\n')
     const parsed = []
     for (let i = 0; i < lines.length; i += 1) {
