@@ -218,6 +218,8 @@ check('regenerate presets from upstream', () => {
   if (w.status !== 0) return { ok: false, detail: w.stderr.slice(-300) }
   const m = sh(process.execPath, [join(work, 'scripts/patch-session-workspace-move.mjs'), join(work, 'runtime')], { cwd: work })
   if (m.status !== 0) return { ok: false, detail: m.stderr.slice(-300) }
+  const folded = sh(process.execPath, [join(work, 'scripts/patch-workspace-folded-pending.mjs'), join(work, 'runtime')], { cwd: work })
+  if (folded.status !== 0) return { ok: false, detail: folded.stderr.slice(-300) }
   const f = sh(process.execPath, [join(work, 'scripts/patch-model-failover.mjs'), join(work, 'runtime')], { cwd: work })
   if (f.status !== 0) return { ok: false, detail: f.stderr.slice(-300) }
   const c = sh(process.execPath, [join(work, 'scripts/patch-provider-error-classification.mjs'), join(work, 'runtime')], { cwd: work })
