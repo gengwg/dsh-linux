@@ -104,6 +104,10 @@ test('apply: remembers both decisions for the matching session before the remote
   assert.equal(await listener({ toolName: 'mcp__notion__notion-update-page' }, next), 'remote-answerer')
   policy = 'never'
   assert.equal(await listener({ agent: { session }, toolName: 'mcp__notion__notion-update-page', reason: 'two' }, next), 'remote-answerer')
+  const approval = ctx.approval
+  delete ctx.approval
+  assert.equal(await listener({ agent: { session }, toolName: 'mcp__notion__notion-update-page', reason: 'two' }, next), 'remote-answerer')
+  ctx.approval = approval
   policy = 'ask'
 
   await routes[0].fetch(jsonRequest({

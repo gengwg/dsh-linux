@@ -113,10 +113,11 @@ export function apply(ctx) {
   ctx.on('approval/request', async (request, next) => {
     const session = request?.agent?.session
     if (session === undefined) return next()
-    // The approval service rejects under "never" before dispatching this
-    // waterfall; keep the check explicit so a remembered grant can never
-    // bypass the session policy.
-    if (ctx.approval?.effectivePolicy?.(session) === 'never') return next()
+    // Fail closed: only the approval service's "ask" policy may resolve a
+    // remembered grant without showing the card. The service already rejects
+    // "never" before dispatching this waterfall, but keep this check correct
+    // on its own if the listener is ever reached another way.
+    if (ctx.approval?.effectivePolicy?.(session) !== 'ask') return next()
     const decision = store.decisionFor(session, request.toolName, request.reason ?? '')
     if (decision === 'allow') return 'allowed-once'
     if (decision === 'reject') return 'rejected'
