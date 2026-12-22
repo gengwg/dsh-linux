@@ -333,6 +333,10 @@ export function apply(ctx, config) {
   }
 
   async function view(exec) {
+    const attachments = ctx.get('attachments')
+    if (attachments === undefined) {
+      throw new ToolContextUnavailableError('NOCA screenshots require DSH attachment storage, which is not mounted in this profile')
+    }
     return enqueue(async () => {
       await ensureSession({ signal: exec.signal })
       const result = await run(['task', 'view', sandbox, '-o', 'json'], {
@@ -355,10 +359,6 @@ export function apply(ctx, config) {
         throw new Error('NOCA task view returned invalid base64 screenshot data')
       }
       if (bytes.length === 0) throw new Error('NOCA task view returned an empty screenshot')
-      const attachments = ctx.get('attachments')
-      if (attachments === undefined) {
-        throw new ToolContextUnavailableError('NOCA screenshots require DSH attachment storage, which is not mounted in this profile')
-      }
       const ref = await attachments.saveImage({ data: bytes, mediaType, name: 'noca-desktop.png' })
       return {
         state_id: data.state_id,
@@ -451,7 +451,7 @@ export function apply(ctx, config) {
 
   ctx.tools.register(defineTool({
     name: 'noca_view',
-    description: 'Capture the configured NOCA target desktop as an image and return its state_id and dimensions. Read-only; starts a Lite session if none is running. Use the state_id in computer action requests and take a new view after UI changes. The image requires an image-capable model route.',
+    description: 'Capture the configured NOCA target desktop as an image and return its state_id and dimensions. Does not change the target; starts a Lite session if none is running. Use the state_id in computer action requests and take a new view after UI changes. The image requires an image-capable model route.',
     parameters: {},
     output: {
       schema: {
@@ -477,7 +477,7 @@ export function apply(ctx, config) {
 
   ctx.tools.register(defineTool({
     name: 'noca_request',
-    description: `Send one NOCA Lite controller request to sandbox "${sandbox}". Call noca_tools first to see allowed routes and whether each mutates the target. Non-mutating routes run immediately; every mutating or uncatalogued route waits for the user's approval. Paths contain no query string; pass query parameters separately. HTTP error statuses are data: inspect status_code and body. Use noca_view for screenshots.`,
+    description: `Send one NOCA Lite controller request to sandbox "${sandbox}". Starts a Lite session if none is running. Call noca_tools first to see allowed routes and whether each mutates the target. Non-mutating routes run immediately; every mutating or uncatalogued route waits for the user's approval. Paths contain no query string; pass query parameters separately. HTTP error statuses are data: inspect status_code and body. Use noca_view for screenshots.`,
     parameters: {
       service: { type: 'string', required: true, enum: SERVICES, description: 'Controller service.' },
       method: { type: 'string', required: true, enum: METHODS, description: 'HTTP method from the route catalog.' },

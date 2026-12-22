@@ -79,7 +79,7 @@ fail('unexpected args: ' + JSON.stringify(args))
   return { dir, path, log, session, calls: () => existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse) : [], cleanup: () => rmSync(dir, { recursive: true, force: true }) }
 }
 
-function fakeCtx() {
+function fakeCtx({ withAttachments = true } = {}) {
   const tools = new Map()
   const handlers = new Map()
   const saved = []
@@ -96,7 +96,7 @@ function fakeCtx() {
     ctx: {
       tools: { register: (tool) => { tools.set(tool.name, tool); return () => {} } },
       on: (event, handler) => { handlers.set(event, handler); return () => {} },
-      get: (service) => service === 'attachments' ? attachments : undefined,
+      get: (service) => service === 'attachments' && withAttachments ? attachments : undefined,
     },
   }
 }
@@ -309,4 +309,17 @@ test('tool schema accepts the declared config shape and refuses an invalid sandb
   const { ctx, tools } = fakeCtx()
   apply(ctx, { sandbox: 'INVALID', command: 'noca', timeoutMs: 5000, maxOutputChars: 30000 })
   assert.equal(tools.size, 0)
+})
+
+test('noca_view requires attachment storage before running NOCA', async () => {
+  const cli = makeCli()
+  try {
+    const { ctx, tools } = fakeCtx({ withAttachments: false })
+    apply(ctx, { sandbox: 'cua-1', command: cli.path, timeoutMs: 5000, maxOutputChars: 30000 })
+    await assert.rejects(
+      () => tools.get('noca_view').execute({}, { ...exec, name: 'noca_view' }),
+      /attachment storage/,
+    )
+    assert.deepEqual(cli.calls(), [])
+  } finally { cli.cleanup() }
 })
