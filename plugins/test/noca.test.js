@@ -139,8 +139,10 @@ test('request validation refuses malformed routes before execution', () => {
   assert.equal(validateRequest({ service: 'computer', method: 'POST', path: '/mouse/click' }), undefined)
   assert.match(validateRequest({ service: 'computer', method: 'POST', path: '/mouse/click', timeout: 601 }), /timeout/)
   assert.match(validateRequest({ service: 'computer', method: 'POST', path: '/mouse/click', params: ['noequals'] }), /param/)
+  assert.match(validateRequest({ service: 'computer', method: 'POST', path: '/mouse/click', params: ['--sandbox=other'] }), /each param/)
   assert.match(validateRequest({ service: 'computer', method: 'POST', path: '/mouse/click', params: Array.from({ length: 65 }, () => 'a=1') }), /at most 64/)
   assert.match(validateRequest({ service: 'computer', method: 'POST', path: '/mouse/click', params: [`a=${'x'.repeat(17000)}`] }), /exceed/)
+  assert.match(validateRequest({ service: 'computer', method: 'POST', path: '/mouse/click', body: 'x'.repeat(65 * 1024) }), /exceeds/)
   assert.match(validateRequest({ service: 'computer', method: 'POST', path: '/mouse/click', body: 'x'.repeat(600 * 1024) }), /exceeds/)
   assert.equal(validateRequest({ service: 'computer', method: 'POST', path: '/mouse/click', body: { x: 1 }, params: ['a=1'], timeout: 5 }), undefined)
 })
@@ -153,8 +155,26 @@ test('requestDecision allows only catalog non-mutating routes; unknown and unrea
   assert.match(click.reason, /mouse\/click/)
   assert.match(click.reason, /computer\.mouse_click/)
   assert.match(click.reason, /cua-1/)
+  assert.match(click.reason, /request=sha256:[a-f0-9]{64}/)
   assert.equal(requestDecision({ service: 'computer', method: 'POST', path: '/new-route', body: {} }, { routes, sandbox: 'cua-1' }).action, 'ask')
-  assert.match(requestDecision({ service: 'computer', method: 'GET', path: '/screenshot/' }, { routes: undefined, sandbox: 'cua-1', catalogError: 'gateway down' }).reason, /gateway down/)
+  assert.match(requestDecision({ service: 'computer', method: 'POST', path: '/mouse/click', body: { command: 'one' } }, { routes, sandbox: 'cua-1' }).reason, /body=\{\"command\":\"one\"\}/)
+  assert.notEqual(
+    requestDecision({ service: 'computer', method: 'POST', path: '/mouse/click', body: { command: 'one' } }, { routes, sandbox: 'cua-1' }).reason,
+    requestDecision({ service: 'computer', method: 'POST', path: '/mouse/click', body: { command: 'two' } }, { routes, sandbox: 'cua-1' }).reason,
+  )
+  const long = requestDecision({ service: 'computer', method: 'POST', path: '/mouse/click', body: { command: `${'a'.repeat(5000)}touch /tmp/tail` } }, { routes, sandbox: 'cua-1' })
+  assert.match(long.reason, /characters omitted/)
+  assert.match(long.reason, /touch \/tmp\/tail/)
+  const failed = requestDecision({ service: 'browser', method: 'POST', path: '/state/get_current_state', body: { q: 'x' }, params: ['a=1'] }, { routes: undefined, sandbox: 'cua-1', catalogError: 'gateway down' })
+  assert.match(failed.reason, /gateway down/)
+  assert.match(failed.reason, /params=a=1/)
+  assert.match(failed.reason, /body=\{\"q\":\"x\"\}/)
+  assert.match(failed.reason, /request=sha256:[a-f0-9]{64}/)
+  const overlap = routeTable({ tools: [
+    { name: 'things.template', service: 'browser', method: 'GET', path: '/things/{id}', mutating: false, available: true, description: 'template' },
+    { name: 'things.special', service: 'browser', method: 'GET', path: '/things/special', mutating: true, available: true, description: 'special' },
+  ] })
+  assert.equal(requestDecision({ service: 'browser', method: 'GET', path: '/things/special' }, { routes: overlap, sandbox: 'cua-1' }).action, 'ask')
   assert.equal(requestDecision({ service: 'computer', method: 'GET', path: '/bad path' }, { routes, sandbox: 'cua-1' }).action, 'deny')
 })
 

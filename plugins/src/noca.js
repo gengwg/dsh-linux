@@ -2,6 +2,7 @@
 // setup; this plugin exposes its route-allowlisted task commands to the model,
 // asks before mutating routes, and returns screenshots as DSH attachments.
 import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import z from '@deepseek-ai/schemastery'
 import { defineTool, ToolContextUnavailableError } from '@deepseek-ai/dsh-tools'
 
@@ -20,9 +21,10 @@ export const METHODS = ['GET', 'POST', 'DELETE']
 export const SESSION_STATUSES = ['succeeded', 'failed', 'interrupted']
 const SANDBOX_NAME = /^[a-z0-9](?:[a-z0-9-]{0,17}[a-z0-9])?$/
 const ID_SEGMENT = '[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}'
-const MAX_ARG_BYTES = 512 * 1024
+const MAX_ARG_BYTES = 64 * 1024
 const MAX_PARAMS = 64
 const MAX_PARAM_BYTES = 16 * 1024
+const PREVIEW_SIDE_CHARS = 2000
 const IMAGE_MEDIA_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif']
 const VIEW_TIMEOUT_MS = 120000
 const CATALOG_TTL_MS = 60_000
@@ -92,9 +94,14 @@ export function routeTable(catalog) {
 }
 
 export function matchRoute(routes, service, method, path) {
-  if (!validLitePath(path)) return undefined
-  return (routes ?? []).find((route) => route.service === service && route.method === method
-    && route.available !== false && route.pattern.test(path))
+  return matchingRoutes(routes, service, method, path).find((route) => route.available !== false)
+}
+
+/** Every catalog route that could match the request, in catalog order. */
+export function matchingRoutes(routes, service, method, path) {
+  if (!validLitePath(path)) return []
+  return (routes ?? []).filter((route) => route.service === service && route.method === method
+    && route.pattern.test(path))
 }
 
 /** Why a request argument set is invalid, or undefined when it can be sent. */
@@ -110,8 +117,8 @@ export function validateRequest(args) {
     if (args.params.length > MAX_PARAMS) return `params supports at most ${MAX_PARAMS} entries`
     let paramBytes = 0
     for (const param of args.params) {
-      if (typeof param !== 'string' || param.indexOf('=') <= 0 || /[\0]/.test(param)) {
-        return 'each param must be a key=value string with a non-empty key'
+      if (typeof param !== 'string' || param.startsWith('-') || param.indexOf('=') <= 0 || /[\0]/.test(param)) {
+        return 'each param must be a key=value string with a non-empty key and no leading dash'
       }
       paramBytes += Buffer.byteLength(param)
       if (paramBytes > MAX_PARAM_BYTES) return `params exceed the ${MAX_PARAM_BYTES}-byte limit`
@@ -132,12 +139,32 @@ export function validateRequest(args) {
   return undefined
 }
 
-/** One compact line for an approval prompt: method, path, query and a bounded body preview. */
+/** One compact line for an approval prompt: query and a head/tail body preview. */
 export function requestPreview(args) {
   const bits = []
   if (Array.isArray(args.params) && args.params.length > 0) bits.push(`params=${args.params.join('&')}`)
-  if (args.body !== undefined) bits.push(`body=${clip(JSON.stringify(args.body), 400)}`)
+  if (args.body !== undefined) bits.push(`body=${previewText(JSON.stringify(args.body))}`)
   return bits.join(' ')
+}
+
+function previewText(value) {
+  if (value.length <= PREVIEW_SIDE_CHARS * 2) return value
+  const omitted = value.length - PREVIEW_SIDE_CHARS * 2
+  return `${value.slice(0, PREVIEW_SIDE_CHARS)} … [${omitted} characters omitted] … ${value.slice(-PREVIEW_SIDE_CHARS)}`
+}
+
+/** Stable full-request digest for session approval keys, separate from the display preview. */
+export function requestFingerprint(sandbox, args) {
+  const canonical = JSON.stringify({
+    sandbox,
+    service: args.service,
+    method: args.method,
+    path: args.path,
+    params: args.params ?? [],
+    body: args.body,
+    timeout: args.timeout ?? null,
+  })
+  return createHash('sha256').update(canonical).digest('hex')
 }
 
 /**
@@ -148,24 +175,31 @@ export function requestPreview(args) {
 export function requestDecision(args, { routes, sandbox, catalogError }) {
   const why = validateRequest(args)
   if (why) return { action: 'deny', reason: `Refused NOCA request: ${why}.` }
+  const preview = requestPreview(args)
+  const requestKey = `request=sha256:${requestFingerprint(sandbox, args)}`
   if (!routes) {
     return {
       action: 'ask',
-      reason: `NOCA could not read the route catalog for sandbox "${sandbox}"${catalogError ? ` (${clip(catalogError, 300)})` : ''}, so ${args.service} ${args.method} ${args.path} cannot be verified as read-only.`,
+      reason: `NOCA could not read the route catalog for sandbox "${sandbox}"${catalogError ? ` (${clip(catalogError, 300)})` : ''}, so ${args.service} ${args.method} ${args.path} cannot be verified as read-only.${preview ? ` ${preview}` : ''} ${requestKey}`,
     }
   }
-  const route = matchRoute(routes, args.service, args.method, args.path)
-  const preview = requestPreview(args)
-  if (!route) {
+  const matches = matchingRoutes(routes, args.service, args.method, args.path)
+  if (matches.length === 0) {
     return {
       action: 'ask',
-      reason: `NOCA ${args.service} ${args.method} ${args.path} on sandbox "${sandbox}" is not in the route catalog, so it may change the target.${preview ? ` ${preview}` : ''}`,
+      reason: `NOCA ${args.service} ${args.method} ${args.path} on sandbox "${sandbox}" is not in the route catalog, so it may change the target.${preview ? ` ${preview}` : ''} ${requestKey}`,
     }
   }
-  if (!route.mutating) return { action: 'allow', route }
+  const blocking = matches.find((route) => route.mutating)
+    ?? matches.find((route) => route.available === false)
+  if (!blocking) {
+    const route = matches.find((route) => route.path === args.path) ?? matches[0]
+    return { action: 'allow', route }
+  }
+  const detail = blocking.mutating ? `may change the target (${blocking.name})` : `is not available in the route catalog (${blocking.name})`
   return {
     action: 'ask',
-    reason: `NOCA ${args.service} ${args.method} ${args.path} on sandbox "${sandbox}" may change the target (${route.name}).${preview ? ` ${preview}` : ''}`,
+    reason: `NOCA ${args.service} ${args.method} ${args.path} on sandbox "${sandbox}" ${detail}.${preview ? ` ${preview}` : ''} ${requestKey}`,
   }
 }
 
