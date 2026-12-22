@@ -387,7 +387,7 @@ export async function apply(ctx, config) {
     })
   }
   ctx.on('agent/created', ({ agent, signal }) => startProject(agent, signal))
-  const liveAgents = ctx.agents?.list?.() ?? []
+  const liveAgents = ctx.agents?.list?.() ?? ctx.get?.('agents')?.list?.() ?? []
   await Promise.all(liveAgents.map((agent) => startProject(agent)))
   // A connector's token is a ${credential:NAME} the credential store fills in,
   // and dsh refuses such a server unless the store is already running; it may
