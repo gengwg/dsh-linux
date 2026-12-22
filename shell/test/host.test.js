@@ -325,3 +325,37 @@ test('supervisor argv carries no environment secrets but DSH receives them throu
   assert.ok(readFileSync(`/proc/${started.dsh.pid}/environ`, 'utf8').split('\0').includes(`DSH_LINUX_TEST_SECRET=${secret}`))
   await stopHost(started, 100)
 })
+
+test('the start authorization is never visible before its contents', async (t) => {
+  const f = lifecycleFixture(t)
+  const seenPath = join(f.dir, 'seen.json')
+  // A stand-in supervisor that reads each authorization the moment it appears,
+  // then removes it so the starting shell writes another.
+  const supervisor = join(f.dir, 'eager-supervisor.mjs')
+  writeFileSync(supervisor, `
+    import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+    import { processIdentity } from ${JSON.stringify(new URL('../src/host-process.js', import.meta.url).href)}
+    const lock = JSON.parse(process.argv[2]).stateDir + '/host/lock'
+    mkdirSync(lock, { recursive: true, mode: 0o700 })
+    writeFileSync(lock + '/owner.json.tmp', JSON.stringify({ version: 1, status: 'starting', nonce: 'eager', supervisor: processIdentity(process.pid), dsh: null, url: null, identity: 'same' }))
+    renameSync(lock + '/owner.json.tmp', lock + '/owner.json')
+    const seen = []
+    for (const end = Date.now() + 1000; Date.now() < end;) {
+      try { seen.push(readFileSync(lock + '/start', 'utf8')) } catch { continue }
+      rmSync(lock + '/start')
+    }
+    writeFileSync(${JSON.stringify(seenPath)}, JSON.stringify(seen))
+    process.exit(1)
+  `)
+  await assert.rejects(startHost(f.options('same', { supervisor })), /exited before it was ready/)
+  const seen = JSON.parse(readFileSync(seenPath, 'utf8'))
+  assert.ok(seen.length > 1, 'the shell never authorized the supervisor')
+  assert.deepEqual([...new Set(seen)], ['eager'])
+})
+
+test('an authorization already in place is not overwritten', async (t) => {
+  const f = lifecycleFixture(t)
+  const beforeStart = () => writeFileSync(join(f.stateDir, 'host/lock/start'), 'another-host')
+  await assert.rejects(startHost(f.options('same', { beforeStart })))
+  assert.equal(existsSync(f.marker), false)
+})
