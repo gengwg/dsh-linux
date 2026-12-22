@@ -86,7 +86,7 @@ test('a token split across output chunks never reaches the log; stop kills the w
     const grandchild = Number(readFileSync(pidFile, 'utf8'))
     await stopHost(child, 3000)
     await new Promise((r) => setTimeout(r, 300))
-    assertProcessStopped(grandchild)
+    await assertProcessStopped(grandchild)
     const log = readFileSync(logFile, 'utf8')
     assert.ok(!log.includes(TOKEN.slice(20)) && !log.includes(TOKEN.slice(0, 20)), log)
     assert.match(log, /token=\[redacted\]/)
@@ -170,7 +170,7 @@ test('a host that dies, before or after it is ready, takes what it started with 
     `
     const gone = async (pidFile) => {
       await new Promise((r) => setTimeout(r, 400))
-      assertProcessStopped(Number(readFileSync(pidFile, 'utf8')))
+      await assertProcessStopped(Number(readFileSync(pidFile, 'utf8')))
     }
     // Dies before the launch line: rejected, and its grandchild stopped.
     const early = join(dir, 'early.pid')
@@ -290,7 +290,7 @@ test('surviving owned grandchildren block reuse and receive bounded SIGKILL clea
   assert.equal(orphan.orphaned, true)
   assert.equal(readFileSync(f.marker, 'utf8').trim().split('\n').length, 1)
   assert.equal(await stopHost(orphan, 100), true)
-  assertProcessStopped(grandchild)
+  await assertProcessStopped(grandchild)
 })
 
 test('a reused PID with the wrong start time is not attached or signalled', async (t) => {

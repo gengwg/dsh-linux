@@ -81,12 +81,7 @@ test('an absent portal can be activated only from a fixture-owned service', asyn
   const pid = await portal.peerPid(service)
   assert.ok(Number.isInteger(pid) && pid > 1)
   await portal.close()
-  for (let i = 0; ; i++) {
-    try { assertProcessStopped(pid); break } catch (error) {
-      if (i === 100) throw error
-      await delay(10)
-    }
-  }
+  await assertProcessStopped(pid)
 })
 
 test('an explicit environment without a bus does not inherit the desktop bus', async () => {

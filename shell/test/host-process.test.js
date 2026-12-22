@@ -76,7 +76,8 @@ test('supervisor publishes starting before DSH and ready with private redacted c
   assert.equal(readFileSync(f.marker, 'utf8').trim(), ready.nonce)
   assert.equal(statSync(join(stateDir, 'host')).mode & 0o777, 0o700)
   assert.equal(statSync(statePath(stateDir)).mode & 0o777, 0o600)
-  const log = readFileSync(join(stateDir, 'dsh.log'), 'utf8')
+  // The log is a stream, so its line can land after the ready state.
+  const log = await waitFor(() => { const text = readFileSync(join(stateDir, 'dsh.log'), 'utf8'); return text.includes('dsh web:') && text }, 'the logged launch line')
   assert.ok(!log.includes(TOKEN.slice(0, 20)) && !log.includes(TOKEN.slice(20)), log)
   assert.match(log, /token=\[redacted\]/)
   try { process.kill(-host.child.pid, 'SIGTERM') } catch {}

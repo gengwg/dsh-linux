@@ -109,7 +109,7 @@ test('timeout kills the child and removes its temporary directory', async () => 
     await assert.rejects(smokeTestCursor({ runtimeDir, executable, env: f.env, timeoutMs: 1000 }), /timed out|timeout/i)
     const launch = f.calls().find((entry) => entry.type === 'argv')
     assert.ok(launch, 'fake child never started')
-    assertProcessStopped(launch.pid)
+    await assertProcessStopped(launch.pid)
     const session = f.calls().find((entry) => entry.type === 'receive' && entry.value.method === 'session/new')
     assert.ok(session, 'timeout happened before the session was created')
     assert.ok(!existsSync(session.value.params.cwd), 'temporary session directory survived timeout')
