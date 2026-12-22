@@ -68,6 +68,11 @@ test('route: saves a grant for a live session and refuses invalid requests', asy
   assert.equal((await fetch(jsonRequest({ sessionId: 's1', toolName: 'bash', decision: 'allow', reason: 'x'.repeat(10_001) }))).status, 400)
   assert.equal((await fetch(jsonRequest({ sessionId: 's1', toolName: 'bash', decision: 'allow' }, { type: 'text/plain' }))).status, 415)
   assert.equal((await fetch(jsonRequest('{'))).status, 400)
+
+  const unavailable = createSessionAllowFetch({ sessions, store, hasApproval: () => false })
+  assert.deepEqual(await responseJson(await unavailable(jsonRequest({
+    sessionId: 's1', toolName: 'mcp__notion__notion-update-page', decision: 'allow',
+  }))), { status: 503, body: { error: 'approval service is unavailable' } })
 })
 
 test('apply: remembers both decisions for the matching session before the remote answerer runs', async () => {

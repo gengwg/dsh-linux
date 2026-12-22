@@ -135,4 +135,9 @@ test('session allow API posts the chosen decision to the host route', async () =
   assert.deepEqual(JSON.parse(calls[0].options.body), {
     sessionId: 's1', toolName: 'mcp__notion__notion-update-page', reason: 'preview', decision: 'allow',
   })
+
+  const malformed = await loadClient({
+    fetchImpl: async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } }),
+  })
+  await assert.rejects(malformed._createSessionAllowApi().remember('s1', 'mcp__notion__notion-update-page', 'preview', 'allow'), /not saved/)
 })

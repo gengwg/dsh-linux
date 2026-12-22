@@ -77,12 +77,13 @@ function parseInput(value) {
   return { sessionId, toolName, reason, decision }
 }
 
-export function createSessionAllowFetch({ sessions, store }) {
+export function createSessionAllowFetch({ sessions, store, hasApproval = () => true }) {
   return async (request) => {
     try {
       const path = new URL(request.url).pathname
       if (path !== SESSION_ALLOW_PATH) return json({ error: 'not found' }, 404)
       if (request.method !== 'POST') return json({ error: 'method not allowed' }, 405)
+      if (!hasApproval()) return json({ error: 'approval service is unavailable' }, 503)
       const input = parseInput(await readJsonValue(request))
       const session = sessions.get(input.sessionId)
       if (session === undefined) return json({ error: 'session is not active' }, 404)
@@ -98,7 +99,11 @@ export function createSessionAllowFetch({ sessions, store }) {
 
 export function apply(ctx) {
   const store = createSessionAllowStore()
-  const fetch = createSessionAllowFetch({ sessions: ctx.sessions, store })
+  const fetch = createSessionAllowFetch({
+    sessions: ctx.sessions,
+    store,
+    hasApproval: () => ctx.approval !== undefined,
+  })
   if (ctx.approval === undefined) {
     ctx.logger?.warn?.('dsh-linux session allow: approval service unavailable; remembered grants disabled')
   }

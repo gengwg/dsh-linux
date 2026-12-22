@@ -90,7 +90,9 @@ window.__ModuleLoader__.load({
             const value = await response.json().catch(() => ({}))
             throw new Error(value.error ?? `HTTP ${response.status}`)
           }
-          return response.json().catch(() => ({}))
+          const value = await response.json().catch(() => null)
+          if (value?.saved !== true) throw new Error('session allow response was not saved')
+          return value
         },
       }
     }
