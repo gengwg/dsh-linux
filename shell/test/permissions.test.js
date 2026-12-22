@@ -34,6 +34,7 @@ test('microphone capture is granted to the app page', () => {
   const ses = makeSession()
   assert.equal(ses.request('media', { mediaTypes: ['audio'], securityOrigin: `${APP_ORIGIN}/` }), true)
   assert.equal(ses.check('media', `${APP_ORIGIN}/`, { mediaType: 'audio', securityOrigin: `${APP_ORIGIN}/` }), true)
+  assert.equal(ses.request('media', { mediaTypes: ['audio'], requestingUrl: `${APP_ORIGIN}/` }), true)
 })
 
 test('camera and mixed capture stay denied', () => {
@@ -50,6 +51,7 @@ test('microphone capture is denied to other origins and without an app page', ()
   assert.equal(makeSession().request('media', audio), false)
   assert.equal(makeSession().check('media', 'https://example.com/', { mediaType: 'audio' }), false)
   assert.equal(makeSession().request('media', { mediaTypes: ['audio'] }), false)
+  assert.equal(makeSession().request('media', { mediaTypes: ['audio'], requestingUrl: 'https://example.com/' }), false)
   assert.equal(makeSession().check('media', 'not a url', { mediaType: 'audio' }), false)
   const waiting = makeSession(null)
   assert.equal(waiting.request('media', { mediaTypes: ['audio'], securityOrigin: `${APP_ORIGIN}/` }), false)

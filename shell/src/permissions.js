@@ -22,7 +22,7 @@ export function permitsPermission(permission, details, requestingOrigin, appOrig
 
 export function lockDownSession(ses, appOriginOf) {
   ses.setPermissionRequestHandler((_wc, permission, callback, details) =>
-    callback(permitsPermission(permission, details, details?.securityOrigin, appOriginOf())))
+    callback(permitsPermission(permission, details, details?.securityOrigin ?? details?.requestingUrl, appOriginOf())))
   ses.setPermissionCheckHandler((_wc, permission, requestingOrigin, details) =>
     permitsPermission(permission, details, requestingOrigin ?? details?.securityOrigin, appOriginOf()))
 }
