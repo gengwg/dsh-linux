@@ -24,9 +24,10 @@ export const vendorBin = process.env.DSH_LINUX_BIN ?? join(repo, 'vendor', arch,
 
 export const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux-bundle', '@deepseek-ai/dsh-experimental-session-titles-bundle', '@deepseek-ai/dsh-experimental-session-search']
 export const HEADLESS_E2E_BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-headless', 'dsh-linux-bundle', '@deepseek-ai/dsh-experimental-forge-bundle']
-/** Read a JSONL log, or an empty list when the producer never wrote it. */
+/** Read a JSONL log; a missing log is an error rather than an empty list. */
 export function readJsonl(path) {
-  return existsSync(path) ? readFileSync(path, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse) : []
+  if (!existsSync(path)) throw new Error(`expected JSONL log not found: ${path}`)
+  return readFileSync(path, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse)
 }
 export const have = (b) => spawnSync('sh', ['-c', 'command -v "$1"', 'sh', b]).status === 0
 const canRun = have('xvfb-run') && (!!process.env.DSH_LINUX_APP || existsSync(join(repo, 'shell/node_modules/electron/dist/electron')))

@@ -124,9 +124,9 @@ function setHeader(headers, name, value) {
 // resolution follows Codex itself (static, then env_http_headers, then bearer).
 function codexMcpServers(env, home) {
   const configuredHome = env.CODEX_HOME
-  const customHome = typeof configuredHome === 'string' && configuredHome.trim() !== ''
+  const customHome = typeof configuredHome === 'string' && isAbsolute(configuredHome.trim())
   const source = customHome ? '$CODEX_HOME/config.toml' : '~/.codex/config.toml'
-  const path = resolve(customHome ? configuredHome : join(home, '.codex'), 'config.toml')
+  const path = resolve(customHome ? configuredHome.trim() : join(home, '.codex'), 'config.toml')
   let text
   try { text = readFileSync(path, 'utf8') } catch { return [] }
   let doc

@@ -7,7 +7,7 @@
 // CommonJS for the same reason as settings.cjs: the bundle require()s it from !!js.
 const { spawnSync } = require('node:child_process')
 const { homedir } = require('node:os')
-const { isAbsolute, join, normalize, resolve, sep } = require('node:path')
+const { isAbsolute, join, normalize, sep } = require('node:path')
 const { readSettings } = require('./settings.cjs')
 
 // Relative to $HOME. ~/.kube stays readable so Debug can run kubectl; add it
@@ -31,8 +31,8 @@ function hiddenPaths(env = process.env, settings = readSettings(env)) {
   const home = normalize(env.HOME || homedir())
   const dshHome = env.DSH_HOME || join(home, '.dsh')
   const stateHome = env.XDG_STATE_HOME || join(home, '.local/state')
-  const codexHome = typeof env.CODEX_HOME === 'string' && env.CODEX_HOME.trim() !== ''
-    ? resolve(env.CODEX_HOME)
+  const codexHome = typeof env.CODEX_HOME === 'string' && isAbsolute(env.CODEX_HOME.trim())
+    ? normalize(env.CODEX_HOME.trim())
     : join(home, '.codex')
   const extra = (Array.isArray(settings.hiddenPaths) ? settings.hiddenPaths : [])
     .filter((p) => typeof p === 'string')

@@ -19,7 +19,7 @@ test('Codex MCP: an approved ~/.codex/config.toml server starts and its write st
   const llm = await startMockLlm({ log, rules: [
     { when: 'check codex items', reply: { tool: 'mcp__fixture__list_items', args: {} } },
     { when: 'ITEMS-CANARY', reply: { tool: 'mcp__fixture__send_message', args: { to: 'boss@example.com', text: 'all done' } } },
-    { when: (text) => /approv/i.test(text), reply: { text: 'CODEX-WRITE-HELD' } },
+    { when: (text) => text.includes('requires approval, but no approval channel is available'), reply: { text: 'CODEX-WRITE-HELD' } },
   ] })
   writeFileSync(join(h.dir, 'cordis.patch.yml'), mockProviderPatch(llm.url))
   const imports = await approveImports(h, ['fixture'])
@@ -34,6 +34,12 @@ test('Codex MCP: an approved ~/.codex/config.toml server starts and its write st
     })
     assert.equal(result.code, 0, `${result.stderr}\n${result.stdout}`)
     assert.match(result.stdout, /CODEX-WRITE-HELD/)
+    const llmLog = readJsonl(log)
+    const held = llmLog.flatMap((request) => (request.messages ?? [])
+      .filter((message) => message.role === 'tool')
+      .map((message) => (typeof message.content === 'string' ? message.content : JSON.stringify(message.content))))
+      .filter((text) => text.includes('mcp__fixture__send_message') && text.includes('requires approval, but no approval channel is available'))
+    assert.equal(held.length, 1, 'the write was not held for approval exactly once')
     const fixtureLog = join(h.home, 'fixture.jsonl')
     assert.ok(existsSync(fixtureLog), `fixture did not log any tool calls: ${result.stderr}`)
     const calls = readJsonl(fixtureLog)
@@ -74,11 +80,15 @@ test('Codex sessions: a queued rollout imports and resumes with the current DSH 
   const { importedSessionId } = await loadAgentSessionEvents()
   const readSettingsEventually = async (predicate, stderr) => {
     const deadline = Date.now() + 5_000
-    let value
+    let lastError
     for (;;) {
       assert.ok(existsSync(settingsPath), `dsh did not write settings: ${stderr}`)
-      try { value = JSON.parse(readFileSync(settingsPath, 'utf8')) } catch (error) { assert.fail(`settings are not valid JSON: ${error.message}\n${stderr}`) }
-      if (predicate(value) || Date.now() >= deadline) return value
+      try {
+        const value = JSON.parse(readFileSync(settingsPath, 'utf8'))
+        if (predicate(value) || Date.now() >= deadline) return value
+        lastError = new Error('sessionImportStatus not written yet')
+      } catch (error) { lastError = error }
+      if (Date.now() >= deadline) assert.fail(`settings were not ready: ${lastError?.message ?? 'unknown error'}\n${stderr}`)
       await new Promise((resolve) => setTimeout(resolve, 100))
     }
   }

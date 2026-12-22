@@ -6,7 +6,7 @@
 // CommonJS on purpose: the bundle's !!js expressions require() it while the
 // context plugin imports it, and Node refuses require() of an ES module that
 // is still loading (ERR_REQUIRE_ESM_RACE_CONDITION).
-const { closeSync, existsSync, fsyncSync, openSync, readFileSync, readdirSync, writeFileSync, mkdirSync, renameSync, rmdirSync, unlinkSync } = require('node:fs')
+const { accessSync, closeSync, constants: fsConstants, existsSync, fsyncSync, openSync, readFileSync, readdirSync, statSync, writeFileSync, mkdirSync, renameSync, rmdirSync, unlinkSync } = require('node:fs')
 const { randomUUID } = require('node:crypto')
 const { homedir } = require('node:os')
 const { dirname, isAbsolute, join } = require('node:path')
@@ -456,7 +456,17 @@ function browserUseConfig(env = process.env) {
   try { value = readSettings(env).browserUse } catch { value = undefined }
   const object = value && typeof value === 'object' && !Array.isArray(value) ? value : {}
   const config = { mode: 'launch', headless: object.headless !== false }
-  if (typeof object.executablePath === 'string' && object.executablePath.trim() !== '') config.executablePath = object.executablePath.trim()
+  if (typeof object.executablePath === 'string' && object.executablePath.trim() !== '') {
+    const executable = object.executablePath.trim()
+    if (isAbsolute(executable)) {
+      try {
+        if (statSync(executable).isFile()) {
+          accessSync(executable, fsConstants.X_OK)
+          config.executablePath = executable
+        }
+      } catch {}
+    }
+  }
   return config
 }
 

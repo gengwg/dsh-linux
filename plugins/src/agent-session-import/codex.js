@@ -69,7 +69,8 @@ async function readTranscript(path, io = {}) {
     const opened = await handle.stat()
     if (!opened.isFile()) throw new Error('Codex rollout is not a regular file')
     if (typeof link.dev === 'number' && (link.dev !== opened.dev || link.ino !== opened.ino)) throw new Error('Codex rollout changed during import')
-    const before = io.stat ? await stat(path) : opened
+    if (link.size !== opened.size || link.mtimeMs !== opened.mtimeMs) throw new Error('Codex rollout changed during import')
+    const before = io.stat ? await stat(path) : link
     if (opened.size > MAX_BYTES || before.size > MAX_BYTES) throw new Error('Codex rollout is too large')
     const rows = []
     let tail = ''
@@ -155,12 +156,18 @@ function outputText(output) {
   return output
 }
 
+function resultError(parsed) {
+  if (parsed.success === false) return 'The source marked this tool result as an error.'
+  if (parsed.metadata?.exit_code) return `Command exited with code ${parsed.metadata.exit_code}.`
+  return undefined
+}
+
 function outputResult(output) {
   if (typeof output !== 'string') return { output: outputText(output) }
   try {
     const parsed = JSON.parse(output)
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { output }
-    const error = parsed.success === false ? 'The source marked this tool result as an error.' : parsed.metadata?.exit_code ? `Command exited with code ${parsed.metadata.exit_code}.` : undefined
+    const error = resultError(parsed)
     return { output, error, status: error ? 'error' : 'completed' }
   } catch { return { output } }
 }

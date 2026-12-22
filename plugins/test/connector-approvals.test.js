@@ -886,9 +886,15 @@ test('browser: results saved through filename ask', () => {
     ['browser_network_request', { index: 1, filename: 'request.json' }],
     ['browser_take_screenshot', { filename: 'shot.png' }],
     ['browser_take_screenshot', { filename: ' ' }],
+    ['browser_snapshot', { filename: 1 }],
+    ['browser_take_screenshot', { filename: true }],
   ]) {
     assert.equal(decide(browser(tool, args), c).action, 'ask', `${tool} ${JSON.stringify(args)}`)
   }
+  // An absent or empty filename keeps the read allowed.
+  assert.equal(decide(browser('browser_snapshot', {}), c).action, 'pass')
+  assert.equal(decide(browser('browser_snapshot', { filename: '' }), c).action, 'pass')
+  assert.equal(decide(browser('browser_snapshot', { filename: null }), c).action, 'pass')
 })
 
 test('browser: JavaScript and code execution are denied by default', () => {
@@ -928,7 +934,10 @@ test('browser: consequential and unknown tools ask', () => {
     ['browser_file_upload', { paths: ['/etc/passwd'] }],
     ['browser_handle_dialog', { accept: true }],
     ['browser_tabs', { action: 'new', url: 'https://example.com' }],
+    ['browser_tabs', { action: 'select', index: 0 }],
     ['browser_tabs', { action: 'close', index: 0 }],
+    ['browser_tabs', { action: 'unknown' }],
+    ['browser_tabs', {}],
     ['browser_close', {}],
     ['browser_resize', { width: 800, height: 600 }],
     ['browser_pdf_save', {}],

@@ -53,6 +53,7 @@ const toolResults = (requests) => requests.flatMap((request) => (request.message
 
 test('browser-use: opt-in starts Playwright MCP, reads run, JavaScript is denied and navigation asks', { skip: playwrightAvailable ? false : playwrightProbe.reason }, async () => {
   const evalCode = "() => { document.body.innerHTML = 'EVAL-MUTATED'; return 'EVAL-RESULT' }"
+  // Emitted by dsh-tools when no approval answerer exists (headless run).
   const HELD = 'requires approval, but no approval channel is available'
   const { h, result, requests } = await browserScenario({
     settings: { browserUse: true },
@@ -75,6 +76,7 @@ test('browser-use: opt-in starts Playwright MCP, reads run, JavaScript is denied
     }
     const results = toolResults(requests)
     assert.ok(results.length > 0, 'no tool results were logged')
+    assert.ok(requests.some((request) => JSON.stringify(request.messages ?? []).includes('mcp__playwright-mcp__browser_evaluate')), 'browser_evaluate was never issued')
     assert.ok(results.some((text) => text.includes('Total messages: 0')), 'the real Playwright browser never answered a read')
     assert.ok(results.some((text) => text.includes(BROWSER_JS_REASON)), 'the model never saw the JavaScript denial')
     const snapshots = results.filter((text) => text.includes('### Snapshot'))

@@ -44,10 +44,16 @@ test('browserUse object can show the browser and select a Chromium executable', 
     assert.equal(browserUseEnabled(env), true)
     assert.deepEqual(browserUseConfig(env), { mode: 'launch', headless: false })
   })
-  withSettings({ executablePath: '  /usr/bin/chromium  ' }, (env) => {
+  withSettings({ executablePath: `  ${process.execPath}  ` }, (env) => {
     assert.equal(browserUseEnabled(env), true)
-    assert.deepEqual(browserUseConfig(env), { mode: 'launch', headless: true, executablePath: '/usr/bin/chromium' })
+    assert.deepEqual(browserUseConfig(env), { mode: 'launch', headless: true, executablePath: process.execPath })
   })
+  for (const executablePath of ['relative/chromium', '/does/not/exist', '/etc/hosts']) {
+    withSettings({ executablePath }, (env) => {
+      assert.equal(browserUseEnabled(env), true)
+      assert.deepEqual(browserUseConfig(env), { mode: 'launch', headless: true }, executablePath)
+    })
+  }
   withSettings({ enabled: false, headless: false }, (env) => {
     assert.equal(browserUseEnabled(env), false)
     assert.deepEqual(browserUseConfig(env), { mode: 'launch', headless: false })

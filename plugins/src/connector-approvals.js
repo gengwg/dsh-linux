@@ -429,6 +429,8 @@ const CHROME_JAVASCRIPT_TOOLS = new Set(['javascript_tool', 'browser_repl', 'sho
 const BROWSER_SERVER = 'playwright-mcp'
 const BROWSER_JAVASCRIPT_REASON = 'Playwright browser JavaScript is disabled by dsh-linux policy'
 const BROWSER_JAVASCRIPT_TOOLS = new Set(['browser_evaluate', 'browser_run_code_unsafe'])
+// Two tiers: BROWSER_READ_TOOLS pass, while BROWSER_FILE_RESULT_TOOLS pass only
+// without a filename (a filename turns the read into a local file write and asks).
 const BROWSER_READ_TOOLS = new Set([
   'browser_snapshot', 'browser_find', 'browser_console_messages',
   'browser_network_requests', 'browser_network_request', 'browser_wait_for',
@@ -438,7 +440,7 @@ const BROWSER_FILE_RESULT_TOOLS = new Set([
   'browser_network_request', 'browser_take_screenshot',
 ])
 
-const savesToFile = (args) => typeof args?.filename === 'string' && args.filename !== ''
+const savesToFile = (args) => args?.filename !== undefined && args.filename !== null && args.filename !== ''
 
 function decideBrowser(tool, args, config) {
   if (BROWSER_JAVASCRIPT_TOOLS.has(tool)) {
