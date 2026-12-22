@@ -1,7 +1,7 @@
 # Agent instructions
 
 - Changes reach `main` only through pull requests. Never push to `main`.
-- Run `npm test` before opening a pull request and report the result.
+- Run `PATH="$PWD/vendor/x64/node/bin:$PATH" npm test` before opening a pull request and report the result. DSH requires Node 24; a host Node 22 fails on the `using` syntax in `plugins/src/recap.js`.
 - In a new checkout or worktree, run `scripts/setup.sh` before `npm test`.
   Without it `vendor/` and `plugins/node_modules` are missing, and the
   resulting failures look like code failures. If a test still fails, run it
