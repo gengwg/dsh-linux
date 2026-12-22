@@ -207,7 +207,12 @@ test('app: keyboard shortcuts list the Linux defaults and accept Ctrl+N again', 
     assert.equal(bindings['Toggle left sidebar'], 'Ctrl+B')
     assert.equal(bindings['Search sessions'], 'Ctrl+K')
     assert.equal(bindings['Add workspace'], 'Ctrl+O')
+    assert.equal(bindings['Rename session'], 'Ctrl+Alt+G')
+    assert.equal(bindings['Fork session'], 'Ctrl+Alt+F')
+    assert.equal(bindings['Archive session'], 'Ctrl+Shift+,')
     assert.equal(bindings['Open settings'], 'Ctrl+,')
+    assert.equal(bindings['Open locally'], 'Ctrl+Alt+O')
+    assert.equal(bindings['Toggle right sidebar'], 'Ctrl+Alt+B')
 
     await page.evaluate(`${row('New Session')}.querySelector('button[aria-label^="Edit shortcut"]').click()`)
     await page.waitFor(`!!${buttonByText('Remove')}`, { what: 'the Remove button' })

@@ -33,26 +33,27 @@ function snapshot(runtime) {
   return Object.fromEntries(files.map((file) => [file, readFileSync(join(runtime, PACKAGE, file), 'utf8')]))
 }
 
-test('patched shortcut protocol gives Linux Web the five desktop defaults', async (t) => {
+test('patched shortcut protocol gives Linux Web the desktop defaults', async (t) => {
   const runtime = stage(t)
   patchLinuxShortcuts(runtime)
   const protocol = await import(pathToFileURL(join(runtime, PACKAGE, 'lib/protocol.js')).href)
   const binding = (code, modifiers = ['primary']) => protocol.normalizeBinding({ code, modifiers }, 'linux')
   assert.deepEqual(protocol.normalizeBinding({ code: 'KeyN', modifiers: ['primary'] }, 'linux'), { code: 'KeyN', modifiers: ['control'] })
-  for (const code of Object.values(LINUX_DESKTOP_DEFAULTS)) {
-    assert.equal(protocol.isWebBindingAllowed(binding(code), 'linux'), true, `${code} should be allowed on Linux Web`)
+  for (const { code, modifiers } of Object.values(LINUX_DESKTOP_DEFAULTS)) {
+    assert.equal(protocol.isWebBindingAllowed(binding(code, modifiers), 'linux'), true, `${code} should be allowed on Linux Web`)
   }
   assert.equal(protocol.isWebBindingAllowed(binding('Slash'), 'linux'), true)
   assert.equal(protocol.isWebBindingAllowed(binding('Period', ['primary', 'shift']), 'linux'), true)
   assert.equal(protocol.isWebBindingAllowed(binding('KeyW'), 'linux'), false)
+  assert.equal(protocol.isWebBindingAllowed(binding('KeyG'), 'linux'), false)
   assert.equal(protocol.isWebBindingAllowed(binding('KeyN'), 'windows'), false)
 
   const expected = LINUX_DESKTOP_DEFAULTS
-  for (const [id, code] of Object.entries(expected)) {
-    assert.deepEqual(protocol.resolveShortcutDefault({ id, defaults: {} }, 'web', 'linux'), { code, modifiers: ['primary'] })
-    assert.equal(protocol.bindingIssue(binding(code), 'web', 'linux'), null)
+  for (const [id, { code, modifiers }] of Object.entries(expected)) {
+    assert.deepEqual(protocol.resolveShortcutDefault({ id, defaults: {} }, 'web', 'linux'), { code, modifiers })
+    assert.equal(protocol.bindingIssue(binding(code, modifiers), 'web', 'linux'), null)
   }
-  assert.equal(protocol.resolveShortcutDefault({ id: 'session.archive', defaults: {} }, 'web', 'linux'), undefined)
+  assert.equal(protocol.resolveShortcutDefault({ id: 'session.toggleRead', defaults: {} }, 'web', 'linux'), undefined)
   assert.equal(protocol.resolveShortcutDefault({ id: 'session.new', defaults: {} }, 'web', 'windows'), undefined)
   assert.deepEqual(
     protocol.resolveShortcutDefault({ id: 'shortcuts.open', defaults: { 'web:linux': { code: 'KeyX', modifiers: ['primary'] } } }, 'web', 'linux'),
@@ -62,7 +63,7 @@ test('patched shortcut protocol gives Linux Web the five desktop defaults', asyn
   const definitions = Object.keys(expected).map((id) => ({ id, defaults: {} }))
   for (const row of protocol.effectiveShortcuts(definitions, { schemaVersion: 1, profiles: {} }, 'web', 'linux')) {
     assert.equal(row.issue, null)
-    assert.equal(row.binding.code, expected[row.id])
+    assert.deepEqual(row.binding, binding(expected[row.id].code, expected[row.id].modifiers))
   }
 
   const client = readFileSync(join(runtime, PACKAGE, 'lib/client.js'), 'utf8')
