@@ -22,6 +22,7 @@ import { cursorHostEnv } from './cursor.js'
 import { claudeChromeHostEnv } from './claude-chrome.js'
 import { openAgentAccounts } from './agent-accounts.js'
 import { importSessionsMenuItem, openSessionImport } from './session-import.js'
+import { lockDownSession } from './permissions.js'
 
 const here = import.meta.dirname
 const arch = process.arch === 'arm64' ? 'arm64' : 'x64'
@@ -240,12 +241,6 @@ function hardenWebContents(contents, originOf) {
   contents.on('will-attach-webview', (event) => event.preventDefault())
 }
 
-function lockDownSession(ses) {
-  const allowed = new Set(['clipboard-sanitized-write', 'notifications', 'fullscreen'])
-  ses.setPermissionRequestHandler((_wc, permission, callback) => callback(allowed.has(permission)))
-  ses.setPermissionCheckHandler((_wc, permission) => allowed.has(permission))
-}
-
 let setupWindow
 async function runSetup(useKeyring) {
   if (setupWindow && !setupWindow.isDestroyed()) { setupWindow.focus(); throw new Error('setup already open') }
@@ -385,7 +380,7 @@ async function openMain(useKeyring) {
   appOrigin = page.kind === 'host' ? new URL(page.url).origin : undefined
   if (!mainWindow || mainWindow.isDestroyed()) {
     const ses = session.fromPartition('persist:dsh-linux')
-    lockDownSession(ses)
+    lockDownSession(ses, () => appOrigin)
     mainWindow = new BrowserWindow({
       width: 1440, height: 920, minWidth: 720, minHeight: 520, title: 'DSH for Linux', backgroundColor: '#151517', show: false,
       icon: existsSync(paths.icon) ? paths.icon : undefined,
