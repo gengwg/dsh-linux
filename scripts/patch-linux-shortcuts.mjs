@@ -21,6 +21,7 @@ export const LINUX_DESKTOP_DEFAULTS = {
   'sidebar.right.toggle': { code: 'KeyB', modifiers: ['primary', 'alt'] },
 }
 const MODIFIER_ORDER = ['control', 'alt', 'shift', 'meta']
+// Must produce the same canonical modifier order and key order as upstream bindingKey().
 const linuxWebAllowedKey = ({ code, modifiers }) => {
   const physical = modifiers.map(modifier => modifier === 'primary' ? 'control' : modifier)
   return [...MODIFIER_ORDER.filter(modifier => physical.includes(modifier)), code].join('+')
@@ -60,7 +61,7 @@ export const LINUX_SHORTCUT_EDITS = {
   ].some(candidate => bindingKey(binding) === bindingKey(normalizeBinding(candidate, platform)))`,
       after: `  // DSH for Linux runs the page in Electron, where these desktop keys reach the
   // app; upstream's Linux Web profile keeps only the browser-safe three above.
-  // bindingKey has already expanded primary to control on Linux.
+  // normalizeBinding has already expanded primary to control on Linux.
   if (platform === 'linux' && [${TS_ALLOWED_KEYS}].includes(bindingKey(binding))) return true
   return [
     { code: 'Slash', modifiers: ['primary'] as const },
@@ -93,7 +94,7 @@ export const LINUX_SHORTCUT_EDITS = {
 			modifiers: ["primary"]
 		},`,
       after: `	}
-	// DSH for Linux's Electron shell owns these desktop keys; bindingKey
+	// DSH for Linux's Electron shell owns these desktop keys; normalizeBinding
 	// has already expanded primary to control on Linux.
 	if (platform === "linux" && [${JS_ALLOWED_KEYS}].includes(bindingKey(binding))) return true;
 	return [
