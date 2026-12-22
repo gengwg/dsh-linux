@@ -31,7 +31,7 @@ async function harness(t, { stall = false, existing = false, projectAtHome = fal
     logger: { warn() {} },
     on(name, listener) { listeners.set(name, listener) },
     effect(fn) { parentEffects.push(fn()) },
-    get(name) { return name === 'agents' && existing ? { list: () => [agent] } : undefined },
+    agents: existing ? { list: () => [agent] } : undefined,
     workingDirectory: effective ? { get: () => working.current } : undefined,
   }
   const agentEffects = []
