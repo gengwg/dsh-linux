@@ -338,6 +338,7 @@ async function launchHost(useKeyring) {
     logFile,
     stateDir,
     identity,
+    userData: app.getPath('userData'),
     timeoutMs: startupTimeoutMs,
     beforeStart: prepareProfile,
     remoteAccessSetting: settings.remoteAccess,

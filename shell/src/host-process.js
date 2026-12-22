@@ -85,14 +85,14 @@ function retireLock(hostDir, nonce) {
 }
 
 export async function runSupervisor(config) {
-  const { node, dshBin, profile, env = process.env, cwd, stateDir, logFile, identity, remote } = config
+  const { node, dshBin, profile, env = process.env, cwd, stateDir, logFile, identity, userData, remote } = config
   const hostDir = join(stateDir, 'host')
   ensurePrivateDir(hostDir)
   const nonce = randomUUID()
   const supervisor = processIdentity(process.pid)
   const lock = join(hostDir, 'lock')
   const claim = join(hostDir, `.claim-${process.pid}-${nonce}`)
-  let record = { version: 1, status: 'starting', nonce, supervisor, dsh: null, url: null, identity }
+  let record = { version: 1, status: 'starting', nonce, supervisor, dsh: null, url: null, identity, userData }
   mkdirSync(claim, { mode: 0o700 })
   writeJsonAtomic(join(claim, 'owner.json'), record)
   try { renameSync(claim, lock) } catch {

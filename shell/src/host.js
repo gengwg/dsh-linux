@@ -189,7 +189,7 @@ async function authorize(stateDir, record, beforeStart) {
 
 /** Ensure one ready host, or return a live stale/orphaned host for coordinated recovery. */
 export async function startHost({ node, supervisor = join(import.meta.dirname, 'host-process.js'), dshBin, profile, env, cwd, logFile,
-  stateDir = dirname(logFile), identity = '', beforeStart, timeoutMs = 120_000, onChild, remoteAccessSetting }) {
+  stateDir = dirname(logFile), identity = '', userData, beforeStart, timeoutMs = 120_000, onChild, remoteAccessSetting }) {
   mkdirSync(stateDir, { recursive: true, mode: 0o700 })
   let remote
   let remoteProblem
@@ -200,10 +200,22 @@ export async function startHost({ node, supervisor = join(import.meta.dirname, '
   }
   if (remoteProblem) appendFileSync(logFile, `remote access off: ${remoteProblem}\n`)
   else if (remote) appendFileSync(logFile, `remote access on: port ${remote.port}, public ${remote.host}\n`)
+  // The single-instance lock lives in userData, so only shells that share it may
+  // share a host: any attached shell stops the host when it quits. That includes
+  // a stale or orphaned host, whose recovery also stops it. Records from before
+  // userData was kept have none and still attach.
+  const inspect = () => {
+    const found = inspectHost(stateDir, dshBin)
+    const owner = found?.record.userData
+    if (userData && owner && owner !== userData) {
+      throw new Error(`the running dsh host belongs to the app using ${owner}, not ${userData}; set XDG_STATE_HOME to run a separate copy`)
+    }
+    return found
+  }
   let child
   let spawnError
   for (const deadline = Date.now() + timeoutMs; Date.now() < deadline; await sleep(25)) {
-    const found = inspectHost(stateDir, dshBin)
+    const found = inspect()
     if (found) {
       const { record, supervisorAlive, dshAlive, orphaned } = found
       if (orphaned || record.identity !== identity) return handle(stateDir, identity, found, child, remote)
@@ -219,14 +231,14 @@ export async function startHost({ node, supervisor = join(import.meta.dirname, '
       if (spawnError) throw spawnError
       if (child && child.exitCode !== 75) throw new Error(`dsh exited before it was ready (code ${child.exitCode}); see ${logFile}`)
       child = spawn(node, [supervisor, JSON.stringify({
-        node, dshBin, profile, cwd, stateDir, logFile, identity, remote, gate: true, gateTimeoutMs: timeoutMs,
+        node, dshBin, profile, cwd, stateDir, logFile, identity, userData, remote, gate: true, gateTimeoutMs: timeoutMs,
       })], { env, detached: true, stdio: 'ignore' })
       child.stateDir = stateDir
       child.once('error', (error) => { spawnError = error })
       onChild?.(child)
     }
   }
-  const found = inspectHost(stateDir, dshBin)
+  const found = inspect()
   if (found) return handle(stateDir, identity, found, child, remote)
   if (child) await stopHost(child, 1000)
   throw new Error(`dsh did not start within ${timeoutMs / 1000}s; see ${logFile}`)
