@@ -25,6 +25,7 @@ export async function discoverSessions({ env = process.env, limit = 50, exec } =
 /** Resolve only IDs returned by fresh discovery; renderers never supply file paths. */
 export async function resolveSelections({ env = process.env, selections, exec } = {}) {
   if (!Array.isArray(selections)) throw new Error('session selections must be an array')
+  if (selections.length === 0) return []
   if (selections.length > 100) throw new Error('select at most 100 sessions')
   const wanted = new Set()
   for (const selection of selections) {

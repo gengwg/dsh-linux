@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { launchApp, appMainPid, MODIFIERS, ARROW_KEY_CODES } from '../support/cdp.mjs'
 import { startMockLlm, mainAgentRequests } from '../support/mock-llm.mjs'
-import { BUNDLES, skip, appCommand, have, makeHome, mockProviderPatch, runtimeDir } from '../support/dsh-env.mjs'
+import { BUNDLES, skip, appCommand, have, makeHome, mockProviderPatch, runDsh, runtimeDir } from '../support/dsh-env.mjs'
 import { fakeZenity, clickExpr, dismissNotice, openWorkspace, UI, assertPortalRequest, readJsonl } from '../support/app-ui.mjs'
 import { keyringSeed as makeKeyringSeed } from '../support/keyring.mjs'
 import { PORTAL_TIMEOUT_MESSAGE, PORTAL_TIMEOUT_MS } from '../../shell/src/external-link.js'
@@ -363,6 +363,17 @@ test('app: Alt arrows navigate sessions and workspaces in sidebar order', { skip
     await page.press('Escape', { code: 'Escape', keyCode: 27 })
     await stays('NAV-THIRD-REPLY', 'NAV-SECOND-REPLY')
     assert.equal(await visits(), dialogVisits, 'dialog navigation must not change the conversation')
+
+    // A collapsed current Workspace still owns the session in the Host model.
+    const otherRow = JSON.stringify(workspaces[other].key)
+    await page.waitFor(`!!document.querySelector('[data-row-key="' + ${otherRow} + '"]')`, { what: 'the current workspace row' })
+    await page.evaluate(`(() => { const row = document.querySelector('[data-row-key="' + ${otherRow} + '"]'); if (row.getAttribute('aria-expanded') !== 'false') row.click() })()`)
+    await page.waitFor(`document.querySelector('[data-row-key="' + ${otherRow} + '"]').getAttribute('aria-expanded') === 'false'`, { what: 'the current workspace to collapse' })
+    await page.evaluate(`${composer}.focus()`)
+    await pressArrow('ArrowUp', ALT)
+    await stays('NAV-THIRD-REPLY', 'NAV-SECOND-REPLY')
+    await pressChord(toProj)
+    await current('NAV-SECOND-REPLY', 'NAV-THIRD-REPLY')
   } finally {
     if (page) await page.evaluate('window.__visitObserver?.disconnect()').catch(() => {})
     await app.kill()
@@ -480,6 +491,7 @@ test('app: a client bundle changing on disk is not pushed into the open page', {
   try {
     const page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
     await openWorkspace(page)
+    await page.waitFor(`!document.body.innerText.includes('Unable to create default workspace')`, { what: 'the transient workspace notice to clear', timeoutMs: 5_000 })
     // The plugin events stream is an authenticated Remote stream the page cannot
     // read directly, so watch what the swap would do: reload or blank the page.
     await page.evaluate('window.__beforeTouch = true')
@@ -499,9 +511,29 @@ test('app: a client bundle changing on disk is not pushed into the open page', {
 test('app: first run, one pasted OpenRouter key, keyring, ready to chat', { skip: skip || !['secret-tool', 'dbus-run-session', 'gnome-keyring-daemon'].every(have) }, async () => {
   const h = makeHome({ bundles: BUNDLES, files: {
     'proj/.git/HEAD': 'ref: refs/heads/main\n',
+    'proj/.mcp.json': JSON.stringify({ mcpServers: { projecttool: { command: process.execPath, args: ['tool.js'] } } }),
     '.claude/CLAUDE.md': '# my rules',
     '.claude.json': JSON.stringify({ mcpServers: { grafana: { command: 'mcp-grafana' } } }),
   } })
+  const profilePackage = join(h.dir, 'package.json')
+  const patchPath = join(h.dir, 'cordis.patch.yml')
+  let seedLlm
+  let originalProfile
+  let originalPatch
+  try {
+    seedLlm = await startMockLlm({ rules: [] })
+    originalProfile = readFileSync(profilePackage, 'utf8')
+    const desktopProfile = JSON.parse(originalProfile)
+    originalPatch = readFileSync(patchPath, 'utf8')
+    writeFileSync(profilePackage, JSON.stringify({ ...desktopProfile, dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-headless', 'dsh-linux-bundle'] } } }))
+    writeFileSync(patchPath, mockProviderPatch(seedLlm.url))
+    const seeded = await runDsh(h, ['seed project history'], { cwd: join(h.home, 'proj') })
+    assert.equal(seeded.code, 0, seeded.stderr)
+  } finally {
+    await seedLlm?.close()
+    if (originalProfile !== undefined) writeFileSync(profilePackage, originalProfile)
+    if (originalPatch !== undefined) writeFileSync(patchPath, originalPatch)
+  }
   // Private runtime dir; no GVFS, whose FUSE mount there outlives the session.
   const runtimeDir = join(h.home, 'run')
   mkdirSync(runtimeDir, { mode: 0o700 })
@@ -517,6 +549,7 @@ test('app: first run, one pasted OpenRouter key, keyring, ready to chat', { skip
     const text = await setup.evaluate('document.body.innerText')
     assert.match(text, /~\/\.claude\/CLAUDE\.md/)
     assert.match(text, /grafana/, 'MCP servers from other tools are offered')
+    assert.match(text, /projecttool/, 'a known project MCP server is offered on first run')
     assert.equal(await setup.evaluate('document.querySelector("#mcp input").checked'), false, 'imports must be opt-in')
     assert.equal(await setup.evaluate('document.getElementById("gitlab-transport").value'), 'remote')
     await setup.evaluate('(() => { const select = document.getElementById("gitlab-transport"); select.value = "glab"; select.dispatchEvent(new Event("change")); return true })()')
@@ -611,7 +644,12 @@ test('app: --oncall opens the shift session once, also from a second launch', { 
   const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
   delete env.DISPLAY
   const title = shiftTitle(new Date())
-  const briefings = () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').filter((l) => l.includes('start oncall')).length : 0)
+  const briefings = () => {
+    if (!existsSync(log)) return 0
+    const lines = readFileSync(log, 'utf8').split('\n').filter(Boolean)
+    if (lines.length > 0 && !lines.at(-1).trimEnd().endsWith('}')) lines.pop()
+    return mainAgentRequests(lines.map((line) => JSON.parse(line))).filter((request) => JSON.stringify(request.messages).includes('start oncall')).length
+  }
   const shows = (page) => page.waitFor(`document.body.innerText.includes(${JSON.stringify(title)}) && document.body.innerText.includes('BRIEFING-CANARY') && document.body.innerText.includes('On-call')`, { what: 'the shift session with its briefing', timeoutMs: 90_000 })
   const ready = (page) => page.waitFor(`!!document.querySelector('[contenteditable=true]') || document.body.innerText.includes('New Session')`, { what: 'the app page' })
   try {

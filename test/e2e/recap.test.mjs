@@ -44,14 +44,21 @@ test('app: /recap and the automatic route summarize without starting a model tur
     const recapStrip = `document.querySelector('[data-dsh-linux-recap]')`
     await page.waitFor(`${recapStrip}?.innerText.includes("We are testing the session recap.")`, { what: 'the automatic recap line' })
     assert.match(await page.evaluate(`${recapStrip}.innerText`), /recap:/)
+    const sessionId = await page.evaluate('document.querySelector("[data-conversation-content]")?.getAttribute("data-conversation-session")')
+    assert.ok(sessionId, 'the open session identity is available')
+    assert.ok(await page.evaluate(clickExpr('New session')))
+    await page.waitFor(`!${recapStrip}`, { what: 'a fresh session without the previous recap' })
+    await page.evaluate(`document.querySelector('[data-row-key="session:' + ${JSON.stringify(sessionId)} + '"]').click()`)
+    await page.waitFor(`${recapStrip}?.innerText.includes("We are testing the session recap.")`, { what: 'the recap when revisiting an idle session' })
     assert.ok(await page.evaluate(clickExpr('Dismiss recap')))
     await page.waitFor(`!${recapStrip}`, { what: 'the dismissed recap' })
+    assert.ok(await page.evaluate(clickExpr('New session')))
+    await page.waitFor(`!${recapStrip}`, { what: 'another fresh session' })
+    await page.evaluate(`document.querySelector('[data-row-key="session:' + ${JSON.stringify(sessionId)} + '"]').click()`)
+    await page.waitFor(`document.querySelector('[data-conversation-content]')?.getAttribute('data-conversation-session') === ${JSON.stringify(sessionId)} && !${recapStrip}`, { what: 'the dismissed recap to stay hidden on revisit' })
 
     await sendMessage(page, '/recap')
     await page.waitFor('document.body.innerText.includes("We are testing the session recap.")', { what: 'the /recap result' })
-
-    const sessionId = await page.evaluate('document.querySelector("[data-conversation-content]")?.getAttribute("data-conversation-session")')
-    assert.ok(sessionId, 'the open session identity is available')
 
     await sendMessage(page, 'second question')
     await page.waitFor('document.body.innerText.includes("SECOND-ANSWER")', { what: 'the second answer' })

@@ -17,7 +17,7 @@ function el(tag, text, cls) {
 }
 
 function chosenImports() {
-  return [...document.querySelectorAll('#mcp input:checked')].map((i) => i.value)
+  return [...document.querySelectorAll('#mcp input:checked')].map((i) => ({ name: i.dataset.name, ...(i.dataset.cwd ? { cwd: i.dataset.cwd } : {}) }))
 }
 
 function chosenSessions() {
@@ -75,9 +75,10 @@ async function init() {
       const label = el('label', undefined, 'check')
       const box = el('input')
       box.type = 'checkbox'
-      box.value = m.name
-      box.checked = s.mcpImports.includes(m.name)
-      label.append(box, el('span', m.name), el('span', m.source, 'src'))
+      box.dataset.name = m.name
+      box.dataset.cwd = m.cwd ?? ''
+      box.checked = s.mcpImports.some((saved) => saved.name === m.name && (saved.cwd ?? '') === (m.cwd ?? ''))
+      label.append(box, el('span', m.name), el('span', m.cwd ? `${m.source} (${m.cwd})` : m.source, 'src'))
       li.append(label)
       $('mcp').append(li)
     }

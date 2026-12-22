@@ -29,7 +29,7 @@ const OVERLAY = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="li
  * @param {object[]} o.sessions - session summaries in host list order.
  * @param {string} o.current - the session shown in the main view.
  */
-export function setup({ rows = [], sessions = [], current, archived = [], menuOpen = false, failOpen = false, failDispose = false } = {}) {
+export function setup({ rows = [], sessions = [], current, archived = [], workspaceItems = [], menuOpen = false, failOpen = false, failDispose = false } = {}) {
   const listeners = new Map()
   const opened = []
   const byId = Object.fromEntries(sessions.map(s => [s.id, {
@@ -54,7 +54,7 @@ export function setup({ rows = [], sessions = [], current, archived = [], menuOp
   const ctx = {
     effect(fn) { disposers.push(failDispose ? () => { throw new Error('dispose failed') } : fn()) },
     sessions: { list: { getSnapshot: () => ({ ids: sessions.map(s => s.id), byId }) } },
-    workspaces: { list: { getSnapshot: () => ({ archivedSessionIds: archived }) } },
+    workspaces: { list: { getSnapshot: () => ({ archivedSessionIds: archived, items: workspaceItems }) } },
     uiWorkspace: {
       openSession(id) { if (failOpen) throw new Error('open failed'); opened.push(['session', id]) },
       openWorkspace(id) { opened.push(['workspace', id]); return Promise.resolve() },

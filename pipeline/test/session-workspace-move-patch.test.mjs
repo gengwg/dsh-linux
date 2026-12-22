@@ -687,6 +687,22 @@ test('runtime update writer restores originals after a failed backup copy', asyn
   assert.deepEqual(readdirSync(root).sort(), [...occupied, 'bad', 'good.js'].sort())
 })
 
+test('runtime update rollback accepts a new file that was never renamed', async (t) => {
+  const root = mkdtempSync(join(repo, 'runtime', '.session-move-atomic-'))
+  t.after(() => { rmSync(root, { recursive: true, force: true }) })
+  const added = join(root, 'added.js')
+  const bad = join(root, 'bad')
+  mkdirSync(bad)
+  const fresh = await import(`${pathToFileURL(join(repo, 'scripts/patch-session-workspace-move.mjs')).href}?case=${++importSeq}`)
+  const occupied = Array.from({ length: 10 }, (_, index) => `bad.session-move-${process.pid}-${index + 1}.bak`)
+  for (const name of occupied) writeFileSync(join(root, name), 'occupied')
+  assert.throws(
+    () => fresh.commitRuntimeUpdates(new Map([[added, 'new helper'], [bad, 'after-bad']])),
+    /Cannot overwrite non-directory/,
+  )
+  assert.equal(existsSync(added), false, 'a helper that never reached rename must remain absent')
+})
+
 test('failed rollback keeps the only backup copy of the original', async (t) => {
   const root = mkdtempSync(join(repo, 'runtime', '.session-move-rollback-'))
   t.after(() => { rmSync(root, { recursive: true, force: true }) })

@@ -48,42 +48,47 @@ export function startMockLlm({ rules = [], log, port = 0 } = {}) {
     req.on('end', () => {
       let parsed
       try { parsed = JSON.parse(body) } catch { res.writeHead(400).end(); return }
-      calls++
+      const call = ++calls
       if (log) appendFileSync(log, `${JSON.stringify({ ...parsed, _auth: req.headers.authorization ?? null })}\n`)
       const text = lastTurnText(parsed.messages ?? [])
       const rule = rules.find((r) => (typeof r.when === 'function' ? r.when(text, parsed, calls) : text.includes(r.when)))
       const reply = rule ? (typeof rule.reply === 'function' ? rule.reply(text, parsed, calls) : rule.reply) : { text: `ack: ${text.slice(0, 200)}` }
-      const id = `chatcmpl-${calls}`
-      if (reply.error) {
-        const status = reply.error.status ?? 500
-        res.writeHead(status, { 'content-type': 'application/json' })
-        res.end(JSON.stringify({ error: {
-          message: reply.error.message ?? `scripted HTTP ${status}`,
-          type: reply.error.type ?? 'server_error',
-          code: reply.error.code ?? 'internal_server_error',
-        } }))
-        return
+      const respond = () => {
+        if (res.destroyed || res.writableEnded) return
+        const id = `chatcmpl-${call}`
+        if (reply.error) {
+          const status = reply.error.status ?? 500
+          res.writeHead(status, { 'content-type': 'application/json' })
+          res.end(JSON.stringify({ error: {
+            message: reply.error.message ?? `scripted HTTP ${status}`,
+            type: reply.error.type ?? 'server_error',
+            code: reply.error.code ?? 'internal_server_error',
+          } }))
+          return
+        }
+        res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' })
+        res.write(chunk(id, { role: 'assistant', content: '' }))
+        if (reply.tool) {
+          res.write(chunk(id, {
+            tool_calls: [{ index: 0, id: `call_${call}`, type: 'function', function: { name: reply.tool, arguments: JSON.stringify(reply.args ?? {}) } }],
+          }))
+        }
+        if (reply.streamClose) {
+          if (reply.text) res.write(chunk(id, { content: reply.text }))
+          res.destroy()
+          return
+        }
+        if (reply.tool) {
+          res.write(chunk(id, {}, 'tool_calls'))
+        } else {
+          res.write(chunk(id, { content: reply.text }))
+          res.write(chunk(id, {}, 'stop'))
+        }
+        res.write(`data: ${JSON.stringify({ id, object: 'chat.completion.chunk', created: 0, model: 'mock-model', choices: [], usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } })}\n\n`)
+        res.end('data: [DONE]\n\n')
       }
-      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' })
-      res.write(chunk(id, { role: 'assistant', content: '' }))
-      if (reply.tool) {
-        res.write(chunk(id, {
-          tool_calls: [{ index: 0, id: `call_${calls}`, type: 'function', function: { name: reply.tool, arguments: JSON.stringify(reply.args ?? {}) } }],
-        }))
-      }
-      if (reply.streamClose) {
-        if (reply.text) res.write(chunk(id, { content: reply.text }))
-        res.destroy()
-        return
-      }
-      if (reply.tool) {
-        res.write(chunk(id, {}, 'tool_calls'))
-      } else {
-        res.write(chunk(id, { content: reply.text }))
-        res.write(chunk(id, {}, 'stop'))
-      }
-      res.write(`data: ${JSON.stringify({ id, object: 'chat.completion.chunk', created: 0, model: 'mock-model', choices: [], usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } })}\n\n`)
-      res.end('data: [DONE]\n\n')
+      if (reply.delayMs) setTimeout(respond, reply.delayMs)
+      else respond()
     })
   })
   return new Promise((resolve) => {

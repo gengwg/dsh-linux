@@ -80,6 +80,12 @@ test('the recap dock registers in the composer input dock and disposes cleanly',
   assert.equal(locale[1].en['recap.dismiss'], 'Dismiss recap')
   injected.recapStore.set('s1', 4)
   assert.equal(injected.recapStore.get('s1'), 4)
+  injected.recapStore.set('s1', 4, 'old recap')
+  injected.recapStore.dismiss('s1')
+  assert.equal(injected.recapStore.get('s1'), 4, 'dismissal retains the request marker')
+  assert.equal(injected.recapStore.getRecap('s1'), null)
+  injected.recapStore.set('s1', 5, 'new recap')
+  assert.deepEqual(JSON.parse(JSON.stringify(injected.recapStore.getRecap('s1'))), { text: 'new recap', marker: 5 })
   dispose()
   assert.ok(disposed.includes('dsh-linux-recap'))
   assert.equal(injected.recapStore.get('s1'), null)
@@ -114,6 +120,25 @@ test('a stalled recap request aborts', async () => {
   await assert.rejects(module._createRecapApi({ timeoutMs: 1 }).generate('s1'), (error) => error.name === 'AbortError')
 })
 
+test('the automatic recap controller requests once when mounted idle', async () => {
+  const { module } = await loadClient()
+  const store = module._createRecapStore()
+  store.set('s1', 3, 'Already finished.')
+  const calls = []
+  const shown = []
+  const controller = module._createRecapController({
+    api: { async generate(sessionId, options) { calls.push({ sessionId, ...options }); return null } },
+    sessionId: 's1', store, onRecap: (recap) => shown.push(recap === null ? null : JSON.parse(JSON.stringify(recap))),
+  })
+  controller.setRunning(false)
+  await flush()
+  assert.equal(calls.length, 1)
+  assert.deepEqual(shown, [{ text: 'Already finished.', marker: 3 }])
+  controller.setRunning(false)
+  await flush()
+  assert.equal(calls.length, 1)
+})
+
 test('the automatic recap controller requests after a completed turn and dedupes markers', async () => {
   const { module } = await loadClient()
   const store = module._createRecapStore()
@@ -136,8 +161,6 @@ test('the automatic recap controller requests after a completed turn and dedupes
     onRecap: (recap) => shown.push(recap === null ? null : JSON.parse(JSON.stringify(recap))),
   })
 
-  controller.setRunning(false)
-  assert.equal(calls.length, 0)
   controller.setRunning(true)
   controller.setRunning(false)
   await flush()
@@ -161,6 +184,24 @@ test('the automatic recap controller requests after a completed turn and dedupes
   await flush()
   assert.equal(calls.length, 3)
   assert.deepEqual(shown.filter(Boolean)[1], { text: 'A new turn is done.', marker: 8 })
+})
+
+test('starting a new turn discards cached recap text but keeps its marker', async () => {
+  const { module } = await loadClient()
+  const store = module._createRecapStore()
+  store.set('s1', 4, 'Stale recap.')
+  const shown = []
+  const controller = module._createRecapController({
+    api: { async generate() { return null } },
+    sessionId: 's1', store, onRecap: (recap) => shown.push(recap),
+  })
+  controller.setRunning(true)
+  assert.equal(store.getRecap('s1'), null, 'the previous recap text is cleared when a turn starts')
+  assert.equal(store.get('s1'), 4, 'the marker stays for deduplication')
+  assert.equal(shown.at(-1), null)
+  controller.setRunning(false)
+  await flush()
+  assert.equal(store.getRecap('s1'), null)
 })
 
 test('a running turn hides the recap and aborts a pending request', async () => {

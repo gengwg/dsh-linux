@@ -219,7 +219,7 @@ export async function startHost({ node, supervisor = join(import.meta.dirname, '
       if (spawnError) throw spawnError
       if (child && child.exitCode !== 75) throw new Error(`dsh exited before it was ready (code ${child.exitCode}); see ${logFile}`)
       child = spawn(node, [supervisor, JSON.stringify({
-        node, dshBin, profile, cwd, stateDir, logFile, identity, remote, gate: true,
+        node, dshBin, profile, cwd, stateDir, logFile, identity, remote, gate: true, gateTimeoutMs: timeoutMs,
       })], { env, detached: true, stdio: 'ignore' })
       child.stateDir = stateDir
       child.once('error', (error) => { spawnError = error })

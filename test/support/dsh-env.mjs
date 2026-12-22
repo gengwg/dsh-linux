@@ -152,10 +152,10 @@ export function fakeSsh(home) {
   return dir
 }
 
-/** Settings entries approving MCP imports exactly as discovered in this home. */
-export async function approveImports(h, names) {
+/** Settings entries approving MCP imports exactly as discovered in this home; cwd defaults to the app's launch directory. */
+export async function approveImports(h, names, cwd = h.home) {
   const { discoverMcpServers, fingerprint } = await import(join(runtimeDir, 'node_modules/dsh-linux-plugins/src/context.js'))
-  return discoverMcpServers(h.env(), h.home).filter((s) => names.includes(s.name)).map((s) => ({ name: s.name, fingerprint: fingerprint(s) }))
+  return discoverMcpServers(h.env(), cwd).filter((s) => names.includes(s.name)).map((s) => ({ name: s.name, ...(s.cwd === undefined ? {} : { cwd: s.cwd }), fingerprint: fingerprint(s) }))
 }
 
 // `wrap` runs dsh under another command, e.g. a private D-Bus session:

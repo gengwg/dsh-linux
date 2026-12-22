@@ -2,6 +2,18 @@
 // shell needs when the renderer is absent, stale or reloading.
 import { randomUUID } from 'node:crypto'
 
+/** Cache the project directories for one setup window; only failures are retried. */
+export function createProjectDirCache(listProjectDirs) {
+  let pending
+  return () => {
+    pending ??= Promise.resolve().then(listProjectDirs).catch((error) => {
+      pending = undefined
+      throw error
+    })
+    return pending
+  }
+}
+
 export function createHostClient(launchUrl, { fetchImpl = fetch, timeoutMs = 10_000 } = {}) {
   const parsed = new URL(launchUrl)
   if (parsed.protocol !== 'http:' || parsed.hostname !== '127.0.0.1' || parsed.pathname !== '/' || parsed.searchParams.getAll('token').length !== 1) {
@@ -35,18 +47,25 @@ export function createHostClient(launchUrl, { fetchImpl = fetch, timeoutMs = 10_
     if (body.rpcId !== rpcId) throw new Error('session/list: rpcId mismatch')
     if (!body.result?.ok) throw new Error(`session/list: ${JSON.stringify(body.result?.error ?? body).slice(0, 300)}`)
     if (!Array.isArray(body.result.value?.items)) throw new Error('session/list: missing items')
-    return body.result.value.items.filter((session) => session.running).map((session) => session.projections?.values?.title || session.sessionId)
+    return body.result.value.items
+  }
+
+  async function request() {
+    if (!cookie) await authenticate()
+    try { return await query() } catch (error) {
+      if (error.status !== 401) throw error
+      cookie = undefined
+      await authenticate()
+      return query()
+    }
   }
 
   return {
     async listRunning() {
-      if (!cookie) await authenticate()
-      try { return await query() } catch (error) {
-        if (error.status !== 401) throw error
-        cookie = undefined
-        await authenticate()
-        return query()
-      }
+      return (await request()).filter((session) => session.running).map((session) => session.projections?.values?.title || session.sessionId)
+    },
+    async listProjectDirs() {
+      return [...new Set((await request()).map((session) => session.cwd).filter((cwd) => typeof cwd === 'string' && cwd !== ''))]
     },
   }
 }

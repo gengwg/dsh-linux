@@ -40,7 +40,9 @@ export class SecretTool {
   }
 
   async clear(kind, name) {
-    await this.run(['clear', ...this.attrs(kind, name)])
+    const r = await this.run(['clear', ...this.attrs(kind, name)])
+    if (r.code === 0 || (r.code === 1 && !r.stderr.trim())) return
+    throw new Error(`keyring clear of ${kind} ${name} failed: ${r.stderr.trim() || `exit ${r.code}`}`)
   }
 
   /** Names of every item of one kind. The secret values in the output are discarded. */

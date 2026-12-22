@@ -62,8 +62,21 @@ test('a pass is reused only for the same clean commit and an equally thorough ru
   const tree = join(dir, 'repo')
   mkdirSync(join(tree, 'pipeline'), { recursive: true })
   mkdirSync(join(tree, 'runtime'), { recursive: true })
+  mkdirSync(join(tree, 'bundle'), { recursive: true })
+  mkdirSync(join(tree, 'plugins'), { recursive: true })
+  mkdirSync(join(tree, 'scripts'), { recursive: true })
+  const arch = process.arch === 'arm64' ? 'arm64' : 'x64'
+  mkdirSync(join(tree, 'vendor', arch, 'node/lib/node_modules/npm/bin'), { recursive: true })
+  writeFileSync(join(tree, 'scripts/fetch-vendor.mjs'), '')
+  writeFileSync(join(tree, 'vendor', arch, 'node/lib/node_modules/npm/bin/npm-cli.js'), [
+    "if (process.argv[2] === '--version') { console.log('11.0.0'); process.exit(0) }",
+    "console.error('npm fixture: registry disabled'); process.exit(1)",
+    '',
+  ].join('\n'))
   for (const f of readdirSync(join(repo, 'pipeline')).filter((n) => n.endsWith('.mjs'))) writeFileSync(join(tree, 'pipeline', f), readFileSync(join(repo, 'pipeline', f)))
   writeFileSync(join(tree, 'runtime/package.json'), readFileSync(join(repo, 'runtime/package.json')))
+  writeFileSync(join(tree, 'bundle/package.json'), JSON.stringify({ dependencies: { '@deepseek-ai/dsh-subagent-acp': '0.0.0' } }))
+  writeFileSync(join(tree, 'plugins/package.json'), JSON.stringify({ dependencies: { '@deepseek-ai/dsh-client-ui-primitives': '0.0.0' } }))
   const git = (...args) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: tree, encoding: 'utf8' })
   git('init', '-q'); git('add', '.'); git('commit', '-q', '-m', 'x')
   const commit = git('rev-parse', 'HEAD').stdout.trim()
@@ -85,10 +98,17 @@ test('a pass is reused only for the same clean commit and an equally thorough ru
     writeFileSync(join(tree, 'pipeline/extra.txt'), 'uncommitted')
     assert.doesNotMatch(run().stdout, /already passed/, 'a dirty tree')
     rmSync(join(tree, 'pipeline/extra.txt'))
+    saved({})
     const r = run()
     assert.equal(r.status, 0, r.stderr)
     assert.match(r.stdout, /already passed at then/)
     assert.match(run('--skip-app').stdout, /already passed/, 'a full pass covers a lighter run')
+    const applying = run('--apply')
+    assert.notEqual(applying.status, 0, '--apply must run the pipeline instead of reusing the pass and exiting')
+    assert.doesNotMatch(applying.stdout, /already passed/, '--apply must reach the scratch candidate')
+    const applyingReport = JSON.parse(readFileSync(join(reports, '9.9.9-test-edge.json'), 'utf8'))
+    assert.equal(applyingReport.ok, false)
+    assert.equal(applyingReport.checks.at(-1).name, 'resolve candidate bundle packages', '--apply must reach the scratch candidate')
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 

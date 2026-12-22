@@ -1049,10 +1049,16 @@ window.__ModuleLoader__.load({
 
     function createRecapStore() {
       const markers = new Map()
+      const recaps = new Map()
       return {
         get: (sessionId) => (markers.has(sessionId) ? markers.get(sessionId) : null),
-        set: (sessionId, marker) => { markers.set(sessionId, marker) },
-        clear: () => { markers.clear() },
+        getRecap: (sessionId) => (recaps.has(sessionId) ? recaps.get(sessionId) : null),
+        set: (sessionId, marker, text) => {
+          markers.set(sessionId, marker)
+          if (typeof text === 'string') recaps.set(sessionId, { text, marker })
+        },
+        dismiss: (sessionId) => { recaps.delete(sessionId) },
+        clear: () => { markers.clear(); recaps.clear() },
       }
     }
 
@@ -1074,7 +1080,7 @@ window.__ModuleLoader__.load({
           const marker = Number.isInteger(result?.marker) ? result.marker : null
           if (text === '' || marker === null) return
           if (lastMarker !== null && marker === lastMarker) return
-          store.set(sessionId, marker)
+          store.set(sessionId, marker, text)
           onRecap({ text, marker })
         } catch {
           // Automatic recaps are best-effort; the composer keeps working if the route fails.
@@ -1087,15 +1093,22 @@ window.__ModuleLoader__.load({
         setRunning(next) {
           const value = Boolean(next)
           const completed = initialized && running && !value
+          const initialIdle = !initialized && !value
           initialized = true
           running = value
+          if (initialIdle) {
+            const cached = store.getRecap(sessionId)
+            if (cached !== null) onRecap(cached)
+          }
           if (running) {
             if (pending !== undefined) {
               pending.abort()
               pending = undefined
             }
+            // A new turn clears the old recap text; keep only its marker for deduplication.
+            store.dismiss(sessionId)
             onRecap(null)
-          } else if (completed) {
+          } else if (completed || initialIdle) {
             void request()
           }
         },
@@ -1147,7 +1160,7 @@ window.__ModuleLoader__.load({
         controllerRef.current?.setRunning(running)
       }, [running, sessionId])
       if (!recap) return null
-      return h(RecapLine, { text: recap.text, t, onDismiss: () => setRecap(null) })
+      return h(RecapLine, { text: recap.text, t, onDismiss: () => { recapStore.dismiss(sessionId); setRecap(null) } })
     }
 
     function ImportSessionsAction(props) {

@@ -12,11 +12,11 @@ function home(t) {
   t.after(() => rmSync(value, { recursive: true, force: true }))
   return value
 }
-function claude(home, id, prompt = 'import this') {
+function claude(home, id, prompt = 'import this', cwd = home) {
   const dir = join(home, '.claude/projects/project')
   mkdirSync(dir, { recursive: true })
   const rows = [
-    { type: 'user', uuid: `u-${id}`, timestamp: '2026-01-01T00:00:00.000Z', cwd: home, message: { role: 'user', content: prompt } },
+    { type: 'user', uuid: `u-${id}`, timestamp: '2026-01-01T00:00:00.000Z', cwd, message: { role: 'user', content: prompt } },
     { type: 'assistant', uuid: `a-${id}`, timestamp: '2026-01-01T00:00:01.000Z', message: { role: 'assistant', content: [{ type: 'text', text: 'answer' }] } },
   ]
   writeFileSync(join(dir, `${id}.jsonl`), `${rows.map(JSON.stringify).join('\n')}\n`)
@@ -31,6 +31,14 @@ function settings(home) {
   return JSON.parse(readFileSync(join(home, '.config/dsh-linux/settings.json'), 'utf8'))
 }
 
+test('an empty session selection does not run source discovery', async () => {
+  const { resolveSelections } = await import(join(runtimeDir, 'node_modules/dsh-linux-plugins/src/agent-session-import/sources.js'))
+  let called = false
+  const result = await resolveSelections({ selections: [], exec: () => { called = true } })
+  assert.deepEqual(result, [])
+  assert.equal(called, false)
+})
+
 test('setup state offers ten selected sessions per source without transcript bodies', async (t) => {
   const h = home(t)
   for (let i = 0; i < 12; i++) claude(h, `${String(i + 1).padStart(8, '0')}-1111-4111-8111-111111111111`, `question ${i}`)
@@ -44,6 +52,70 @@ test('setup state offers ten selected sessions per source without transcript bod
   assert.ok(!JSON.stringify(state.sessionSources).includes('"turns"'))
   assert.ok(!JSON.stringify(state.sessionSources).includes('imported answer'))
   assert.equal(state.sessionErrors[0].source, 'opencode')
+})
+
+test('setup discovers and approves project MCP servers from known workspaces', async (t) => {
+  const h = home(t)
+  const project = join(h, 'project')
+  mkdirSync(project, { recursive: true })
+  writeFileSync(join(project, '.mcp.json'), JSON.stringify({ mcpServers: { projtool: { command: 'node', args: ['tool.js'] } } }))
+  const env = { HOME: h, XDG_CONFIG_HOME: join(h, '.config'), PATH: fakeOpenCode(h) }
+  const projectDirs = async () => [project]
+  const state = await setupState({ runtimeDir, env, useKeyring: false, dshHome: join(h, '.dsh'), projectDirs })
+  assert.deepEqual(state.mcpServers.map((server) => server.name), ['projtool'])
+  assert.equal(state.mcpServers[0].cwd, project)
+  await applySetup({ kind: 'skip', mcpImports: [{ name: 'projtool', cwd: project }] }, { runtimeDir, env, useKeyring: false, dshHome: join(h, '.dsh'), projectDirs })
+  assert.equal(settings(h).mcpImports.length, 1)
+  assert.equal(settings(h).mcpImports[0].name, 'projtool')
+  assert.equal(settings(h).mcpImports[0].cwd, project)
+  assert.match(settings(h).mcpImports[0].fingerprint, /^[0-9a-f]{16}$/)
+  rmSync(join(project, '.mcp.json'))
+  await applySetup({ kind: 'skip', mcpImports: [] }, { runtimeDir, env, useKeyring: false, dshHome: join(h, '.dsh'), projectDirs: async () => [] })
+  assert.equal(settings(h).mcpImports.length, 0, 'removing a project .mcp.json drops its approval')
+})
+
+test('first-run setup offers project MCP servers from sessions it is about to import', async (t) => {
+  const h = home(t)
+  const project = join(h, 'project')
+  mkdirSync(project, { recursive: true })
+  writeFileSync(join(project, '.mcp.json'), JSON.stringify({ mcpServers: { projtool: { command: 'node', args: ['tool.js'] } } }))
+  claude(h, ID, 'import this', project)
+  const env = { HOME: h, XDG_CONFIG_HOME: join(h, '.config'), PATH: fakeOpenCode(h) }
+  const projectDirs = async () => []
+  const state = await setupState({ runtimeDir, env, useKeyring: false, dshHome: join(h, '.dsh'), projectDirs })
+  assert.deepEqual(state.mcpServers.map((server) => [server.name, server.cwd]), [['projtool', project]])
+  await applySetup({ kind: 'skip', mcpImports: [{ name: 'projtool', cwd: project }] }, { runtimeDir, env, useKeyring: false, dshHome: join(h, '.dsh'), projectDirs })
+  assert.equal(settings(h).mcpImports.length, 1)
+  assert.equal(settings(h).mcpImports[0].cwd, project)
+})
+
+test('an unrelated save preserves scoped approvals while their project directory is unavailable', async (t) => {
+  const h = home(t)
+  const project = join(h, 'project')
+  mkdirSync(project, { recursive: true })
+  writeFileSync(join(project, '.mcp.json'), JSON.stringify({ mcpServers: { projtool: { command: 'node', args: ['tool.js'] } } }))
+  const env = { HOME: h, XDG_CONFIG_HOME: join(h, '.config'), PATH: fakeOpenCode(h) }
+  await applySetup({ kind: 'skip', mcpImports: [{ name: 'projtool', cwd: project }] }, { runtimeDir, env, useKeyring: false, dshHome: join(h, '.dsh'), projectDirs: async () => [] })
+  assert.equal(settings(h).mcpImports.length, 1)
+  rmSync(project, { recursive: true, force: true })
+  await applySetup({ kind: 'skip', mcpImports: [] }, { runtimeDir, env, useKeyring: false, dshHome: join(h, '.dsh'), projectDirs: async () => [] })
+  assert.equal(settings(h).mcpImports.length, 1, 'a scoped approval survives a missing project directory')
+  assert.equal(settings(h).mcpImports[0].cwd, project)
+})
+
+test('a projectDirs lookup failure still scans saved project approvals', async (t) => {
+  const h = home(t)
+  const project = join(h, 'project')
+  mkdirSync(project, { recursive: true })
+  writeFileSync(join(project, '.mcp.json'), JSON.stringify({ mcpServers: { projtool: { command: 'node', args: ['tool.js'] } } }))
+  const env = { HOME: h, XDG_CONFIG_HOME: join(h, '.config'), PATH: fakeOpenCode(h) }
+  await applySetup({ kind: 'skip', mcpImports: [{ name: 'projtool', cwd: project }] }, { runtimeDir, env, useKeyring: false, dshHome: join(h, '.dsh'), projectDirs: async () => [project] })
+  assert.equal(settings(h).mcpImports.length, 1)
+  const failing = async () => { throw new Error('host IPC failed') }
+  const state = await setupState({ runtimeDir, env, useKeyring: false, dshHome: join(h, '.dsh'), projectDirs: failing })
+  assert.deepEqual(state.mcpServers.map((server) => [server.name, server.cwd]), [['projtool', project]])
+  await applySetup({ kind: 'skip', mcpImports: [{ name: 'projtool', cwd: project }] }, { runtimeDir, env, useKeyring: false, dshHome: join(h, '.dsh'), projectDirs: failing })
+  assert.equal(settings(h).mcpImports.length, 1, 'a transient projectDirs failure keeps the approval')
 })
 
 test('applySetup revalidates selections and queues IDs without changing existing providers or pending entries', async (t) => {

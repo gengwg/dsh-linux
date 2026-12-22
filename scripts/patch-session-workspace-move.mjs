@@ -163,6 +163,7 @@ export function commitRuntimeUpdates(updates) {
     for (const [path, backup, existed] of backups) {
       try {
         if (existed) renameSync(backup, path)
+        else if (!existsSync(path)) continue // a new file that never reached rename is already absent
         else if (sha256(readFileSync(path, 'utf8')) === stagedHashes.get(path)) rmSync(path, { recursive: true, force: true })
         else rollbackErrors.push(new Error(`rollback skipped ${path}: its content differs from the staged update`))
       } catch (rollbackError) {
