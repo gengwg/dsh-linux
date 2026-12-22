@@ -122,6 +122,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      checks: read
     outputs:
       version: ${{ steps.version.outputs.version }}
       release_sha: ${{ steps.version.outputs.release_sha }}
@@ -162,14 +163,28 @@ jobs:
           # Ubuntu 24.04 blocks bwrap's uid map through AppArmor. This is an ephemeral CI VM.
           sudo sysctl -w kernel.unprivileged_userns_clone=1
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - name: Install and test the release candidate
+      - name: Check whether this exact code already passed its tests
+        id: tested
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin "refs/pull/$PR_NUMBER/head" || echo "::warning::could not fetch the release PR head; the tests will run"
+          node scripts/release-tested.mjs "$REPO" "$PR_HEAD_SHA" | tee -a "$GITHUB_OUTPUT"
+      - name: Install the release candidate
         run: |
           set -euo pipefail
           npm --prefix runtime install --install-links --ignore-scripts --no-audit --no-fund
           npm run setup
           if [ ! -x shell/node_modules/electron/dist/electron ]; then vendor/x64/node/bin/node shell/node_modules/electron/install.js; fi
           if [ ! -e plugins/node_modules ]; then ln -s ../runtime/node_modules plugins/node_modules; fi
-          npm test
+      - name: Test the release candidate
+        if: steps.tested.outputs.tested != 'true'
+        run: npm test
       - name: Build and verify the Debian package
         timeout-minutes: 45
         env:
