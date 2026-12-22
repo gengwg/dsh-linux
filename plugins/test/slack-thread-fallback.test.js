@@ -155,7 +155,7 @@ test('private search is used only for allowlisted channels', async () => {
 
 test('malformed parent timestamps never reach the fallback search', async () => {
   const { wrapper, searches } = await harness()
-  const result = await wrapper(exec({ arguments: { channel_id: CHANNEL, message_ts: '[PHONE].472889' } }), async () => failure)
+  const result = await wrapper(exec({ arguments: { channel_id: CHANNEL, message_ts: `${PARENT.slice(0, 10)}.47` } }), async () => failure)
   assert.equal(result, failure)
   assert.equal(searches.length, 0)
 })
@@ -379,4 +379,37 @@ test('retry delay removes its abort listener after firing', async () => {
 
 test('private search channel config rejects malformed IDs', () => {
   assert.throws(() => Config.parse({ privateSearchChannels: ['bad channel'] }))
+})
+
+for (const [tool, field] of [
+  ['slack_read_thread', 'message_ts'],
+  ['slack_send_message', 'thread_ts'],
+  ['slack_send_message_draft', 'thread_ts'],
+  ['slack_schedule_message', 'thread_ts'],
+]) {
+  test(`${tool} with a redacted ${field} is refused before it reaches Slack`, async () => {
+    const { wrapper, searches } = await harness()
+    let sent = 0
+    const args = { channel_id: CHANNEL, [field]: '[PHONE].472889' }
+    const result = await wrapper(exec({ name: `mcp__slack__${tool}`, arguments: args }), async () => { sent += 1; return success })
+    assert.equal(sent, 0)
+    assert.equal(searches.length, 0)
+    assert.equal(result.isError, true)
+    assert.match(result.content[0].text, new RegExp(`${field} .*\\[PHONE\\]\\.472889`))
+    assert.match(result.content[0].text, /not a rate limit/)
+  })
+
+  test(`${tool} with a real ${field} still runs`, async () => {
+    const { wrapper } = await harness()
+    const args = { channel_id: CHANNEL, [field]: PARENT }
+    assert.equal(await wrapper(exec({ name: `mcp__slack__${tool}`, arguments: args }), async () => success), success)
+  })
+}
+
+test('a placeholder in message text or another tool is not refused', async () => {
+  const { wrapper } = await harness()
+  const draft = exec({ name: 'mcp__slack__slack_send_message_draft', arguments: { channel_id: CHANNEL, message: 'call [PHONE]' } })
+  assert.equal(await wrapper(draft, async () => success), success)
+  const other = exec({ name: 'mcp__other__read', arguments: { message_ts: '[PHONE].472889' } })
+  assert.equal(await wrapper(other, async () => success), success)
 })

@@ -16,6 +16,9 @@ export const Config = z.object({
 const THREAD_TOOL = 'mcp__slack__slack_read_thread'
 const PUBLIC_SEARCH = 'mcp__slack__slack_search_public'
 const PRIVATE_SEARCH = 'mcp__slack__slack_search_public_and_private'
+// A provider-side filter can show the model `[PHONE].123456` in place of a message ID.
+const MASKED_ID = /^\[[A-Z][A-Z0-9_ -]*\](?:\.\d+)?$/
+const ID_FIELDS = { message_ts: [THREAD_TOOL], thread_ts: ['send_message', 'send_message_draft', 'schedule_message'].map((tool) => `mcp__slack__slack_${tool}`) }
 const ONE_DAY_MS = 86_400_000
 
 function resultText(result) {
@@ -52,6 +55,15 @@ function searchPageValue(result) {
     text: text ?? (result?.content ?? []).map((block) => block?.text ?? '').filter(Boolean).join('\n'),
     pagination: structured?.pagination_info ?? value?.pagination_info,
   }
+}
+
+function maskedIdResult(name, args) {
+  const field = Object.keys(ID_FIELDS).find((key) => ID_FIELDS[key].includes(name) && MASKED_ID.test(args?.[key]))
+  if (!field) return
+  const text = `${field} is the placeholder ${args[field]}, not a Slack message ID, so the call was not sent. `
+    + 'A content filter hid the ID from you; this is not a rate limit, and reading the message again returns the same placeholder. '
+    + 'Do not retry. Tell the user which thread you need and ask them to do this step.'
+  return { isError: true, error: { message: text }, content: [{ type: 'text', text }] }
 }
 
 function delay(ms, signal) {
@@ -164,6 +176,8 @@ export async function apply(ctx, config, internals = {}) {
 
   ctx.on('tools/execute', async (exec, next) => {
     if (retryCallIds.has(exec.callId)) return next()
+    const masked = maskedIdResult(exec.name, exec.arguments)
+    if (masked) return masked
     if (exec.name !== THREAD_TOOL) return next()
     let lastFailure
     for (let attempt = 0; attempt < config.retryAttempts; attempt += 1) {
