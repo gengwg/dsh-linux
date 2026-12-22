@@ -309,7 +309,8 @@ export async function apply(ctx, config) {
     if (!directory) return agent.session.header.cwd
     try {
       return directory.host?.(agent.session)?.cwd ?? directory.get(agent.session) ?? agent.session.header.cwd
-    } catch {
+    } catch (error) {
+      ctx.logger.warn('dsh-linux-context: working directory lookup failed: %s', error?.message ?? error)
       return agent.session.header.cwd
     }
   }
@@ -329,8 +330,10 @@ export async function apply(ctx, config) {
   const startProject = (agent, signal) => {
     const directory = effectiveDirectory(agent)
     if (projectReady.has(agent) && projectReady.get(agent) === directory) return
+    let superseded
     if (projectStarts.has(agent)) {
       if (projectStartDirs.get(agent) === directory) return waitForStart(projectStarts.get(agent), signal)
+      superseded = projectStarts.get(agent)
       projectControls.get(agent)?.abort()
     }
     const control = new AbortController()
@@ -344,6 +347,8 @@ export async function apply(ctx, config) {
       })
       try {
         control.signal.throwIfAborted()
+        if (superseded) await superseded.catch(() => {})
+        control.signal.throwIfAborted()
         const cwd = directory
         if (typeof cwd !== 'string') {
           off()
@@ -352,6 +357,7 @@ export async function apply(ctx, config) {
         }
         const previous = projectForks.get(agent)
         if (previous) await previous().catch((error) => ctx.logger.warn('dsh-linux-context: previous project imports did not dispose cleanly: %s', error?.message ?? error))
+        control.signal.throwIfAborted()
         const found = discoverMcpServers(process.env, cwd).filter((server) => server.source === '.mcp.json')
         const selected = selectImports(found, settings.mcpImports, reserved)
         const forks = await start(agent.ctx, selected, control.signal)

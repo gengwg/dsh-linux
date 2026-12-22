@@ -599,6 +599,7 @@ if (!hasSingleInstanceLock) {
     if (needsSetup) {
       const setupHost = await launchHost(useKeyring)
       try { await runSetup(useKeyring) } catch {
+        if (setupWindow && !setupWindow.isDestroyed()) return
         // A pre-existing host is not ours to stop; a host this shell launched is stopped by will-quit cleanup.
         if (setupHost.attached) shellLifecycle.exit('preserve')
         else app.quit()
