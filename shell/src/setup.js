@@ -279,7 +279,7 @@ export async function applySetup(choice, { runtimeDir, env = process.env, useKey
   if (choice.kind === 'key') {
     if (typeof choice.key !== 'string') throw new Error('Paste an API key.')
     const provider = settings.detectProvider(choice.key)
-    if (!provider) throw new Error('That does not look like an API key (expected sk-…, sk-proj-…, sk-svcacct-… or sk-admin-…).')
+    if (!provider) throw new Error(`That does not look like an API key (expected ${[...new Set(settings.PROVIDERS.flatMap((p) => p.prefixes ?? [p.prefix]))].join(', ')}).`)
     await storeCredential({ name: provider.credential, value: choice.key.trim(), useKeyring, dshHome, runtimeDir })
     const providers = new Set(settings.readSettings(env).providers ?? [])
     if (Object.keys(provider.route).length) providers.add(provider.id)

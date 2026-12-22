@@ -23,7 +23,7 @@ test('Codex MCP: an approved ~/.codex/config.toml server starts and its write st
   ] })
   writeFileSync(join(h.dir, 'cordis.patch.yml'), mockProviderPatch(llm.url))
   const imports = await approveImports(h, ['fixture'])
-  assert.equal(imports.length, 1, 'Codex MCP server was not discovered')
+  assert.ok(Array.isArray(imports) && imports.length === 1, `expected one discovered Codex MCP server, got ${JSON.stringify(imports)}`)
   assert.equal(imports[0].name, 'fixture')
   mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
   writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true, mcpImports: imports }))
@@ -51,7 +51,7 @@ test('Codex sessions: a queued rollout imports and resumes with the current DSH 
   const cwd = join(h.home, 'proj')
   const dir = join(h.home, '.codex/sessions/2026/01/01')
   mkdirSync(dir, { recursive: true })
-  const item = (payload, second) => ({ timestamp: `2026-01-01T00:00:0${second}.000Z`, type: 'event_msg', payload: { type: 'item_completed', item: payload } })
+  const item = (payload, second) => ({ timestamp: new Date(Date.UTC(2026, 0, 1, 0, 0, second)).toISOString(), type: 'event_msg', payload: { type: 'item_completed', item: payload } })
   const rows = [
     { timestamp: '2026-01-01T00:00:00.000Z', type: 'session_meta', payload: { id: sourceId, cwd, originator: 'codex_cli_rs', source: 'cli', history_mode: 'paginated' } },
     item({ type: 'UserMessage', id: 'u1', content: [{ type: 'text', text: 'CODEX-IMPORT-CANARY' }] }, 1),
@@ -72,12 +72,20 @@ test('Codex sessions: a queued rollout imports and resumes with the current DSH 
   const selection = { source: 'codex', id: sourceId }
   writeFileSync(settingsPath, JSON.stringify({ sessionImportQueue: [selection] }))
   const { importedSessionId } = await loadAgentSessionEvents()
+  const readSettingsEventually = async (predicate, stderr) => {
+    const deadline = Date.now() + 5_000
+    let value
+    for (;;) {
+      assert.ok(existsSync(settingsPath), `dsh did not write settings: ${stderr}`)
+      try { value = JSON.parse(readFileSync(settingsPath, 'utf8')) } catch (error) { assert.fail(`settings are not valid JSON: ${error.message}\n${stderr}`) }
+      if (predicate(value) || Date.now() >= deadline) return value
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+  }
   try {
     const warm = await runDsh(h, ['warm up'], { cwd, env: { PATH: '/usr/bin:/bin' } })
     assert.equal(warm.code, 0, `${warm.stderr}\n${warm.stdout}`)
-    assert.ok(existsSync(settingsPath), `dsh did not write settings: ${warm.stderr}`)
-    let settings
-    try { settings = JSON.parse(readFileSync(settingsPath, 'utf8')) } catch (error) { assert.fail(`settings are not valid JSON: ${error.message}\n${warm.stderr}`) }
+    let settings = await readSettingsEventually((value) => value.sessionImportStatus, warm.stderr)
     assert.ok(settings.sessionImportStatus, `queue did not finish: ${warm.stderr}\nsettings: ${JSON.stringify(settings)}`)
     assert.equal(settings.sessionImportStatus.imported.length, 1, warm.stderr)
     const sessionId = importedSessionId(selection.source, selection.id)
@@ -94,8 +102,8 @@ test('Codex sessions: a queued rollout imports and resumes with the current DSH 
     writeFileSync(settingsPath, JSON.stringify(queued))
     const again = await runDsh(h, ['warm up'], { cwd, env: { PATH: '/usr/bin:/bin' } })
     assert.equal(again.code, 0, again.stderr)
-    assert.ok(existsSync(settingsPath), `dsh did not write settings: ${again.stderr}`)
-    settings = JSON.parse(readFileSync(settingsPath, 'utf8'))
+    settings = await readSettingsEventually((value) => value.sessionImportStatus, again.stderr)
+    assert.ok(settings.sessionImportStatus, `queue did not finish: ${again.stderr}`)
     assert.equal(settings.sessionImportStatus.duplicates.length, 1)
     assert.equal(settings.sessionImportStatus.imported.length, 0)
   } finally {

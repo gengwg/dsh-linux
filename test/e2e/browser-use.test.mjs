@@ -5,7 +5,8 @@
 // navigation for approval.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { startMockLlm } from '../support/mock-llm.mjs'
@@ -14,18 +15,20 @@ import { HEADLESS_E2E_BUNDLES, readJsonl, makeHome, runDsh, mockProviderPatch, v
 const BROWSER_JS_REASON = 'Playwright browser JavaScript is disabled by dsh-linux policy'
 const requireRuntime = createRequire(join(runtimeDir, 'package.json'))
 const browsersPath = process.env.PLAYWRIGHT_BROWSERS_PATH ?? join(process.env.HOME ?? '', '.cache/ms-playwright')
-// The probe and the spawned dsh must resolve the same Chromium.
-process.env.PLAYWRIGHT_BROWSERS_PATH ??= browsersPath
+// Resolve the browser in a child with the same PLAYWRIGHT_BROWSERS_PATH the
+// spawned dsh gets, without mutating this test process's environment.
 const playwrightProbe = (() => {
   try {
-    const { chromium } = requireRuntime('playwright-core')
-    const executable = chromium.executablePath()
+    const resolved = requireRuntime.resolve('playwright-core')
+    const script = `console.log(require(${JSON.stringify(resolved)}).chromium.executablePath())`
+    const executable = execFileSync(process.execPath, ['-e', script], { env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: browsersPath }, encoding: 'utf8', timeout: 15_000 }).trim()
     return { ok: existsSync(executable), reason: `Playwright Chromium not found at ${executable}` }
   } catch (error) {
     return { ok: false, reason: `Playwright probe failed: ${error?.message ?? error}` }
   }
 })()
 const playwrightAvailable = playwrightProbe.ok
+const visibleBrowserSkip = playwrightProbe.ok ? (process.env.DISPLAY ? false : 'needs a display') : playwrightProbe.reason
 
 async function browserScenario({ settings, rules, prompt }) {
   const h = makeHome({ bundles: HEADLESS_E2E_BUNDLES, files: { 'proj/.git/HEAD': 'ref: refs/heads/main\n' } })
@@ -50,14 +53,16 @@ const toolResults = (requests) => requests.flatMap((request) => (request.message
 
 test('browser-use: opt-in starts Playwright MCP, reads run, JavaScript is denied and navigation asks', { skip: playwrightAvailable ? false : playwrightProbe.reason }, async () => {
   const evalCode = "() => { document.body.innerHTML = 'EVAL-MUTATED'; return 'EVAL-RESULT' }"
+  const HELD = 'requires approval, but no approval channel is available'
   const { h, result, requests } = await browserScenario({
     settings: { browserUse: true },
     prompt: 'inspect the browser page',
     rules: [
       { when: 'inspect the browser page', reply: { tool: 'mcp__playwright-mcp__browser_console_messages', args: { level: 'info' } } },
       { when: (text) => text.includes('Total messages: 0'), reply: { tool: 'mcp__playwright-mcp__browser_evaluate', args: { function: evalCode } } },
-      { when: (text) => text.includes(BROWSER_JS_REASON), reply: { tool: 'mcp__playwright-mcp__browser_navigate', args: { url: 'https://example.com/' } } },
-      { when: (text) => text.includes('browser_navigate') && /approv/i.test(text), reply: { text: 'BROWSER-HELD' } },
+      { when: (text) => text.includes(BROWSER_JS_REASON), reply: { tool: 'mcp__playwright-mcp__browser_snapshot', args: {} } },
+      { when: (text) => text.includes('### Snapshot'), reply: { tool: 'mcp__playwright-mcp__browser_navigate', args: { url: 'https://example.com/' } } },
+      { when: (text) => text.includes(HELD) && text.includes('browser_navigate'), reply: { text: 'BROWSER-HELD' } },
     ],
   })
   try {
@@ -65,15 +70,18 @@ test('browser-use: opt-in starts Playwright MCP, reads run, JavaScript is denied
     assert.match(result.stdout, /BROWSER-HELD/)
     assert.ok(requests.length > 0, 'no model requests were logged')
     const offered = requests[0].tools.map((tool) => tool.function.name)
-    for (const name of ['mcp__playwright-mcp__browser_console_messages', 'mcp__playwright-mcp__browser_evaluate', 'mcp__playwright-mcp__browser_navigate']) {
+    for (const name of ['mcp__playwright-mcp__browser_console_messages', 'mcp__playwright-mcp__browser_evaluate', 'mcp__playwright-mcp__browser_snapshot', 'mcp__playwright-mcp__browser_navigate']) {
       assert.ok(offered.includes(name), `browser tool not offered: ${name}`)
     }
     const results = toolResults(requests)
     assert.ok(results.length > 0, 'no tool results were logged')
     assert.ok(results.some((text) => text.includes('Total messages: 0')), 'the real Playwright browser never answered a read')
     assert.ok(results.some((text) => text.includes(BROWSER_JS_REASON)), 'the model never saw the JavaScript denial')
-    assert.ok(!results.some((text) => text.includes('EVAL-RESULT') || text.includes('EVAL-MUTATED')), 'denied JavaScript reached the browser')
-    const held = results.filter((text) => /approv/i.test(text) && text.includes('browser_navigate'))
+    const snapshots = results.filter((text) => text.includes('### Snapshot'))
+    assert.ok(snapshots.length > 0, 'no post-denial page snapshot was logged')
+    assert.ok(!snapshots.some((text) => text.includes('EVAL-MUTATED')), 'denied JavaScript modified the page DOM')
+    assert.ok(!results.some((text) => text.includes('EVAL-RESULT') || text.includes('EVAL-MUTATED')), 'denied JavaScript ran')
+    const held = results.filter((text) => text.includes(HELD) && text.includes('browser_navigate'))
     assert.equal(held.length, 1, 'navigation was not held for approval exactly once')
     assert.ok(!results.some((text) => text.includes('example.com')), 'the browser fetched the unapproved URL')
   } finally { h.cleanup() }
@@ -94,7 +102,7 @@ test('browser-use: off by default offers no browser tools', async () => {
   } finally { h.cleanup() }
 })
 
-test('browser-use: { headless: false } launches visibly when a display is present', { skip: !process.env.DISPLAY || !playwrightAvailable ? (playwrightProbe.ok ? 'needs a display' : playwrightProbe.reason) : false }, async () => {
+test('browser-use: { headless: false } launches visibly when a display is present', { skip: visibleBrowserSkip }, async () => {
   const { h, result, requests } = await browserScenario({
     settings: { browserUse: { headless: false } },
     prompt: 'inspect the visible browser',

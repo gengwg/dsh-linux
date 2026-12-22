@@ -45,8 +45,9 @@ async function rolloutFiles(root) {
     // Reverted/forked rollouts can share a thread ID. Prefer the newest file
     // deterministically instead of parsing (or rejecting) every duplicate
     // during discovery, and never let one duplicate hide other sessions.
-    const [a, b] = await Promise.all([defaultStat(previous.path), defaultStat(file.path)])
-    if (b.mtimeMs > a.mtimeMs || (b.mtimeMs === a.mtimeMs && file.path > previous.path)) ids.set(file.id, file)
+    const [a, b] = await Promise.all([defaultStat(previous.path).catch(() => undefined), defaultStat(file.path).catch(() => undefined)])
+    if (!b) continue
+    if (!a || b.mtimeMs > a.mtimeMs || (b.mtimeMs === a.mtimeMs && file.path > previous.path)) ids.set(file.id, file)
   }
   return [...ids.values()]
 }
