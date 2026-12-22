@@ -215,6 +215,18 @@
       },
       "versions": [
         {
+          "version": "0.4.2",
+          "publishTimestamp": 1797908328,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/gengwg/dsh-kubectl-guard",
+            "commit": "6aa1c248f9b6e85d121d399b07bb8a6b65a3a9b0"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.1 <0.4.0-0"
+          }
+        },
+        {
           "version": "0.4.1",
           "publishTimestamp": 1797894891,
           "source": {
