@@ -18,7 +18,10 @@ const PUBLIC_SEARCH = 'mcp__slack__slack_search_public'
 const PRIVATE_SEARCH = 'mcp__slack__slack_search_public_and_private'
 // A provider-side filter can show the model `[PHONE].123456` in place of a message ID.
 const MASKED_ID = /^\[[A-Z][A-Z0-9_ -]*\](?:\.\d+)?$/
-const ID_FIELDS = { message_ts: [THREAD_TOOL], thread_ts: ['send_message', 'send_message_draft', 'schedule_message'].map((tool) => `mcp__slack__slack_${tool}`) }
+const ID_FIELDS = {
+  message_ts: ['read_thread', 'get_reactions', 'add_reaction'],
+  thread_ts: ['send_message', 'send_message_draft', 'schedule_message', 'complete_file_upload'],
+}
 const ONE_DAY_MS = 86_400_000
 
 function resultText(result) {
@@ -57,13 +60,14 @@ function searchPageValue(result) {
   }
 }
 
-function maskedIdResult(name, args) {
-  const field = Object.keys(ID_FIELDS).find((key) => ID_FIELDS[key].includes(name) && MASKED_ID.test(args?.[key]))
+function maskedIdReason(name, args) {
+  const field = Object.keys(ID_FIELDS).find((key) => (
+    ID_FIELDS[key].some((tool) => name === `mcp__slack__slack_${tool}`) && MASKED_ID.test(args?.[key])
+  ))
   if (!field) return
-  const text = `${field} is the placeholder ${args[field]}, not a Slack message ID, so the call was not sent. `
+  return `${field} is the placeholder ${args[field]}, not a Slack message ID, so the call was not sent. `
     + 'A content filter hid the ID from you; this is not a rate limit, and reading the message again returns the same placeholder. '
     + 'Do not retry. Tell the user which thread you need and ask them to do this step.'
-  return { isError: true, error: { message: text }, content: [{ type: 'text', text }] }
 }
 
 function delay(ms, signal) {
@@ -174,10 +178,14 @@ export async function apply(ctx, config, internals = {}) {
     return { messages: [...messages.values()], complete: expected > 0 && messages.size >= expected }
   }
 
+  // First in pre-execute, so the user is never asked to approve a call that cannot work.
+  ctx.on('tools/pre-execute', async (exec, next) => {
+    const reason = maskedIdReason(exec.name, exec.arguments)
+    return reason ? { kind: 'deny', reason } : next()
+  }, { prepend: true })
+
   ctx.on('tools/execute', async (exec, next) => {
     if (retryCallIds.has(exec.callId)) return next()
-    const masked = maskedIdResult(exec.name, exec.arguments)
-    if (masked) return masked
     if (exec.name !== THREAD_TOOL) return next()
     let lastFailure
     for (let attempt = 0; attempt < config.retryAttempts; attempt += 1) {
