@@ -22,6 +22,8 @@ window.__ModuleLoader__.load({
     const MODEL_FAVORITES_NS = 'dshLinuxModelFavorites'
     const MODEL_FAVORITES_PATH = '/api/dsh-linux-settings/model-favorites'
     const MODEL_FAVORITES_PANE_KEY = 'dsh-linux-model-favorites'
+    const APPROVAL_SESSION_NS = 'dshLinuxApprovalSession'
+    const APPROVAL_SESSION_PATH = '/api/dsh-linux-session-allow'
     // Mirrors MODEL_FAVORITE_LIMIT in settings.cjs; the Host remains authoritative.
     const MODEL_FAVORITE_LIMIT = 50
     const PATH = '/api/dsh-linux-session-import'
@@ -76,6 +78,24 @@ window.__ModuleLoader__.load({
       const carrier = globalThis.__DSH_TRANSPORT__?.fetch ?? globalThis.fetch
       return carrier(new URL(path, document.baseURI).href, options)
     }
+    function createSessionAllowApi() {
+      return {
+        async remember(sessionId, toolName, reason, decision) {
+          const response = await fetchDsh(APPROVAL_SESSION_PATH, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ sessionId, toolName, reason, decision }),
+          })
+          if (!response.ok) {
+            const value = await response.json().catch(() => ({}))
+            throw new Error(value.error ?? `HTTP ${response.status}`)
+          }
+          const value = await response.json().catch(() => null)
+          if (value?.saved !== true) throw new Error('session allow response was not saved')
+          return value
+        },
+      }
+    }
 
     const en = {
       'action.label': 'Import sessions', 'dialog.title': 'Import sessions from another agent',
@@ -112,6 +132,18 @@ window.__ModuleLoader__.load({
       'recap.label': '回顾：',
       'recap.aria': '会话回顾',
       'recap.dismiss': '关闭回顾',
+    }
+    const approvalSessionEn = {
+      escalation: 'Tool {toolName} requests privileged execution',
+      'remember.tool': 'Check to stop asking for this tool for the rest of this session and reuse this choice; it is forgotten when the session ends or DSH restarts.',
+      'remember.reason': 'Check to reuse this choice for the same request reason for the rest of this session; it is forgotten when the session ends or DSH restarts.',
+      'remember.failed': 'Could not remember this choice for the session. The card is still open: try again, or uncheck “Remember my choice” to allow or reject once.',
+    }
+    const approvalSessionZh = {
+      escalation: '工具 {toolName} 请求越权执行',
+      'remember.tool': '勾选后，本会话内不再询问此工具，并沿用这次选择；会话结束或 DSH 重启后失效。',
+      'remember.reason': '勾选后，本会话内相同原因的询问自动沿用这次选择；会话结束或 DSH 重启后失效。',
+      'remember.failed': '无法记住本次会话的选择。审批仍保留在此：请重试，或取消勾选“记住我的选择”后单次允许或拒绝。',
     }
     const recapStyles = {
       dock: {
@@ -1558,6 +1590,51 @@ window.__ModuleLoader__.load({
         view === 'favorites' ? renderFavoritesView() : renderManageView())
     }
 
+    const selectApproval = (pendingInteraction) =>
+      pendingInteraction?.kind === 'approval' && typeof pendingInteraction.answer === 'function' ? pendingInteraction : null
+    // Mirrors isMcpTool in plugins/src/session-allow.js; the browser bundle
+    // cannot import the host module.
+    const isMcpToolName = (toolName) => toolName.startsWith('mcp__')
+    const canRememberApproval = (toolName, reason) => isMcpToolName(toolName) || reason.trim() !== ''
+    const rememberDescriptionKey = (toolName, failed) => failed
+      ? 'remember.failed'
+      : (isMcpToolName(toolName) ? 'remember.tool' : 'remember.reason')
+
+    function SessionApprovalPanel(props) {
+      const approval = props.matched
+      const reason = approval.displayReason === undefined ? approval.reason : props.resolveText(approval.displayReason)
+      const toolName = typeof approval.toolName === 'string' ? approval.toolName : ''
+      const rawReason = typeof approval.reason === 'string' ? approval.reason : ''
+      const canRemember = canRememberApproval(toolName, rawReason)
+      const [rememberFailed, setRememberFailed] = React.useState(false)
+      React.useEffect(() => { setRememberFailed(false) }, [approval.key])
+      const answerAllow = () => approval.answer('allowed-once')
+      const answerReject = () => approval.answer('rejected')
+      const remember = (decision) => async () => {
+        setRememberFailed(false)
+        try {
+          await props.rememberSession(toolName, rawReason, decision)
+        } catch (error) {
+          console.warn('dsh-linux: failed to remember approval choice', error)
+          setRememberFailed(true)
+          throw error
+        }
+        return decision === 'allow' ? answerAllow() : answerReject()
+      }
+      return props.renderFactorySlot('conversation.approval.card', {
+        requestKey: approval.key,
+        title: reason ?? props.t('escalation', { toolName }),
+        ...(canRemember ? {
+          description: props.t(rememberDescriptionKey(toolName, rememberFailed)),
+        } : {}),
+        ...(approval.callId === undefined ? {} : { callId: approval.callId }),
+        canAnswer: () => approval.answerable,
+        onAllow: answerAllow,
+        onReject: answerReject,
+        ...(canRemember ? { remember: { onAllow: remember('allow'), onReject: remember('reject') } } : {}),
+      })
+    }
+
     return {
       inject: ['slots', 'locale', 'sessions', 'remote', 'remote.workspaceFiles'],
       apply(ctx) {
@@ -1567,6 +1644,7 @@ window.__ModuleLoader__.load({
         const recapApi = createRecapApi()
         const recapStore = createRecapStore()
         const modelFavorites = createModelFavoritesStore(createModelFavoritesApi())
+        const sessionAllow = createSessionAllowApi()
         const readSource = createDocumentSourceReader(ctx.remote)
         // Fail closed until the initial settings read resolves; the settings row
         // updates the live state immediately when toggled.
@@ -1580,6 +1658,7 @@ window.__ModuleLoader__.load({
         ctx.locale.register(DOCUMENT_NS, { en: documentEn, zh: documentZh })
         ctx.locale.register(RECAP_NS, { en: recapEn, zh: recapZh })
         ctx.locale.register(MODEL_FAVORITES_NS, { en: modelFavoritesEn, zh: modelFavoritesZh })
+        ctx.locale.register(APPROVAL_SESSION_NS, { en: approvalSessionEn, zh: approvalSessionZh })
         const resolveText = (text) => {
           if (typeof ctx.locale.resolveText === 'function') return ctx.locale.resolveText(text)
           if (typeof text === 'string') return text
@@ -1645,6 +1724,16 @@ window.__ModuleLoader__.load({
           name: 'conversation.input.dock', id: 'dsh-linux-recap', order: 5, locale: RECAP_NS,
           inject: () => ({ recapApi, recapStore }),
         }, RecapDock))
+        const disposeSessionApproval = ctx.slots.inject('conversation.composer', () => ctx.slots.register({
+          name: 'conversation.composer',
+          priority: 0,
+          locale: APPROVAL_SESSION_NS,
+          select: ({ pendingInteraction }) => selectApproval(pendingInteraction),
+          inject: (sessionId) => ({
+            resolveText,
+            rememberSession: (toolName, reason, decision) => sessionAllow.remember(sessionId, toolName, reason, decision),
+          }),
+        }, SessionApprovalPanel))
         const disposeModelFavoritesLabel = ctx.slots.inject('conversation.input.model.label', () => ctx.slots.register({
           name: 'conversation.input.model.label',
           inject: () => ({ favorites: modelFavorites, resolveText }),
@@ -1709,6 +1798,7 @@ window.__ModuleLoader__.load({
           disposeModelFavoritesSummary()
           disposeModelFavoritesPane()
           disposeRecap()
+          disposeSessionApproval()
           recapStore.clear()
         }
       },
@@ -1743,6 +1833,15 @@ window.__ModuleLoader__.load({
       _ModelFavoritesPane: ModelFavoritesPane,
       _ModelFavoritesPaneBody: ModelFavoritesPaneBody,
       _MODEL_FAVORITES_PANE_KEY: MODEL_FAVORITES_PANE_KEY,
+      _APPROVAL_SESSION_NS: APPROVAL_SESSION_NS,
+      _APPROVAL_SESSION_PATH: APPROVAL_SESSION_PATH,
+      _approvalSessionEn: approvalSessionEn,
+      _approvalSessionZh: approvalSessionZh,
+      _selectApproval: selectApproval,
+      _SessionApprovalPanel: SessionApprovalPanel,
+      _createSessionAllowApi: createSessionAllowApi,
+      _canRememberApproval: canRememberApproval,
+      _rememberDescriptionKey: rememberDescriptionKey,
     }
   },
 })

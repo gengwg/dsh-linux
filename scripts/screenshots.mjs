@@ -91,7 +91,7 @@ const files = {
     await openWorkspace(page)
     await page.typeInto('[contenteditable=true]', 'Please add a hello script and tell the team')
     await page.evaluate(clickExpr('Send message'))
-    await page.waitFor('document.body.innerText.includes("Allow once")', { what: 'the approval card' })
+    await page.waitFor('!!document.querySelector("[data-approval-key]")', { what: 'the approval card' })
     await shoot(page, 'build-mode.png')
   } finally {
     await app.kill()
