@@ -3,7 +3,7 @@
 import { createServer } from 'node:net'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
@@ -765,12 +765,13 @@ test('app: preserves a running turn across Quit cancellation and Restart', { ski
     const hostPid = hostHandle.supervisor.pid
     let taskPid
     let processes = []
+    const projectDir = realpathSync(join(h.home, 'proj'))
     for (let i = 0; i < 100 && !taskPid; i++) {
       processes = readdirSync('/proc').filter((entry) => /^\d+$/.test(entry)).flatMap((entry) => {
         const pid = Number(entry)
         try {
           // Another run of this suite holds a task with the same command.
-          if (readlinkSync(`/proc/${pid}/cwd`) !== join(h.home, 'proj')) return []
+          if (readlinkSync(`/proc/${pid}/cwd`) !== projectDir) return []
           const command = readFileSync(`/proc/${pid}/cmdline`, 'utf8')
           return [{ pid, command }]
         } catch { return [] }
