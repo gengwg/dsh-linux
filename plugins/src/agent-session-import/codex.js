@@ -147,9 +147,16 @@ function outputResult(output) {
 function eventToolResult(event) {
   if (!event.result || typeof event.result !== 'object') return { output: undefined }
   if ('Err' in event.result) return { error: event.result.Err, status: 'error' }
-  const result = event.result.Ok ?? event.result
-  const content = Array.isArray(result.content) ? result.content.map(toolPartText).join('\n') : result.structured_content ?? result.content
-  return { output: content, error: result.is_error ? 'The source marked this tool result as an error.' : undefined, status: result.is_error ? 'error' : 'completed' }
+  return mcpCallResult(event.result.Ok ?? event.result)
+}
+
+function mcpCallResult(result) {
+  if (!result || typeof result !== 'object') return { output: undefined }
+  const content = Array.isArray(result.content)
+    ? result.content.map(toolPartText).join('\n')
+    : result.structured_content ?? result.structuredContent ?? result.content
+  const error = result.is_error === true || result.isError === true
+  return { output: content, error: error ? 'The source marked this tool result as an error.' : undefined, status: error ? 'error' : 'completed' }
 }
 
 /** Visible source activity is converted to inert text, never executable DSH tool calls. */
@@ -363,7 +370,11 @@ function normalize(rows, id) {
       case 'McpToolCall': {
         if (coveredByResponse) break
         recordItemTool()
-        const result = eventToolResult(item.result ?? item.error)
+        const result = item.result !== undefined
+          ? mcpCallResult(item.result)
+          : item.error !== undefined
+            ? { error: item.error?.message ?? String(item.error), status: 'error' }
+            : {}
         target()?.assistant.push(toolTranscript({ source: 'codex', name: `${item.server}.${item.tool}`, input: item.arguments, ...result, status: item.status }))
         break
       }
@@ -472,18 +483,24 @@ function discovery(rows, id, mtime) {
 }
 
 export async function listCodexSessions({ home, configDir, limit = 50 } = {}) {
-  const found = []
+  const candidates = []
   for (const file of await rolloutFiles(configRoot(home, configDir))) {
+    const info = await defaultStat(file.path).catch(() => undefined)
+    if (info?.isFile()) candidates.push({ file, mtimeMs: info.mtimeMs })
+  }
+  candidates.sort((a, b) => b.mtimeMs - a.mtimeMs || a.file.path.localeCompare(b.file.path))
+  const found = []
+  for (const { file, mtimeMs } of candidates) {
+    if (found.length >= limit) break
     try {
-      const info = await defaultStat(file.path)
       const rows = await readTranscript(file.path)
-      const session = discovery(rows, file.id, info.mtimeMs)
+      const session = discovery(rows, file.id, mtimeMs)
       if (session) found.push(session)
     } catch {
       // A damaged candidate is omitted without hiding healthy sessions.
     }
   }
-  return found.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, limit)
+  return found
 }
 
 export async function readCodexSession({ home, configDir, id, io } = {}) {

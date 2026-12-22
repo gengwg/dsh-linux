@@ -233,6 +233,7 @@ test('modern paginated rollouts import response_item and item_completed copies o
   ])
   const result = await readCodexSession({ home: h, id: ID })
   assert.equal(result.turns.length, 1)
+  assert.equal(result.title, 'modern question')
   assert.equal(result.turns[0].user, 'modern question')
   const blocks = result.turns[0].assistant
   assert.equal(blocks.filter((block) => block.type === 'reasoning').length, 1)
@@ -342,6 +343,23 @@ test('distinct items with identical text in one turn are kept; only legacy copie
   const blocks = result.turns[0].assistant
   assert.equal(blocks.filter((block) => block.type === 'reasoning').length, 2)
   assert.equal(blocks.filter((block) => block.type === 'text' && block.text === 'Part').length, 3)
+})
+
+test('McpToolCall item results and errors import', async (t) => {
+  const h = home(t)
+  const item = (payload, second) => row('event_msg', { type: 'item_completed', item: payload }, second)
+  put(h, ID, [
+    row('session_meta', { id: ID, cwd: '/tmp/project', history_mode: 'paginated' }, 0),
+    item({ type: 'UserMessage', id: 'u1', content: [{ type: 'text', text: 'use mcp' }] }, 1),
+    item({ type: 'McpToolCall', id: 'm1', server: 'docs', tool: 'search', arguments: { q: 'x' }, status: 'completed', result: { content: [{ type: 'text', text: 'MCP-OUTPUT-CANARY' }, { type: 'image', data: 'x', mimeType: 'image/png' }] } }, 2),
+    item({ type: 'McpToolCall', id: 'm2', server: 'docs', tool: 'write', arguments: {}, status: 'failed', error: { message: 'MCP-ERROR-CANARY' } }, 3),
+    item({ type: 'AgentMessage', id: 'a1', content: [{ type: 'text', text: 'done' }] }, 4),
+  ])
+  const result = await readCodexSession({ home: h, id: ID })
+  const text = result.turns[0].assistant.map((block) => block.text).join('\n')
+  assert.match(text, /MCP-OUTPUT-CANARY/)
+  assert.match(text, /\[image output omitted\]/)
+  assert.match(text, /MCP-ERROR-CANARY/)
 })
 
 function item_completed_answer(text) {

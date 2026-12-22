@@ -120,6 +120,8 @@ test('the guard: ~ paths, apply_patch paths and office inputs are checked too', 
     assert.match(refusal('office_render', { input: '~/.netrc' }, hidden, cwd, dir), /credential location/)
     assert.ok(hidden.includes(join(dir, '.claude.json')) && hidden.includes(join(dir, '.dsh/.env')) && hidden.includes(join(dir, '.npmrc')))
     assert.ok(hidden.includes(join(dir, '.codex/config.toml')) && hidden.includes(join(dir, '.codex/auth.json')))
+    const custom = hiddenPaths({ HOME: dir, CODEX_HOME: '/custom/codex' }, {})
+    assert.ok(custom.includes('/custom/codex/config.toml') && custom.includes('/custom/codex/auth.json'))
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
