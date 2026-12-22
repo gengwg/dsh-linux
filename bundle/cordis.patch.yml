@@ -65,6 +65,7 @@
         excludedProviders: ['ollama']
 
     # Recover Slack thread reads with bounded retries and channel-scoped search.
+    # Slack calls whose message ID is a redaction placeholder are refused, not sent.
     - id: dsh-linux-slack-thread-fallback
       name: dsh-linux-plugins/slack-thread-fallback
 

@@ -22,10 +22,16 @@ const targetPage = block(TARGET, PARENT, 1)
 
 async function harness({ pages = [], privateChannels = [CHANNEL], maxSearchPages = 4, searchFailure, retryResult = failure, emptyResult = false, missingRetryResult = false, retryDelayMs = 0, onDelay, realDelay = false, attempts = 3 } = {}) {
   const listeners = []
+  const preListeners = []
   const searches = []
   const threadCalls = []
   const ctx = {
-    on(event, listener) {
+    on(event, listener, options) {
+      if (event === 'tools/pre-execute') {
+        assert.equal(options?.prepend, true)
+        preListeners.push(listener)
+        return () => {}
+      }
       assert.equal(event, 'tools/execute')
       listeners.push(listener)
       return () => {}
@@ -73,7 +79,7 @@ async function harness({ pages = [], privateChannels = [CHANNEL], maxSearchPages
     maxSearchPages,
     privateSearchChannels: privateChannels,
   }, { delay: onDelay ?? (realDelay ? undefined : async () => {}) })
-  return { wrapper: listeners[0], searches, threadCalls }
+  return { wrapper: listeners[0], preExecute: preListeners[0], searches, threadCalls }
 }
 
 function exec(overrides = {}) {
@@ -155,7 +161,7 @@ test('private search is used only for allowlisted channels', async () => {
 
 test('malformed parent timestamps never reach the fallback search', async () => {
   const { wrapper, searches } = await harness()
-  const result = await wrapper(exec({ arguments: { channel_id: CHANNEL, message_ts: '[PHONE].472889' } }), async () => failure)
+  const result = await wrapper(exec({ arguments: { channel_id: CHANNEL, message_ts: `${PARENT.slice(0, 10)}.47` } }), async () => failure)
   assert.equal(result, failure)
   assert.equal(searches.length, 0)
 })
@@ -379,4 +385,41 @@ test('retry delay removes its abort listener after firing', async () => {
 
 test('private search channel config rejects malformed IDs', () => {
   assert.throws(() => Config.parse({ privateSearchChannels: ['bad channel'] }))
+})
+
+for (const [tool, field] of [
+  ['slack_read_thread', 'message_ts'],
+  ['slack_get_reactions', 'message_ts'],
+  ['slack_add_reaction', 'message_ts'],
+  ['slack_send_message', 'thread_ts'],
+  ['slack_send_message_draft', 'thread_ts'],
+  ['slack_schedule_message', 'thread_ts'],
+  ['slack_complete_file_upload', 'thread_ts'],
+]) {
+  test(`${tool} with a redacted ${field} is denied before approval`, async () => {
+    const { preExecute } = await harness()
+    let asked = 0
+    const args = { channel_id: CHANNEL, [field]: '[PHONE].472889' }
+    const verdict = await preExecute(exec({ name: `mcp__slack__${tool}`, arguments: args }), async () => { asked += 1; return { kind: 'ask' } })
+    assert.equal(asked, 0)
+    assert.equal(verdict.kind, 'deny')
+    assert.match(verdict.reason, new RegExp(`${field} .*\\[PHONE\\]\\.472889`))
+    assert.match(verdict.reason, /not a rate limit/)
+  })
+
+  test(`${tool} with a real ${field} goes on to approval`, async () => {
+    const { preExecute } = await harness()
+    const ask = { kind: 'ask' }
+    const args = { channel_id: CHANNEL, [field]: PARENT }
+    assert.equal(await preExecute(exec({ name: `mcp__slack__${tool}`, arguments: args }), async () => ask), ask)
+  })
+}
+
+test('a placeholder in message text or another tool is not denied', async () => {
+  const { preExecute } = await harness()
+  const pass = { kind: 'allow' }
+  const draft = exec({ name: 'mcp__slack__slack_send_message_draft', arguments: { channel_id: CHANNEL, message: 'call [PHONE]' } })
+  assert.equal(await preExecute(draft, async () => pass), pass)
+  const other = exec({ name: 'mcp__other__read', arguments: { message_ts: '[PHONE].472889' } })
+  assert.equal(await preExecute(other, async () => pass), pass)
 })
