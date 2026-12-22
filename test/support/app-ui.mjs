@@ -14,6 +14,15 @@ export function fakeZenity(h) {
   return `${join(h.home, 'bin')}:${process.env.PATH}`
 }
 
+/**
+ * Click a setup-window button that saves and closes the window. The page answers
+ * before it clicks: the app can close the window ahead of a reply sent after.
+ */
+export async function submitSetup(setup, id) {
+  const clicked = await setup.evaluate(`(() => { const b = document.getElementById(${JSON.stringify(id)}); if (!b || b.disabled) return false; setTimeout(() => b.click()); return true })()`)
+  assert.ok(clicked, `the setup window has no enabled ${id} button`)
+}
+
 // exact mode compares aria-label or trimmed visible text directly and clicks
 // only a visible match; exact false preserves legacy first-match substring
 // behavior unless visibleOnly:true. click:false probes without side effects;

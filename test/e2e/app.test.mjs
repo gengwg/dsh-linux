@@ -9,7 +9,7 @@ import { execFileSync } from 'node:child_process'
 import { launchApp, electronBin, MODIFIERS } from '../support/cdp.mjs'
 import { startMockLlm, agentRequestForPrompt, mainAgentRequests } from '../support/mock-llm.mjs'
 import { BUNDLES, skip, appCommand, makeHome, mockProviderPatch, approveImports, fakeClaudePlugins, fakeSsh } from '../support/dsh-env.mjs'
-import { fakeZenity, clickExpr, openWorkspace, sendMessage, assertPortalRequest, readJsonl } from '../support/app-ui.mjs'
+import { fakeZenity, clickExpr, openWorkspace, sendMessage, submitSetup, assertPortalRequest, readJsonl } from '../support/app-ui.mjs'
 import { PORTAL_TIMEOUT_MESSAGE, PORTAL_TIMEOUT_MS } from '../../shell/src/external-link.js'
 import { startPortalFixture } from '../support/desktop-portal.mjs'
 
@@ -79,10 +79,7 @@ test('app: chat in a workspace, sandboxed command runs, connector write waits fo
     await setup.evaluate(`document.querySelector('#mcp input').click()`)
     assert.equal(await setup.evaluate(`document.querySelector('#mcp input').checked`), true)
     assert.deepEqual(await setup.evaluate('chosenImports()'), [{ name: 'fixture', cwd: join(h.home, 'proj') }])
-    // The setup window closes as soon as the save completes, sometimes before this reply arrives.
-    await setup.evaluate(`document.getElementById('skip').click()`).catch((error) => {
-      if (!/connection to .* closed/.test(error.message)) throw error
-    })
+    await submitSetup(setup, 'skip')
     let saved
     let lastError
     for (const deadline = Date.now() + 10_000; Date.now() < deadline;) {
