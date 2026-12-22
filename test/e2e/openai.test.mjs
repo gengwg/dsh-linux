@@ -3,17 +3,15 @@
 // DSH sessions that resume with the current model.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { startMockLlm } from '../support/mock-llm.mjs'
-import { makeHome, runDsh, mockProviderPatch, approveImports, vendorEngram, loadAgentSessionEvents } from '../support/dsh-env.mjs'
+import { HEADLESS_E2E_BUNDLES, readJsonl, makeHome, runDsh, mockProviderPatch, approveImports, vendorEngram, loadAgentSessionEvents } from '../support/dsh-env.mjs'
 
-const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-headless', 'dsh-linux-bundle', '@deepseek-ai/dsh-experimental-forge-bundle']
 const fixture = resolve(import.meta.dirname, '../support/mcp-fixture.mjs')
-const readLog = (path) => readFileSync(path, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse)
 
 test('Codex MCP: an approved ~/.codex/config.toml server starts and its write still asks', async () => {
-  const h = makeHome({ bundles: BUNDLES, files: {
+  const h = makeHome({ bundles: HEADLESS_E2E_BUNDLES, files: {
     'proj/.git/HEAD': 'ref: refs/heads/main\n',
     '.codex/config.toml': `[mcp_servers.fixture]\ncommand = ${JSON.stringify(process.execPath)}\nargs = [${JSON.stringify(fixture)}]\n`,
   } })
@@ -36,7 +34,11 @@ test('Codex MCP: an approved ~/.codex/config.toml server starts and its write st
     })
     assert.equal(result.code, 0, `${result.stderr}\n${result.stdout}`)
     assert.match(result.stdout, /CODEX-WRITE-HELD/)
-    assert.deepEqual(readLog(join(h.home, 'fixture.jsonl')).map((call) => call.tool), ['list_items'], 'the unapproved write must never reach the server')
+    const fixtureLog = join(h.home, 'fixture.jsonl')
+    assert.ok(existsSync(fixtureLog), `fixture did not log any tool calls: ${result.stderr}`)
+    const calls = readJsonl(fixtureLog)
+    assert.ok(calls.length > 0, 'fixture did not log any tool calls')
+    assert.deepEqual(calls.map((call) => call.tool), ['list_items'], 'the unapproved write must never reach the server')
   } finally {
     await llm.close()
     h.cleanup()
@@ -45,7 +47,7 @@ test('Codex MCP: an approved ~/.codex/config.toml server starts and its write st
 
 test('Codex sessions: a queued rollout imports and resumes with the current DSH model', async () => {
   const sourceId = '22222222-2222-4222-8222-222222222222'
-  const h = makeHome({ bundles: BUNDLES, files: { 'proj/.git/HEAD': 'ref: refs/heads/main\n' } })
+  const h = makeHome({ bundles: HEADLESS_E2E_BUNDLES, files: { 'proj/.git/HEAD': 'ref: refs/heads/main\n' } })
   const cwd = join(h.home, 'proj')
   const dir = join(h.home, '.codex/sessions/2026/01/01')
   mkdirSync(dir, { recursive: true })
@@ -73,14 +75,16 @@ test('Codex sessions: a queued rollout imports and resumes with the current DSH 
   try {
     const warm = await runDsh(h, ['warm up'], { cwd, env: { PATH: '/usr/bin:/bin' } })
     assert.equal(warm.code, 0, `${warm.stderr}\n${warm.stdout}`)
-    let settings = JSON.parse(readFileSync(settingsPath, 'utf8'))
+    assert.ok(existsSync(settingsPath), `dsh did not write settings: ${warm.stderr}`)
+    let settings
+    try { settings = JSON.parse(readFileSync(settingsPath, 'utf8')) } catch (error) { assert.fail(`settings are not valid JSON: ${error.message}\n${warm.stderr}`) }
     assert.ok(settings.sessionImportStatus, `queue did not finish: ${warm.stderr}\nsettings: ${JSON.stringify(settings)}`)
     assert.equal(settings.sessionImportStatus.imported.length, 1, warm.stderr)
     const sessionId = importedSessionId(selection.source, selection.id)
     const resumed = await runDsh(h, ['--session-id', sessionId, 'continue now'], { cwd, env: { PATH: '/usr/bin:/bin' } })
     assert.equal(resumed.code, 0, `${resumed.stderr}\n${resumed.stdout}`)
     assert.match(resumed.stdout, /CODEX-IMPORT-DONE/)
-    const requests = readLog(log)
+    const requests = readJsonl(log)
     const request = requests.at(-1)
     assert.equal(request.model, 'mock-model')
     assert.ok(JSON.stringify(request.messages).includes('CODEX-IMPORT-CANARY'), 'resumed request lost imported history')
@@ -90,6 +94,7 @@ test('Codex sessions: a queued rollout imports and resumes with the current DSH 
     writeFileSync(settingsPath, JSON.stringify(queued))
     const again = await runDsh(h, ['warm up'], { cwd, env: { PATH: '/usr/bin:/bin' } })
     assert.equal(again.code, 0, again.stderr)
+    assert.ok(existsSync(settingsPath), `dsh did not write settings: ${again.stderr}`)
     settings = JSON.parse(readFileSync(settingsPath, 'utf8'))
     assert.equal(settings.sessionImportStatus.duplicates.length, 1)
     assert.equal(settings.sessionImportStatus.imported.length, 0)

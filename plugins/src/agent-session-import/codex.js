@@ -1,5 +1,5 @@
-import { createReadStream } from 'node:fs'
-import { lstat as defaultLstat, readdir, stat as defaultStat } from 'node:fs/promises'
+import { constants as fsConstants } from 'node:fs'
+import { lstat as defaultLstat, open as defaultOpen, readdir, stat as defaultStat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { normalizeSessionTitle } from '@deepseek-ai/dsh-session-title'
@@ -54,40 +54,60 @@ async function rolloutFiles(root) {
 async function readTranscript(path, io = {}) {
   const stat = io.stat ?? defaultStat
   const lstat = io.lstat ?? defaultLstat
-  const stream = io.createReadStream ?? createReadStream
+  const open = io.open ?? defaultOpen
   const link = await lstat(path)
   if (!link.isFile() || link.isSymbolicLink()) throw new Error('Codex rollout is not a regular file')
-  const before = await stat(path)
-  if (before.size > MAX_BYTES) throw new Error('Codex rollout is too large')
-  const rows = []
-  let tail = ''
-  let count = 0
-  let streamed = 0
-  const input = stream(path, { encoding: 'utf8' })
+  let handle
   try {
-    for await (const chunk of input) {
-      streamed += Buffer.byteLength(chunk)
-      if (streamed > MAX_BYTES) throw new Error('Codex rollout is too large')
-      tail += chunk
-      const lines = tail.split('\n')
-      tail = lines.pop()
-      for (const line of lines) {
-        if (!line.trim()) continue
-        if (++count > MAX_RECORDS) throw new Error('Codex rollout has too many records')
-        let row
-        try { row = JSON.parse(line) } catch { throw new Error('malformed JSON in Codex rollout') }
-        if (!row || typeof row !== 'object' || Array.isArray(row) || !row.payload || typeof row.payload !== 'object' || Array.isArray(row.payload)) throw new Error('malformed row in Codex rollout')
-        rows.push(row)
+    // Open once with O_NOFOLLOW and read from that descriptor, so a swapped
+    // path cannot turn a checked regular file into a symlink target.
+    handle = await open(path, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW).catch((error) => {
+      if (error?.code === 'ELOOP') throw new Error('Codex rollout is not a regular file')
+      throw error
+    })
+    const opened = await handle.stat()
+    if (!opened.isFile()) throw new Error('Codex rollout is not a regular file')
+    if (typeof link.dev === 'number' && (link.dev !== opened.dev || link.ino !== opened.ino)) throw new Error('Codex rollout changed during import')
+    const before = io.stat ? await stat(path) : opened
+    if (opened.size > MAX_BYTES || before.size > MAX_BYTES) throw new Error('Codex rollout is too large')
+    const rows = []
+    let tail = ''
+    let count = 0
+    let streamed = 0
+    const input = io.createReadStream
+      ? io.createReadStream(path, { encoding: 'utf8' })
+      : handle.createReadStream({ encoding: 'utf8', autoClose: false })
+    let completed = false
+    try {
+      for await (const chunk of input) {
+        streamed += Buffer.byteLength(chunk)
+        if (streamed > MAX_BYTES) throw new Error('Codex rollout is too large')
+        tail += chunk
+        const lines = tail.split('\n')
+        tail = lines.pop()
+        for (const line of lines) {
+          if (!line.trim()) continue
+          if (++count > MAX_RECORDS) throw new Error('Codex rollout has too many records')
+          let row
+          try { row = JSON.parse(line) } catch { throw new Error('malformed JSON in Codex rollout') }
+          if (!row || typeof row !== 'object' || Array.isArray(row) || !row.payload || typeof row.payload !== 'object' || Array.isArray(row.payload)) throw new Error('malformed row in Codex rollout')
+          rows.push(row)
+        }
       }
+      completed = true
+    } finally {
+      // Destroy only on an early exit; destroying an ended FileHandle stream
+      // closes the descriptor even with autoClose: false.
+      if (!completed) input.destroy?.()
     }
+    if (tail.trim()) throw new Error('unterminated tail in Codex rollout')
+    const after = io.stat ? await stat(path) : await handle.stat()
+    if (streamed !== after.size) throw new Error('Codex rollout changed during import')
+    if (before.size !== after.size || before.mtimeMs !== after.mtimeMs) throw new Error('Codex rollout changed during import')
+    return rows
   } finally {
-    input.destroy?.()
+    await handle?.close().catch(() => {})
   }
-  if (tail.trim()) throw new Error('unterminated tail in Codex rollout')
-  const after = await stat(path)
-  if (streamed !== after.size) throw new Error('Codex rollout changed during import')
-  if (before.size !== after.size || before.mtimeMs !== after.mtimeMs) throw new Error('Codex rollout changed during import')
-  return rows
 }
 
 function canonical(rows, expected) {
