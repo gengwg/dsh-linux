@@ -15,7 +15,11 @@ async function loadClient({ fetchImpl } = {}) {
     __DSH_TRANSPORT__: fetchImpl === undefined ? undefined : { fetch: fetchImpl },
   }
   vm.runInNewContext(readFileSync(new URL('../src/client.js', import.meta.url), 'utf8'), context)
-  const React = { createElement: (type, props, ...children) => ({ type, props, children }) }
+  const React = {
+    createElement: (type, props, ...children) => ({ type, props, children }),
+    useState: (initial) => [initial, () => {}],
+    useEffect: () => {},
+  }
   const primitives = new Proxy({}, { get: () => () => {} })
   return factory((id) => {
     if (id === 'react') return React
@@ -94,16 +98,25 @@ test('approval card remembers an allow or reject choice for the session and stil
   assert.deepEqual(answers, ['allowed-once', 'allowed-once', 'rejected'])
 
   // Non-connector tools use reason-scoped copy, displayReason wins for the title,
-  // and a failed save still answers the current prompt once.
-  const shell = { ...approval, toolName: 'bash', reason: undefined, displayReason: { en: 'localized' } }
+  // and a failed save leaves the card open instead of answering.
+  const shell = { ...approval, toolName: 'bash', reason: 'kubectl-guard: could not parse', displayReason: { en: 'localized' } }
   const shellInput = module._SessionApprovalPanel({
     ...props, matched: shell, resolveText: () => 'LOCALIZED',
     rememberSession: async () => { throw new Error('route down') },
   }).input
   assert.equal(shellInput.title, 'LOCALIZED')
   assert.equal(shellInput.description, 'remember.reason')
-  await shellInput.remember.onAllow()
-  assert.equal(answers.at(-1), 'allowed-once')
+  const before = answers.length
+  await assert.rejects(shellInput.remember.onAllow(), /route down/)
+  assert.equal(answers.length, before, 'a failed remember must leave the card open instead of answering')
+
+  // A non-MCP approval with no reason cannot be scoped safely, so the one-shot
+  // card (no remember checkbox or remember copy) is used.
+  const reasonless = { ...approval, toolName: 'bash', reason: undefined }
+  const reasonlessInput = module._SessionApprovalPanel({ ...props, matched: reasonless }).input
+  assert.equal(reasonlessInput.remember, undefined)
+  assert.equal(reasonlessInput.description, undefined)
+  assert.equal(reasonlessInput.title, 'Tool bash requests privileged execution')
 })
 
 test('session allow API posts the chosen decision to the host route', async () => {

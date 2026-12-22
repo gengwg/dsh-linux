@@ -59,8 +59,11 @@ test('route: saves a grant for a live session and refuses invalid requests', asy
 
   assert.equal((await fetch(new Request(`http://localhost${SESSION_ALLOW_PATH}`))).status, 405)
   assert.equal((await fetch(new Request('http://localhost/api/dsh-linux-other', { method: 'POST' }))).status, 404)
-  assert.equal((await fetch(jsonRequest({ sessionId: 'missing', toolName: 'bash', decision: 'allow' }))).status, 404)
+  assert.equal((await fetch(jsonRequest({ sessionId: 'missing', toolName: 'mcp__notion__notion-update-page', decision: 'allow' }))).status, 404)
   assert.equal((await fetch(jsonRequest({ sessionId: 's1', toolName: '', decision: 'allow' }))).status, 400)
+  assert.equal((await fetch(jsonRequest({ sessionId: 's1', toolName: 'bash', decision: 'allow' }))).status, 400)
+  assert.equal((await fetch(jsonRequest({ sessionId: 's1', toolName: 'bash', reason: '   ', decision: 'allow' }))).status, 400)
+  assert.equal((await fetch(jsonRequest({ sessionId: 's1', toolName: 'mcp__notion__notion-update-page', reason: '', decision: 'allow' }))).status, 200)
   assert.equal((await fetch(jsonRequest({ sessionId: 's1', toolName: 'bash', decision: 'maybe' }))).status, 400)
   assert.equal((await fetch(jsonRequest({ sessionId: 's1', toolName: 'bash', decision: 'allow', reason: 'x'.repeat(10_001) }))).status, 400)
   assert.equal((await fetch(jsonRequest({ sessionId: 's1', toolName: 'bash', decision: 'allow' }, { type: 'text/plain' }))).status, 415)
@@ -73,10 +76,12 @@ test('apply: remembers both decisions for the matching session before the remote
   const routes = []
   let listener
   let listenerOptions
+  let policy = 'ask'
   const events = new Map()
   const ctx = {
     sessions: { get: (id) => (id === 's1' ? session : id === 's2' ? other : undefined) },
     connection: { fetch: { register: (options) => { routes.push(options); return () => {} } } },
+    approval: { effectivePolicy: () => policy },
     effect: (effect) => effect(),
     on: (event, fn, options) => {
       if (event === 'approval/request') { listener = fn; listenerOptions = options; return () => { listener = undefined } }
@@ -97,6 +102,9 @@ test('apply: remembers both decisions for the matching session before the remote
   assert.equal(await listener({ agent: { session }, toolName: 'mcp__notion__notion-update-page', reason: 'two' }, next), 'allowed-once')
   assert.equal(await listener({ agent: { session: other }, toolName: 'mcp__notion__notion-update-page', reason: 'one' }, next), 'remote-answerer')
   assert.equal(await listener({ toolName: 'mcp__notion__notion-update-page' }, next), 'remote-answerer')
+  policy = 'never'
+  assert.equal(await listener({ agent: { session }, toolName: 'mcp__notion__notion-update-page', reason: 'two' }, next), 'remote-answerer')
+  policy = 'ask'
 
   await routes[0].fetch(jsonRequest({
     sessionId: 's1', toolName: 'mcp__notion__notion-update-page', reason: 'two', decision: 'reject',

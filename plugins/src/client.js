@@ -135,11 +135,13 @@ window.__ModuleLoader__.load({
       escalation: 'Tool {toolName} requests privileged execution',
       'remember.tool': 'Check to stop asking for this tool for the rest of this session and reuse this choice; it is forgotten when the session ends or DSH restarts.',
       'remember.reason': 'Check to reuse this choice for the same request reason for the rest of this session; it is forgotten when the session ends or DSH restarts.',
+      'remember.failed': 'Could not remember this choice for the session. The card is still open: try again, or uncheck “Remember my choice” to allow or reject once.',
     }
     const approvalSessionZh = {
       escalation: '工具 {toolName} 请求越权执行',
       'remember.tool': '勾选后，本会话内不再询问此工具，并沿用这次选择；会话结束或 DSH 重启后失效。',
       'remember.reason': '勾选后，本会话内相同原因的询问自动沿用这次选择；会话结束或 DSH 重启后失效。',
+      'remember.failed': '无法记住本次会话的选择。审批仍保留在此：请重试，或取消勾选“记住我的选择”后单次允许或拒绝。',
     }
     const recapStyles = {
       dock: {
@@ -1594,25 +1596,33 @@ window.__ModuleLoader__.load({
       const reason = approval.displayReason === undefined ? approval.reason : props.resolveText(approval.displayReason)
       const toolName = typeof approval.toolName === 'string' ? approval.toolName : ''
       const rawReason = typeof approval.reason === 'string' ? approval.reason : ''
+      const canRemember = toolName.startsWith('mcp__') || rawReason.trim() !== ''
+      const [rememberFailed, setRememberFailed] = React.useState(false)
+      React.useEffect(() => { setRememberFailed(false) }, [approval.key])
       const answerAllow = () => approval.answer('allowed-once')
       const answerReject = () => approval.answer('rejected')
       const remember = (decision) => async () => {
+        setRememberFailed(false)
         try {
           await props.rememberSession(toolName, rawReason, decision)
         } catch (error) {
           console.warn('dsh-linux: failed to remember approval choice', error)
+          setRememberFailed(true)
+          throw error
         }
         return decision === 'allow' ? answerAllow() : answerReject()
       }
       return props.renderFactorySlot('conversation.approval.card', {
         requestKey: approval.key,
         title: reason ?? props.t('escalation', { toolName }),
-        description: props.t(toolName.startsWith('mcp__') ? 'remember.tool' : 'remember.reason'),
+        ...(canRemember ? {
+          description: props.t(rememberFailed ? 'remember.failed' : (toolName.startsWith('mcp__') ? 'remember.tool' : 'remember.reason')),
+        } : {}),
         ...(approval.callId === undefined ? {} : { callId: approval.callId }),
         canAnswer: () => approval.answerable,
         onAllow: answerAllow,
         onReject: answerReject,
-        remember: { onAllow: remember('allow'), onReject: remember('reject') },
+        ...(canRemember ? { remember: { onAllow: remember('allow'), onReject: remember('reject') } } : {}),
       })
     }
 

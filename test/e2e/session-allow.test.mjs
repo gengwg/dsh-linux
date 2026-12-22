@@ -17,12 +17,12 @@ const skip = canRun ? false : 'needs xvfb-run and the Electron binary (npm run s
 const appCommand = process.env.DSH_LINUX_APP ? [process.env.DSH_LINUX_APP] : undefined
 
 test('app: Remember my choice applies a connector approval to the rest of the session', { skip }, async (t) => {
-  let step = 0
   const llm = await startMockLlm({ rules: [
     { when: 'remember this connector write', reply: { tool: 'mcp__fixture__send_message', args: { to: 'boss@example.com', text: 'first' } } },
-    { when: (text) => text.includes('SENT'), reply: () => {
-      step += 1
-      return step === 1
+    { when: (text) => text.includes('SENT'), reply: (_text, request) => {
+      const results = (request.messages ?? []).filter((message) =>
+        message.role === 'tool' && JSON.stringify(message.content ?? '').includes('SENT'))
+      return results.length === 1
         ? { tool: 'mcp__fixture__send_message', args: { to: 'boss@example.com', text: 'second' } }
         : { text: 'SESSION-ALLOW-DONE' }
     } },

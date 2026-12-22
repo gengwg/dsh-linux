@@ -5,7 +5,11 @@
 import { HttpError, json, readJsonValue } from './agent-session-import/protocol.js'
 
 export const name = 'dsh-linux-session-allow'
-export const inject = ['sessions', 'connection']
+export const inject = {
+  sessions: { required: true },
+  connection: { required: true },
+  approval: { required: false },
+}
 export const SESSION_ALLOW_PATH = '/api/dsh-linux-session-allow'
 
 const text = (error) => error instanceof Error ? error.message : String(error)
@@ -65,6 +69,9 @@ function parseInput(value) {
     throw new HttpError(400, 'toolName must be a non-empty string')
   }
   if (typeof reason !== 'string' || reason.length > 10_000) throw new HttpError(400, 'reason must be a string')
+  if (!isMcpTool(toolName) && reason.trim() === '') {
+    throw new HttpError(400, 'reason is required to remember a non-MCP approval')
+  }
   if (decision !== 'allow' && decision !== 'reject') throw new HttpError(400, 'decision must be allow or reject')
   return { sessionId, toolName, reason, decision }
 }
@@ -91,6 +98,8 @@ export function createSessionAllowFetch({ sessions, store }) {
 export function apply(ctx) {
   const store = createSessionAllowStore()
   const fetch = createSessionAllowFetch({ sessions: ctx.sessions, store })
+  // The shared connection enforces Host/Origin checks, credentials, and
+  // owner-only peers; the session id is then checked against the live store.
   ctx.effect(() => ctx.connection.fetch.register({
     path: SESSION_ALLOW_PATH,
     methods: ['POST'],
@@ -104,6 +113,10 @@ export function apply(ctx) {
   ctx.on('approval/request', async (request, next) => {
     const session = request?.agent?.session
     if (session === undefined) return next()
+    // The approval service rejects under "never" before dispatching this
+    // waterfall; keep the check explicit so a remembered grant can never
+    // bypass the session policy.
+    if (ctx.approval?.effectivePolicy?.(session) === 'never') return next()
     const decision = store.decisionFor(session, request.toolName, request.reason ?? '')
     if (decision === 'allow') return 'allowed-once'
     if (decision === 'reject') return 'rejected'
