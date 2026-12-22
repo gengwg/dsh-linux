@@ -352,3 +352,10 @@ test('the start authorization is never visible before its contents', async (t) =
   assert.ok(seen.length > 1, 'the shell never authorized the supervisor')
   assert.deepEqual([...new Set(seen)], ['eager'])
 })
+
+test('an authorization already in place is not overwritten', async (t) => {
+  const f = lifecycleFixture(t)
+  const beforeStart = () => writeFileSync(join(f.stateDir, 'host/lock/start'), 'another-host')
+  await assert.rejects(startHost(f.options('same', { beforeStart })))
+  assert.equal(existsSync(f.marker), false)
+})

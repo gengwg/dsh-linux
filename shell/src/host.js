@@ -183,7 +183,8 @@ async function authorize(stateDir, record, beforeStart) {
       // Renamed into place: the supervisor polls for this file and rejects an empty one.
       const temp = `${start}.${process.pid}.tmp`
       writeFileSync(temp, record.nonce, { mode: 0o600 })
-      renameSync(temp, start)
+      if (existsSync(start)) rmSync(temp)
+      else renameSync(temp, start)
     })().finally(() => preparations.delete(start))
     preparations.set(start, pending)
   }
