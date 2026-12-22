@@ -595,13 +595,14 @@ test('app: --oncall opens the shift session once, also from a second launch', { 
   const briefings = () => {
     if (!existsSync(log)) return 0
     // Poll while the mock appends; readJsonl would throw on the in-progress final line.
-    const lines = readFileSync(log, 'utf8').split('\n')
+    const text = readFileSync(log, 'utf8')
+    const lines = text.split('\n')
     const parsed = []
     for (let i = 0; i < lines.length; i += 1) {
       const line = lines[i]
       if (!line) continue
       try { parsed.push(JSON.parse(line)) } catch (error) {
-        if (i === lines.length - 1) continue // still-being-written final line
+        if (i === lines.length - 1 && !text.endsWith('\n')) continue // still-being-written final line
         throw error
       }
     }

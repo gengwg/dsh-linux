@@ -78,16 +78,16 @@ window.__ModuleLoader__.load({
         const groups = sidebarGroups()
         const list = snapshot()
         const current = currentId(list)
+        const archived = archivedSessions()
         let at = groups.findIndex(g => g.sessions.includes(current))
         if (at === -1) {
           const owner = current === undefined ? undefined : (ctx.workspaces.list.getSnapshot().items ?? []).find(item => item.sessionIds?.includes(current))
           if (owner !== undefined) at = groups.findIndex(g => g.workspace === owner.workspaceId)
-          else if (current !== undefined && list.byId[current]?.origin === undefined) at = groups.findIndex(g => !g.workspace)
+          else if (navigable(list.byId[current], current, archived)) at = groups.findIndex(g => !g.workspace)
         }
         if (at === -1) return false
         const target = groups[at + direction]
         if (target === undefined) return false
-        const archived = archivedSessions()
         const first = target.sessions.find(id => navigable(list.byId[id], current, archived))
         if (first !== undefined) {
           ctx.uiWorkspace.openSession(first)

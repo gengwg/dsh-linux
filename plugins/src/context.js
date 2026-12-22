@@ -351,7 +351,7 @@ export async function apply(ctx, config) {
           return
         }
         const previous = projectForks.get(agent)
-        if (previous) await previous()
+        if (previous) await previous().catch((error) => ctx.logger.warn('dsh-linux-context: previous project imports did not dispose cleanly: %s', error?.message ?? error))
         const found = discoverMcpServers(process.env, cwd).filter((server) => server.source === '.mcp.json')
         const selected = selectImports(found, settings.mcpImports, reserved)
         const forks = await start(agent.ctx, selected, control.signal)
