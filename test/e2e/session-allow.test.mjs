@@ -66,9 +66,27 @@ test('app: Remember my choice applies a connector approval to the rest of the se
     const labels = [...document.querySelectorAll('label')].filter((el) => el.innerText.includes('Remember my choice'))
     return labels.length === 1 && labels[0].querySelector('input[type="checkbox"]')?.checked === true
   })()`, { what: 'the remember checkbox to be checked' })
+  assert.ok(await page.evaluate(`(() => {
+    window.__approvalCards = new WeakSet()
+    window.__approvalCardCount = 0
+    const record = () => {
+      for (const card of document.querySelectorAll('[data-approval-key]')) {
+        if (window.__approvalCards.has(card)) continue
+        window.__approvalCards.add(card)
+        window.__approvalCardCount += 1
+      }
+    }
+    record()
+    window.__approvalObserver = new MutationObserver(record)
+    window.__approvalObserver.observe(document.body, { childList: true, subtree: true })
+    return window.__approvalCardCount === 1
+  })()`), 'one approval card should be open')
   assert.ok(await page.evaluate(clickExpr('Allow', { exact: true })))
   await page.waitFor('document.body.innerText.includes("SESSION-ALLOW-DONE")', { what: 'the final answer' })
-  assert.ok(!(await page.evaluate('!!document.querySelector("[data-approval-key]")')), 'no second approval card should appear')
+  assert.equal(await page.evaluate(`(() => {
+    window.__approvalObserver.disconnect()
+    return window.__approvalCardCount
+  })()`), 1, 'no second approval card should appear')
   const calls = readFileSync(fixtureLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
   assert.deepEqual(calls.map((call) => call.args.text), ['first', 'second'], 'the second call uses the remembered choice without another card')
 })
