@@ -4,7 +4,7 @@ Checked 2026-12-22 against the dsh-linux pin `@deepseek-ai/dsh@0.3.0-rc.4` (`run
 
 The question is whether NVIDIA NOCA (NVIDIA-Labs Open Computer Agent) can be used in dsh-linux, and whether we can write a DSH plugin for it.
 
-> **Implementation update (2026-12-22).** An opt-in adapter is now implemented (`plugins/src/noca.js`, disabled unless `settings.json` has `noca`), and it was verified end to end against a NOCA main build and a containerised X11 target. The platform limits below still apply to NOCA v0.0.1 and to machines without an X11 target; the adapter does not install NOCA. See [Implementation update](#implementation-update).
+> **Implementation update (2026-12-22).** An opt-in adapter is now implemented in the standalone [`dsh-noca`](https://github.com/gengwg/dsh-noca) package and loaded by dsh-linux (disabled unless `settings.json` has `noca`). It was verified end to end against a NOCA main build and a containerised X11 target. The platform limits below still apply to NOCA v0.0.1 and to machines without an X11 target; the adapter does not install NOCA. See [Implementation update](#implementation-update).
 
 ## Short answer
 
@@ -149,7 +149,7 @@ This table assesses listing NOCA itself as a curated plugin. The implemented ada
 
 ## Implementation update
 
-**What was built.** `plugins/src/noca.js` is an opt-in NOCA Lite adapter, registered by `bundle/cordis.patch.yml` only when `settings.json` has a valid `noca` object (absent or `enabled: false` leaves the row disabled). Settings live in `settings.cjs` (`nocaSettings`/`nocaConfig`); `noca` takes `sandbox` (required) and `command` (default `noca`; `~` expands). The plugin exposes:
+**What was built.** The standalone [`dsh-noca`](https://github.com/gengwg/dsh-noca) package is an opt-in NOCA Lite adapter, consumed by dsh-linux through `bundle/cordis.patch.yml` only when `settings.json` has a valid `noca` object (absent or `enabled: false` leaves the row disabled). Settings live in `settings.cjs` (`nocaSettings`/`nocaConfig`); `noca` takes `sandbox` (required) and `command` (default `noca`; `~` expands). The plugin exposes:
 
 | Tool | Effect |
 |------|--------|

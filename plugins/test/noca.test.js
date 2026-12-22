@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import settings from '../src/settings.cjs'
 import {
   apply, Config, decodeScreenshot, matchRoute, requestDecision, routeTable, runNoca, validateRequest, validLitePath,
-} from '../src/noca.js'
+} from 'dsh-noca'
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
 

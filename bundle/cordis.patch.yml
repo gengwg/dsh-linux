@@ -53,10 +53,11 @@
     - id: dsh-linux-connector-approvals
       name: dsh-linux-plugins/connector-approvals
 
-    # Optional NVIDIA NOCA Lite adapter. Off unless settings.json `noca` names
-    # a linked sandbox. Read routes run directly; mutating routes ask first.
+    # Optional NVIDIA NOCA Lite adapter from the dsh-noca package. Off unless
+    # settings.json `noca` names a linked sandbox. Read routes run directly;
+    # mutating routes ask first.
     - id: dsh-linux-noca
-      name: dsh-linux-plugins/noca
+      name: dsh-noca
       disabled: !!js "!process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/settings.cjs').nocaSettings()"
       config: !!js "process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/settings.cjs').nocaConfig()"
 
