@@ -107,6 +107,8 @@ export function makeHome({ profile = 'linux', bundles, patch = '[]', files = {} 
       DSH_HOME: dshHome,
       XDG_CONFIG_HOME: configHome,
       XDG_DATA_HOME: join(home, '.local/share'),
+      // Explicit, so a test that overrides HOME cannot reach the user's running host.
+      XDG_STATE_HOME: join(home, '.local/state'),
       MOCK_API_KEY: 'mock',
       ...extra,
       PATH: `${extra.PATH ?? process.env.PATH}:${vendorBin}:${dirname(vendorNode)}`,

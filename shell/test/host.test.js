@@ -238,6 +238,23 @@ test('ensure attaches the same host, reports stale identity, and prepares only a
   await stopHost(first, 100)
 })
 
+test('a shell from another config directory cannot attach to, and so cannot stop, a running host', async (t) => {
+  const f = lifecycleFixture(t)
+  const first = await startHost(f.options('same', { userData: '/config/a' }))
+  await assert.rejects(startHost(f.options('same', { userData: '/config/b' })), /belongs to .*\/config\/a/)
+  await assert.rejects(startHost(f.options('changed', { userData: '/config/b' })), /belongs to .*\/config\/a/, 'nor replace it as stale')
+  assert.equal(processIdentity(first.dsh.pid).startTime, first.dsh.startTime, 'the host keeps running')
+  assert.equal((await startHost(f.options('same', { userData: '/config/a' }))).attached, true, 'its own relaunch still attaches')
+  await stopHost(first, 100)
+})
+
+test('a host recorded before config directories were tracked still attaches', async (t) => {
+  const f = lifecycleFixture(t)
+  const first = await startHost(f.options())
+  assert.equal((await startHost(f.options('same', { userData: '/config/a' }))).attached, true)
+  await stopHost(first, 100)
+})
+
 test('racing ensures elect one supervisor and run beforeStart only for its winner', async (t) => {
   const f = lifecycleFixture(t)
   const [first, second] = await Promise.all([startHost(f.options()), startHost(f.options())])
