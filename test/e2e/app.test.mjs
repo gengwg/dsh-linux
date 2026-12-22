@@ -55,20 +55,23 @@ test('app: chat in a workspace, sandboxed command runs, connector write waits fo
       execFileSync('xdotool', ['key', 'Return'], { env: displayEnv })
     } else {
       const inspector = await app.attachInspector()
-      assert.ok(await inspector.evaluate(`(() => {
-        const { Menu } = require('electron')
-        const find = (menu) => {
-          for (const item of menu.items) {
-            if (item.label === 'Keys and connectors…') return item
-            if (item.submenu) { const found = find(item.submenu); if (found) return found }
+      try {
+        assert.ok(await inspector.evaluate(`(() => {
+          const { Menu } = require('electron')
+          const find = (menu) => {
+            for (const item of menu.items) {
+              if (item.label === 'Keys and connectors…') return item
+              if (item.submenu) { const found = find(item.submenu); if (found) return found }
+            }
           }
-        }
-        const item = find(Menu.getApplicationMenu())
-        if (!item) return false
-        item.click()
-        return true
-      })()`))
-      inspector.close()
+          const item = find(Menu.getApplicationMenu())
+          if (!item) return false
+          item.click()
+          return true
+        })()`))
+      } finally {
+        inspector.close()
+      }
     }
     const setup = await app.attach((u) => u.endsWith('/ui/setup.html'))
     await setup.waitFor(`[...document.querySelectorAll('#mcp input')].some((box) => box.dataset.name === 'fixture')`, { what: 'the project MCP import offered through Keys and connectors' })
@@ -94,7 +97,8 @@ test('app: chat in a workspace, sandboxed command runs, connector write waits fo
     }
     assert.ok(Array.isArray(saved?.mcpImports), `settings after setup: ${JSON.stringify(saved)}${lastError ? ` (${lastError.message})` : ''}`)
     const setupError = await setup.evaluate(`document.getElementById('error').textContent`).catch((error) => `setup inspect failed: ${error.message}`)
-    const normalizeImports = (imports) => imports.map((entry) => ({ ...entry, ...(typeof entry.cwd === 'string' ? { cwd: realpathSync(entry.cwd) } : {}) }))
+    const realOrRaw = (path) => { try { return realpathSync(path) } catch { return path } }
+    const normalizeImports = (imports) => imports.map((entry) => ({ ...entry, ...(typeof entry.cwd === 'string' ? { cwd: realOrRaw(entry.cwd) } : {}) }))
     assert.deepEqual(normalizeImports(saved.mcpImports), normalizeImports(await approveImports(h, ['fixture'], join(h.home, 'proj'))), `${setupError}\n${app.output().slice(-4000)}`)
     await app.kill()
     app = await launchApp({ env, command: appCommand, persistentDisplay: !!appCommand })
