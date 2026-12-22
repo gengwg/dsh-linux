@@ -92,6 +92,23 @@ test('provider error classification patch completes a partially applied runtime'
   assert.equal(classifyPiAiError('403: Request blocked by content filter', 403), 'INVALID_REQUEST')
 })
 
+test('provider error classification patch upgrades a runtime holding its previous version', (t) => {
+  const runtime = stage(t)
+  const pristine = snapshot(runtime)
+  patchProviderErrorClassification(runtime)
+  const current = snapshot(runtime)
+  for (const [file, [edit]] of Object.entries(PROVIDER_ERROR_CLASSIFICATION_EDITS)) {
+    assert.notEqual(edit.previous[0], edit.after)
+    writeFileSync(join(runtime, PACKAGE, file), pristine[file].replace(edit.before, edit.previous[0]))
+  }
+  patchProviderErrorClassification(runtime)
+  assert.deepEqual(snapshot(runtime), current)
+
+  const [edit] = PROVIDER_ERROR_CLASSIFICATION_EDITS['src/stream.ts']
+  writeFileSync(join(runtime, PACKAGE, 'src/stream.ts'), pristine['src/stream.ts'].replace(edit.before, `${edit.before}\n${edit.previous[0]}`))
+  assert.throws(() => patchProviderErrorClassification(runtime), /anchor matched 2 times/)
+})
+
 test('provider error classification patch allows unrelated upstream drift when anchors match', (t) => {
   const runtime = stage(t)
   const changed = join(runtime, PACKAGE, 'src/stream.ts')
