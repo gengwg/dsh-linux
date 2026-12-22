@@ -426,7 +426,12 @@ function nocaCommand(value, env) {
   const raw = value.trim()
   if (!raw || raw.includes('\0')) return undefined
   const home = env.HOME || homedir()
-  return raw === '~' ? home : raw.startsWith('~/') ? join(home, raw.slice(2)) : raw
+  let expanded = raw
+  if (raw === '~') expanded = home
+  else if (raw.startsWith('~/')) expanded = join(home, raw.slice(2))
+  // Bare names resolve via PATH; every other path must be absolute.
+  if (!expanded.includes('/') && !expanded.includes('\\')) return expanded
+  return isAbsolute(expanded) ? expanded : undefined
 }
 
 /**

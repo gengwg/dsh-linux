@@ -66,7 +66,7 @@ test('noca tools reach the model, views become images, read routes run, mutation
     { when: 'WORKDIR-OK', reply: { text: 'NOCA-READ-DONE' } },
     { when: 'run a command', reply: { tool: 'noca_request', args: { service: 'terminal', method: 'POST', path: '/command/execute', body: { command: 'touch /tmp/should-not-run', timeout: 15 } } } },
     { when: 'end the session', reply: { tool: 'noca_session', args: { action: 'terminate' } } },
-    { when: (text) => /approval|approve|requires user|prompt/i.test(text), reply: { text: 'NOCA-HELD' } },
+    { when: (text) => /requires approval, but no approval channel is available|APPROVAL_UNAVAILABLE/.test(text), reply: { text: 'NOCA-HELD' } },
   ] })
   try {
     writeFileSync(join(h.dir, 'cordis.patch.yml'), modelPatch(llm.url))
@@ -92,13 +92,19 @@ test('noca tools reach the model, views become images, read routes run, mutation
     const after = readLog(fake.calls).map((args) => args.join(' '))
     assert.ok(!after.some((call) => call.includes('/command/execute')), 'a mutating request reached NOCA without approval')
     const heldRequest = readLog(llmLog).filter((request) => JSON.stringify(request).includes('noca_request')).at(-1)
-    assert.match(JSON.stringify(heldRequest), /approval/i, 'the model did not see the approval refusal')
+    const heldJson = JSON.stringify(heldRequest)
+    assert.match(heldJson, /\/command\/execute/, 'the model did not request the mutating route')
+    assert.match(heldJson, /requires approval, but no approval channel is available/, 'the model did not see the approval refusal')
 
     const third = await runDsh(h, ['end the session'], { cwd: join(h.home, 'proj'), env, timeoutMs: 180000 })
     assert.equal(third.code, 0, third.stderr)
     assert.match(third.stdout, /NOCA-HELD/)
     const afterTerminate = readLog(fake.calls).map((args) => args.join(' '))
     assert.ok(!afterTerminate.some((call) => call.startsWith('task session terminate')), 'session termination reached NOCA without approval')
+    const terminateRequest = readLog(llmLog).filter((request) => JSON.stringify(request).includes('noca_session')).at(-1)
+    const terminateJson = JSON.stringify(terminateRequest)
+    assert.match(terminateJson, /terminate/, 'the model did not request session termination')
+    assert.match(terminateJson, /requires approval, but no approval channel is available/, 'the model did not see the termination refusal')
   } finally {
     await llm.close()
     h.cleanup()

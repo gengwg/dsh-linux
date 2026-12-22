@@ -120,6 +120,12 @@ test('noca settings are opt-in and validated', () => {
     assert.deepEqual(settings.nocaSettings(env), { sandbox: 'cua-1', command: join(home, 'bin/noca') })
     writeFileSync(file, JSON.stringify({ noca: { sandbox: 'cua-1', command: '/opt/noca' } }))
     assert.deepEqual(settings.nocaSettings(env), { sandbox: 'cua-1', command: '/opt/noca' })
+    writeFileSync(file, JSON.stringify({ noca: { sandbox: 'cua-1', command: 'noca' } }))
+    assert.deepEqual(settings.nocaSettings(env), { sandbox: 'cua-1', command: 'noca' })
+    for (const command of ['./noca', 'bin/noca', '..\\noca']) {
+      writeFileSync(file, JSON.stringify({ noca: { sandbox: 'cua-1', command } }))
+      assert.equal(settings.nocaSettings(env), undefined, command)
+    }
   } finally { rmSync(home, { recursive: true, force: true }) }
 })
 
@@ -131,6 +137,7 @@ test('route table uses NOCA mutating flags and parameterized routes', () => {
   assert.equal(validLitePath('/file/a?b'), false)
   assert.equal(validLitePath('/file/../b'), false)
   assert.equal(validLitePath('/file/b'), true)
+  assert.equal(validLitePath(`/${'a'.repeat(1024)}`), false)
   assert.throws(() => routeTable({ tools: [{}] }), /invalid route/)
 })
 
@@ -175,6 +182,15 @@ test('requestDecision allows only catalog non-mutating routes; unknown and unrea
     { name: 'things.special', service: 'browser', method: 'GET', path: '/things/special', mutating: true, available: true, description: 'special' },
   ] })
   assert.equal(requestDecision({ service: 'browser', method: 'GET', path: '/things/special' }, { routes: overlap, sandbox: 'cua-1' }).action, 'ask')
+  const hugeReason = requestDecision({
+    service: 'browser',
+    method: 'GET',
+    path: `/${'a'.repeat(1023)}`,
+    params: [`a=${'x'.repeat(8000)}`, `b=${'x'.repeat(8000)}`],
+    body: 'x'.repeat(65534),
+  }, { routes, sandbox: 'cua-1' }).reason
+  assert.ok(hugeReason.length <= 10_000, `approval reason is ${hugeReason.length} characters`)
+  assert.match(hugeReason, /request=sha256:[a-f0-9]{64}/)
   assert.equal(requestDecision({ service: 'computer', method: 'GET', path: '/bad path' }, { routes, sandbox: 'cua-1' }).action, 'deny')
 })
 

@@ -25,6 +25,7 @@ const MAX_ARG_BYTES = 64 * 1024
 const MAX_PARAMS = 64
 const MAX_PARAM_BYTES = 16 * 1024
 const PREVIEW_SIDE_CHARS = 2000
+const MAX_PATH_CHARS = 1024
 const IMAGE_MEDIA_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif']
 const VIEW_TIMEOUT_MS = 120000
 const CATALOG_TTL_MS = 60_000
@@ -55,6 +56,7 @@ const IMAGE_SCHEMA = {
 /** A NOCA Lite route path has no query, fragment, escapes, traversal, or control characters. */
 export function validLitePath(path) {
   return typeof path === 'string' && path.startsWith('/') && !path.includes('//')
+    && path.length <= MAX_PATH_CHARS
     && /^[A-Za-z0-9/_.:-]+$/.test(path)
     && !path.split('/').some((part) => part === '.' || part === '..')
 }
@@ -142,7 +144,8 @@ export function validateRequest(args) {
 /** One compact line for an approval prompt: query and a head/tail body preview. */
 export function requestPreview(args) {
   const bits = []
-  if (Array.isArray(args.params) && args.params.length > 0) bits.push(`params=${args.params.join('&')}`)
+  // Keep the full approval reason within session-allow's 10,000-character key limit.
+  if (Array.isArray(args.params) && args.params.length > 0) bits.push(`params=${previewText(args.params.join('&'))}`)
   if (args.body !== undefined) bits.push(`body=${previewText(JSON.stringify(args.body))}`)
   return bits.join(' ')
 }
@@ -390,9 +393,11 @@ export function apply(ctx, config) {
       if (args.timeout !== undefined) argv.push('--timeout', String(args.timeout))
       argv.push('-o', 'json')
       const serviceTimeout = args.timeout ?? 60
+      // NOCA adds a 30s exec margin; allow the service timeout plus that slack, capped at 15 minutes.
+      const waitMs = Math.min((serviceTimeout + 30) * 1000, 15 * 60 * 1000)
       const result = await run(argv, {
         signal: exec.signal,
-        timeoutMs: Math.max(config.timeoutMs, (serviceTimeout + 30) * 1000),
+        timeoutMs: Math.max(config.timeoutMs, waitMs),
       })
       if (result.exitCode !== 0) throw nocaFailure(result, `${args.service} ${args.method} ${args.path}`, command)
       return boundOutput(parseNocaJson(result, `${args.service} ${args.method} ${args.path}`, command), config.maxOutputChars)
