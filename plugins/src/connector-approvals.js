@@ -20,10 +20,12 @@ export const GRAFANA_READ_TOOLS = [
   'render_grafana_app', 'suggest_loki_alloy_label_config', 'user_info', 'validate_provisioning_file',
 ].map((tool) => `mcp__grafana__${tool}`)
 
-function grafanaJqIsRead(value, depth = 0) {
-  // Only bounded object projections with literal keys and dot-path values.
-  // One nested object level inside the outer object is enough for metadata/resourceVersion shapes;
-  // pipes, functions, environment access and recursive expressions stay out.
+// Only bounded object projections with literal keys and dot-path values.
+// One nested object level inside the outer object is enough for metadata/resourceVersion shapes;
+// pipes, functions, environment access and recursive expressions stay out.
+// Quoted keys and shorthand entries ({id} means {id: .id}) are opt-in because
+// Grafana's jq wrapper predates them, while glab's accepts both.
+function jqProjectionIsRead(value, { quotedKeys = false, shorthand = false } = {}, depth = 0) {
   if (typeof value !== 'string' || value.length > 2000) return false
   const text = value.trim()
   if (depth > 1 || !text.startsWith('{') || !text.endsWith('}')) return false
@@ -41,12 +43,17 @@ function grafanaJqIsRead(value, depth = 0) {
     if (nested < 0) return false
   }
   if (nested !== 0) return false
-  return entries.every((entry) => {
+  return entries.every((rawEntry) => {
+    const entry = rawEntry.trim()
     const colon = entry.indexOf(':')
-    if (colon < 1 || !/^[a-z_][a-z0-9_]*$/i.test(entry.slice(0, colon).trim())) return false
+    const key = (colon === -1 ? entry : entry.slice(0, colon)).trim()
+    const bareKey = /^[a-z_][a-z0-9_]*$/i.test(key)
+    const quotedKey = quotedKeys && /^"[a-z_][a-z0-9_]*"$/i.test(key)
+    if (!bareKey && !quotedKey) return false
+    if (colon === -1) return shorthand
     const entryValue = entry.slice(colon + 1).trim()
     if (/^\.[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)*$/i.test(entryValue)) return true
-    return grafanaJqIsRead(entryValue, depth + 1)
+    return jqProjectionIsRead(entryValue, { quotedKeys, shorthand }, depth + 1)
   })
 }
 
@@ -56,7 +63,7 @@ function grafanaApiArgumentsAreReads(exec) {
   if (Object.keys(args).some((key) => !['endpoint', 'method', 'jq'].includes(key))) return false
   if (args.method !== undefined && args.method !== 'GET') return false
   if (typeof args.endpoint !== 'string') return false
-  if (args.jq !== undefined && !grafanaJqIsRead(args.jq)) return false
+  if (args.jq !== undefined && !jqProjectionIsRead(args.jq)) return false
   const isSlo = args.endpoint === '/api/v1/slos'
     || /^\/api\/plugins\/grafana-slo-app\/resources\/v1\/slo\/[a-z0-9_-]{1,255}$/i.test(args.endpoint)
   const isAlertRule = /^\/apis\/rules\.alerting\.grafana\.app\/v0alpha1\/namespaces\/[a-z0-9_-]{1,255}\/alertrules(?:\/[a-z0-9_-]{1,255})?$/i.test(args.endpoint)
@@ -96,7 +103,7 @@ export const GLAB_READ_TOOLS = [
 // Positionals are accepted only for commands that need an ID, repository or
 // query. Flags use their exact MCP (snake_case) names, with a small common set
 // and command-specific filters; every other name or argument asks.
-const GLAB_READ_FLAGS = new Set(['repo', 'output', 'page', 'per_page', 'limit', 'offset'])
+const GLAB_READ_FLAGS = new Set(['repo', 'output', 'page', 'per_page', 'limit', 'offset', 'jq'])
 const GLAB_EXTRA_READ_FLAGS = {
   glab_mr_list: new Set(['state', 'search', 'sort', 'order', 'author', 'assignee', 'label', 'milestone', 'draft', 'source_branch', 'target_branch']),
   glab_issue_list: new Set(['state', 'search', 'sort', 'order', 'author', 'assignee', 'label', 'milestone', 'draft', 'source_branch', 'target_branch']),
@@ -113,8 +120,9 @@ const GLAB_UNSAFE_TEXT = /[\u0000-\u001f\u007f]/
 // The MCP envelope is generic, so positional cardinality, required flags and
 // flag relationships come from each Cobra command. New commands do not inherit
 // the older shared flag set: a read flag on one command may not exist on another.
-// `jq` is not a read flag here: an arbitrary filter can consume the host's CPU
-// and memory, so it asks for approval like any other unreviewed argument.
+// `jq` passes only as a bounded pure-projection object (the Grafana grammar
+// plus quoted and shorthand keys): an arbitrary filter can consume the host's
+// CPU and memory, so anything else asks for approval.
 // `glab mcp serve` runs each command as an argv list, not through a shell, so
 // free-text values such as branch names are not shell-expanded.
 const GLAB_STRICT_READ_SCHEMAS = {
@@ -226,6 +234,7 @@ function glabStrictArgumentsAreReads(exec, tool) {
 
 function glabFlagValueIsRead(flag, value) {
   if (flag === 'output') return value === 'json' || value === 'text'
+  if (flag === 'jq') return jqProjectionIsRead(value, { quotedKeys: true, shorthand: true })
   if (flag === 'repo') return glabRepoIsRead(value)
   if (['page', 'per_page', 'limit', 'offset'].includes(flag)) return Number.isSafeInteger(value) && value >= 0 && (flag !== 'per_page' || value <= 100)
   if (flag === 'draft') return typeof value === 'boolean'
