@@ -11,9 +11,10 @@ export const inject = {
   approval: { required: false },
 }
 export const SESSION_ALLOW_PATH = '/api/dsh-linux-session-allow'
+export const MCP_TOOL_PREFIX = 'mcp__'
 
 const text = (error) => error instanceof Error ? error.message : String(error)
-const isMcpTool = (toolName) => toolName.startsWith('mcp__')
+const isMcpTool = (toolName) => toolName.startsWith(MCP_TOOL_PREFIX)
 
 /** Key one decision; connector tool names are the scope, other tools include the ask reason. */
 export function grantKey(toolName, reason) {
@@ -98,6 +99,9 @@ export function createSessionAllowFetch({ sessions, store }) {
 export function apply(ctx) {
   const store = createSessionAllowStore()
   const fetch = createSessionAllowFetch({ sessions: ctx.sessions, store })
+  if (ctx.approval === undefined) {
+    ctx.logger?.warn?.('dsh-linux session allow: approval service unavailable; remembered grants disabled')
+  }
   // The shared connection enforces Host/Origin checks, credentials, and
   // owner-only peers; the session id is then checked against the live store.
   ctx.effect(() => ctx.connection.fetch.register({
@@ -113,11 +117,12 @@ export function apply(ctx) {
   ctx.on('approval/request', async (request, next) => {
     const session = request?.agent?.session
     if (session === undefined) return next()
+    if (ctx.approval === undefined) return next()
     // Fail closed: only the approval service's "ask" policy may resolve a
     // remembered grant without showing the card. The service already rejects
     // "never" before dispatching this waterfall, but keep this check correct
     // on its own if the listener is ever reached another way.
-    if (ctx.approval?.effectivePolicy?.(session) !== 'ask') return next()
+    if (ctx.approval.effectivePolicy?.(session) !== 'ask') return next()
     const decision = store.decisionFor(session, request.toolName, request.reason ?? '')
     if (decision === 'allow') return 'allowed-once'
     if (decision === 'reject') return 'rejected'

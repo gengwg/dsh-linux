@@ -1590,13 +1590,20 @@ window.__ModuleLoader__.load({
 
     const selectApproval = (pendingInteraction) =>
       pendingInteraction?.kind === 'approval' && typeof pendingInteraction.answer === 'function' ? pendingInteraction : null
+    // Mirrors isMcpTool in plugins/src/session-allow.js; the browser bundle
+    // cannot import the host module.
+    const isMcpToolName = (toolName) => toolName.startsWith('mcp__')
+    const canRememberApproval = (toolName, reason) => isMcpToolName(toolName) || reason.trim() !== ''
+    const rememberDescriptionKey = (toolName, failed) => failed
+      ? 'remember.failed'
+      : (isMcpToolName(toolName) ? 'remember.tool' : 'remember.reason')
 
     function SessionApprovalPanel(props) {
       const approval = props.matched
       const reason = approval.displayReason === undefined ? approval.reason : props.resolveText(approval.displayReason)
       const toolName = typeof approval.toolName === 'string' ? approval.toolName : ''
       const rawReason = typeof approval.reason === 'string' ? approval.reason : ''
-      const canRemember = toolName.startsWith('mcp__') || rawReason.trim() !== ''
+      const canRemember = canRememberApproval(toolName, rawReason)
       const [rememberFailed, setRememberFailed] = React.useState(false)
       React.useEffect(() => { setRememberFailed(false) }, [approval.key])
       const answerAllow = () => approval.answer('allowed-once')
@@ -1616,7 +1623,7 @@ window.__ModuleLoader__.load({
         requestKey: approval.key,
         title: reason ?? props.t('escalation', { toolName }),
         ...(canRemember ? {
-          description: props.t(rememberFailed ? 'remember.failed' : (toolName.startsWith('mcp__') ? 'remember.tool' : 'remember.reason')),
+          description: props.t(rememberDescriptionKey(toolName, rememberFailed)),
         } : {}),
         ...(approval.callId === undefined ? {} : { callId: approval.callId }),
         canAnswer: () => approval.answerable,
@@ -1831,6 +1838,8 @@ window.__ModuleLoader__.load({
       _selectApproval: selectApproval,
       _SessionApprovalPanel: SessionApprovalPanel,
       _createSessionAllowApi: createSessionAllowApi,
+      _canRememberApproval: canRememberApproval,
+      _rememberDescriptionKey: rememberDescriptionKey,
     }
   },
 })

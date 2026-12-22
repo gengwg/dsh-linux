@@ -63,6 +63,7 @@ test('app: Remember my choice applies a connector approval to the rest of the se
   })()`), 'the remember checkbox should check')
   assert.ok(await page.evaluate(clickExpr('Allow', { exact: true })))
   await page.waitFor('document.body.innerText.includes("SESSION-ALLOW-DONE")', { what: 'the final answer' })
+  assert.ok(!(await page.evaluate('!!document.querySelector("[data-approval-key]")')), 'no second approval card should appear')
   const calls = readFileSync(fixtureLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
   assert.deepEqual(calls.map((call) => call.args.text), ['first', 'second'], 'the second call uses the remembered choice without another card')
 })
