@@ -1,5 +1,6 @@
 import { homedir } from 'node:os'
 import { listClaudeSessions, readClaudeSession } from './claude-code.js'
+import { listCodexSessions, readCodexSession } from './codex.js'
 import { listOpenCodeSessions, readOpenCodeSession } from './opencode.js'
 
 const errorText = (error) => error instanceof Error ? error.message : String(error)
@@ -18,6 +19,11 @@ export async function discoverSessions({ env = process.env, limit = 50, exec } =
     sessions.push(...await listOpenCodeSessions({ env, limit, exec }))
   } catch (error) {
     errors.push({ source: 'opencode', error: errorText(error) })
+  }
+  try {
+    sessions.push(...await listCodexSessions({ home: homeOf(env), configDir: env.CODEX_HOME, limit }))
+  } catch (error) {
+    errors.push({ source: 'codex', error: errorText(error) })
   }
   return { sessions: sessions.sort((a, b) => b.updatedAt - a.updatedAt), errors }
 }
@@ -46,5 +52,6 @@ export async function resolveSelections({ env = process.env, selections, exec } 
 export async function loadConversation({ env = process.env, selection, exec } = {}) {
   if (selection.source === 'claude-code') return readClaudeSession({ home: homeOf(env), configDir: env.CLAUDE_CONFIG_DIR, id: selection.id })
   if (selection.source === 'opencode') return readOpenCodeSession({ env, id: selection.id, exec })
+  if (selection.source === 'codex') return readCodexSession({ home: homeOf(env), configDir: env.CODEX_HOME, id: selection.id })
   throw new Error(`unsupported session source: ${selection.source}`)
 }

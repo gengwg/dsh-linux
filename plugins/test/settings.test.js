@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { detectProvider, writeSettings, readSettings, llmProviders, defaultModel, DEFAULT_MODEL, settingsPath, oncallSettings, DEFAULT_COMPACTION_SETTINGS, compactionSettings, writeCompactionSettings } from '../src/settings.js'
+import { PROVIDERS, detectProvider, writeSettings, readSettings, llmProviders, defaultModel, DEFAULT_MODEL, settingsPath, oncallSettings, DEFAULT_COMPACTION_SETTINGS, compactionSettings, writeCompactionSettings } from '../src/settings.js'
 import settings from '../src/settings.cjs'
 
 const { validateCompactionSettings, compactionSettingsStatus, acquireSettingsLock } = settings
@@ -18,10 +18,29 @@ function captureWarnings(run) {
 test('a pasted key picks its provider by prefix', () => {
   assert.equal(detectProvider('sk-or-v1-abcdef0123456789').id, 'openrouter')
   assert.equal(detectProvider('sk-ant-api03-abcdef0123').id, 'anthropic')
+  for (const key of ['sk-proj-abcdef0123456789', 'sk-svcacct-abcdef0123456789', 'sk-admin-abcdef0123456789']) {
+    assert.equal(detectProvider(key).id, 'openai', key)
+  }
   assert.equal(detectProvider('sk-0123456789abcdef').id, 'deepseek')
   assert.equal(detectProvider('  sk-0123456789abcdef \n').id, 'deepseek')
   assert.equal(detectProvider('hello'), undefined)
   assert.equal(detectProvider('sk-short'), undefined)
+})
+
+test('OpenAI keys route through pi-ai and default to its current model', () => {
+  const openai = PROVIDERS.find((p) => p.id === 'openai')
+  assert.equal(openai.label, 'OpenAI')
+  assert.equal(openai.credential, 'OPENAI_API_KEY')
+  assert.deepEqual(openai.route, { openai: { apiKeyEnv: 'OPENAI_API_KEY' } })
+  assert.deepEqual(openai.defaultModel, { provider: 'openai', model: 'gpt-6.3-astra' })
+  const home = mkdtempSync(join(tmpdir(), 'settings-openai-'))
+  const env = { HOME: home, XDG_CONFIG_HOME: join(home, '.config') }
+  try {
+    writeSettings({ providers: ['openai'] }, env)
+    assert.deepEqual(llmProviders(env), { openai: { apiKeyEnv: 'OPENAI_API_KEY' } })
+    writeSettings({ defaultModel: openai.defaultModel }, env)
+    assert.deepEqual(defaultModel(env), openai.defaultModel)
+  } finally { rmSync(home, { recursive: true, force: true }) }
 })
 
 test('settings drive routes and the default model; private file mode', () => {

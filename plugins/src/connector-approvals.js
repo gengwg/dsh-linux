@@ -350,6 +350,8 @@ export const Config = z.object({
     .description('How much of the call arguments the approval reason shows.'),
   chromeJavascript: z.boolean().default(false)
     .description('When true, Claude in Chrome JavaScript asks instead of being denied; it never passes silently.'),
+  browserJavascript: z.boolean().default(false)
+    .description('When true, Playwright browser JavaScript asks instead of being denied; it never passes silently.'),
 })
 
 // Narrow on purpose: a word like resolve names writes too (resolve a review
@@ -420,6 +422,39 @@ const CHROME_JAVASCRIPT_REASON = 'Claude in Chrome JavaScript is disabled by dsh
 const CHROME_READ_TOOLS = new Set(['read_page', 'find', 'get_page_text', 'list_connected_browsers'])
 const CHROME_JAVASCRIPT_TOOLS = new Set(['javascript_tool', 'browser_repl', 'shortcuts_execute'])
 
+// The optional upstream browser-use provider drives a real Chromium through
+// Playwright MCP. Its tools are per-Session, but a page instruction can still
+// steer navigation, clicks, uploads or saved files, so reads pass, other
+// actions ask, and arbitrary JavaScript/code runs are denied by default.
+const BROWSER_SERVER = 'playwright-mcp'
+const BROWSER_JAVASCRIPT_REASON = 'Playwright browser JavaScript is disabled by dsh-linux policy'
+const BROWSER_JAVASCRIPT_TOOLS = new Set(['browser_evaluate', 'browser_run_code_unsafe'])
+// Two tiers: BROWSER_READ_TOOLS pass, while BROWSER_FILE_RESULT_TOOLS pass only
+// without a filename (a filename turns the read into a local file write and asks).
+const BROWSER_READ_TOOLS = new Set([
+  'browser_snapshot', 'browser_find', 'browser_console_messages',
+  'browser_network_requests', 'browser_network_request', 'browser_wait_for',
+])
+const BROWSER_FILE_RESULT_TOOLS = new Set([
+  'browser_snapshot', 'browser_console_messages', 'browser_network_requests',
+  'browser_network_request', 'browser_take_screenshot',
+])
+
+const savesToFile = (args) => args?.filename !== undefined && args.filename !== null && args.filename !== ''
+
+function decideBrowser(tool, args, config) {
+  if (BROWSER_JAVASCRIPT_TOOLS.has(tool)) {
+    return config.browserJavascript ? { action: 'ask' } : { action: 'deny', reason: BROWSER_JAVASCRIPT_REASON }
+  }
+  if (tool === 'browser_take_screenshot') return savesToFile(args) ? { action: 'ask' } : { action: 'pass' }
+  if (tool === 'browser_tabs') return args?.action === 'list' ? { action: 'pass' } : { action: 'ask' }
+  if (BROWSER_READ_TOOLS.has(tool)) {
+    return BROWSER_FILE_RESULT_TOOLS.has(tool) && savesToFile(args) ? { action: 'ask' } : { action: 'pass' }
+  }
+  // Navigation, clicks, typing, uploads, dialogs and future tools ask.
+  return { action: 'ask' }
+}
+
 /**
  * Classify one Claude in Chrome call by its bare tool name and arguments.
  * `config.chromeJavascript` only softens JavaScript from deny to ask. Batches
@@ -466,6 +501,12 @@ export function decide(exec, config) {
     const verdict = decideChrome(parsed.tool, exec.arguments, config)
     // Mandatory denials always precede an operator's ask override. Ask overrides
     // can only strengthen a pass or keep an existing ask, with its summary.
+    if (verdict.action === 'deny') return verdict
+    if (config.askTools.includes(exec.name)) return { ...verdict, action: 'ask', parsed }
+    return verdict.action === 'ask' ? { ...verdict, parsed } : verdict
+  }
+  if (matchesServer(exec.name, BROWSER_SERVER)) {
+    const verdict = decideBrowser(parsed.tool, exec.arguments, config)
     if (verdict.action === 'deny') return verdict
     if (config.askTools.includes(exec.name)) return { ...verdict, action: 'ask', parsed }
     return verdict.action === 'ask' ? { ...verdict, parsed } : verdict

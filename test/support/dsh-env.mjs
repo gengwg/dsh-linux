@@ -23,6 +23,12 @@ export const vendorGrafana = process.env.DSH_LINUX_MCP_GRAFANA_BIN ?? join(repo,
 export const vendorBin = process.env.DSH_LINUX_BIN ?? join(repo, 'vendor', arch, 'bin')
 
 export const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux-bundle', '@deepseek-ai/dsh-experimental-session-titles-bundle', '@deepseek-ai/dsh-experimental-session-search']
+export const HEADLESS_E2E_BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-headless', 'dsh-linux-bundle', '@deepseek-ai/dsh-experimental-forge-bundle']
+/** Read a JSONL log; a missing log is an error rather than an empty list. */
+export function readJsonl(path) {
+  if (!existsSync(path)) throw new Error(`expected JSONL log not found: ${path}`)
+  return readFileSync(path, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse)
+}
 export const have = (b) => spawnSync('sh', ['-c', 'command -v "$1"', 'sh', b]).status === 0
 const canRun = have('xvfb-run') && (!!process.env.DSH_LINUX_APP || existsSync(join(repo, 'shell/node_modules/electron/dist/electron')))
 export const skip = canRun ? false : 'needs xvfb-run and the Electron binary (npm run setup)'
@@ -152,6 +158,11 @@ export function fakeSsh(home) {
   mkdirSync(dir, { recursive: true })
   writeFileSync(join(dir, 'ssh'), `#!${process.execPath}\nrequire('node:fs').appendFileSync(${JSON.stringify(join(home, 'ssh.jsonl'))}, JSON.stringify(process.argv.slice(2)) + '\\n')\nconsole.log('SSH-OUT-CANARY up 3 days')\n`, { mode: 0o755 })
   return dir
+}
+
+/** The runtime copy's session-import event helpers, so tests do not hard-code the module path twice. */
+export async function loadAgentSessionEvents() {
+  return import(join(runtimeDir, 'node_modules/dsh-linux-plugins/src/agent-session-import/events.js'))
 }
 
 /** Settings entries approving MCP imports exactly as discovered in this home; cwd defaults to the app's launch directory. */

@@ -239,3 +239,141 @@ test('an installed official connector keeps its server name; the import of the s
     assert.deepEqual([...installedConnectorServers('')], [])
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
+
+function codexHome(toml) {
+  const home = mkdtempSync(join(tmpdir(), 'ctx-codex-'))
+  mkdirSync(join(home, '.codex'), { recursive: true })
+  writeFileSync(join(home, '.codex/config.toml'), toml)
+  return { home, env: { HOME: home, XDG_CONFIG_HOME: join(home, '.config') }, cleanup: () => rmSync(home, { recursive: true, force: true }) }
+}
+
+test('discovers Codex user-level stdio and remote MCP servers with env, headers and disabled state', () => {
+  const f = codexHome(`
+[mcp_servers.docs]
+command = "node"
+args = ["server.js", "--flag"]
+env = { API_KEY = "test-key", MODE = "fast" }
+cwd = "/tmp/docs-server"
+
+[mcp_servers.remote]
+url = "https://mcp.example.com/mcp"
+http_headers = { "X-Static" = "one", "Authorization" = "Bearer static", "X-Override" = "static" }
+env_http_headers = { "X-Env" = "MCP_TEST_TOKEN", "x-override" = "MCP_TEST_OVERRIDE", "X-Missing" = "MCP_TEST_UNSET" }
+bearer_token_env_var = "MCP_TEST_BEARER"
+
+[mcp_servers.off]
+command = "node"
+args = ["off.js"]
+enabled = false
+
+[mcp_servers.remote-off]
+url = "https://off.example.com/mcp"
+enabled = false
+
+[mcp_servers.broken]
+args = ["no-command"]
+
+[mcp_servers.badtype]
+command = "node"
+args = "not-a-list"
+`)
+  try {
+    const env = { ...f.env, MCP_TEST_TOKEN: 'env-token', MCP_TEST_OVERRIDE: 'from-env', MCP_TEST_BEARER: 'bearer-token' }
+    const found = discoverMcpServers(env, f.home)
+    const byName = Object.fromEntries(found.map((s) => [s.name, s]))
+    assert.deepEqual(byName.docs.config, { transport: 'stdio', command: 'node', args: ['server.js', '--flag'], env: { API_KEY: 'test-key', MODE: 'fast' }, cwd: '/tmp/docs-server' })
+    assert.equal(byName.docs.source, '~/.codex/config.toml')
+    assert.equal(byName.docs.disabled, false)
+    assert.deepEqual(byName.remote.config, {
+      transport: 'streamable-http',
+      url: 'https://mcp.example.com/mcp',
+      headers: { 'X-Static': 'one', 'Authorization': 'Bearer bearer-token', 'X-Env': 'env-token', 'x-override': 'from-env' },
+    })
+    assert.equal(byName.off.disabled, true)
+    assert.equal(byName.off.config.command, 'node')
+    assert.equal(byName['remote-off'].disabled, true)
+    assert.equal(byName['remote-off'].config.url, 'https://off.example.com/mcp')
+    assert.match(byName.broken.unsupported, /command or a url/)
+    assert.match(byName.badtype.unsupported, /args/)
+  } finally { f.cleanup() }
+})
+
+test('Codex unsupported shapes are reported without importing or logging secrets', () => {
+  const f = codexHome(`
+[mcp_servers.remote-env]
+url = "https://example.com/mcp"
+environment_id = "executor-1"
+
+[mcp_servers.missing-bearer]
+url = "https://example.com/mcp"
+bearer_token_env_var = "MCP_CODE_UNSET_TOKEN"
+
+[mcp_servers.node_repl]
+command = "/Applications/ChatGPT.app/Contents/Resources/node_repl"
+
+[mcp_servers.oauth]
+url = "https://example.com/mcp"
+oauth = { client_id = "c" }
+
+[mcp_servers.helper]
+url = "https://example.com/mcp"
+http_headers_helper = "print-headers"
+
+[mcp_servers.bad-entry]
+command = 5
+`)
+  try {
+    const found = discoverMcpServers(f.env, f.home)
+    const byName = Object.fromEntries(found.map((s) => [s.name, s]))
+    assert.match(byName['remote-env'].unsupported, /environment/)
+    assert.match(byName['missing-bearer'].unsupported, /MCP_CODE_UNSET_TOKEN/)
+    assert.equal(byName['missing-bearer'].config, undefined)
+    assert.match(byName.node_repl.unsupported, /app entry/)
+    assert.match(byName.oauth.unsupported, /OAuth/)
+    assert.match(byName.helper.unsupported, /http_headers_helper/)
+    assert.match(byName['bad-entry'].unsupported, /command/)
+  } finally { f.cleanup() }
+})
+
+test('Codex config absence, malformed TOML and wrong table shapes never throw', () => {
+  const home = mkdtempSync(join(tmpdir(), 'ctx-codex-missing-'))
+  try {
+    const env = { HOME: home, XDG_CONFIG_HOME: join(home, '.config') }
+    assert.doesNotThrow(() => discoverMcpServers(env, home))
+    assert.deepEqual(discoverMcpServers(env, home), [])
+    mkdirSync(join(home, '.codex'), { recursive: true })
+    for (const text of ['[mcp_servers.x\ncommand = "node"', 'mcp_servers = "not a table"', 'model = "gpt-6.3-astra"\n']) {
+      writeFileSync(join(home, '.codex/config.toml'), text)
+      assert.doesNotThrow(() => discoverMcpServers(env, home), text)
+      assert.deepEqual(discoverMcpServers(env, home), [], text)
+    }
+  } finally { rmSync(home, { recursive: true, force: true }) }
+})
+
+test('CODEX_HOME overrides ~/.codex and its source label says so', () => {
+  const home = mkdtempSync(join(tmpdir(), 'ctx-codex-home-'))
+  const codexHomeDir = join(home, 'custom-codex')
+  try {
+    mkdirSync(join(home, '.codex'), { recursive: true })
+    mkdirSync(codexHomeDir, { recursive: true })
+    writeFileSync(join(home, '.codex/config.toml'), '[mcp_servers.from-home]\ncommand = "home-cmd"\n')
+    writeFileSync(join(codexHomeDir, 'config.toml'), '[mcp_servers.from-codex-home]\ncommand = "codex-home-cmd"\n')
+    const env = { HOME: home, XDG_CONFIG_HOME: join(home, '.config'), CODEX_HOME: codexHomeDir }
+    const custom = discoverMcpServers(env, home)
+    assert.deepEqual(custom.map((s) => [s.name, s.source]), [['from-codex-home', '$CODEX_HOME/config.toml']])
+    const fallback = discoverMcpServers({ ...env, CODEX_HOME: '   ' }, home)
+    assert.deepEqual(fallback.map((s) => [s.name, s.source]), [['from-home', '~/.codex/config.toml']])
+  } finally { rmSync(home, { recursive: true, force: true }) }
+})
+
+test('Codex MCP servers use the same explicit approval fingerprint flow', () => {
+  const f = codexHome('[mcp_servers.docs]\ncommand = "docs-mcp"\nargs = ["--stdio"]\n')
+  try {
+    const [docs] = discoverMcpServers(f.env, f.home)
+    assert.ok(docs)
+    assert.deepEqual(selectImports([docs], [{ name: docs.name, fingerprint: fingerprint(docs) }]).map((s) => s.name), ['docs'])
+    assert.deepEqual(selectImports([docs], [{ name: docs.name, fingerprint: 'stale' }]), [])
+    const changed = { ...docs, config: { ...docs.config, args: ['--changed'] } }
+    assert.notEqual(fingerprint(docs), fingerprint(changed))
+  } finally { f.cleanup() }
+})

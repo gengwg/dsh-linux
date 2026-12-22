@@ -27,6 +27,16 @@ function fakeOpenCode(home, text = 'database failed') {
   writeFileSync(join(bin, 'opencode'), `#!/bin/sh\nprintf '%s\\n' '${text}' >&2\nexit 1\n`, { mode: 0o755 })
   return bin
 }
+function codex(home, id, prompt = 'codex import', cwd = home) {
+  const dir = join(home, '.codex/sessions/2026/01/01')
+  mkdirSync(dir, { recursive: true })
+  const rows = [
+    { timestamp: '2026-01-01T00:00:00.000Z', type: 'session_meta', payload: { id, cwd, originator: 'codex_cli_rs', source: 'cli' } },
+    { timestamp: '2026-01-01T00:00:01.000Z', type: 'event_msg', payload: { type: 'user_message', message: prompt } },
+    { timestamp: '2026-01-01T00:00:02.000Z', type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'answer' }] } },
+  ]
+  writeFileSync(join(dir, `rollout-2026-01-01T00-00-00-${id}.jsonl`), `${rows.map(JSON.stringify).join('\n')}\n`)
+}
 function settings(home) {
   return JSON.parse(readFileSync(join(home, '.config/dsh-linux/settings.json'), 'utf8'))
 }
@@ -72,6 +82,20 @@ test('setup discovers and approves project MCP servers from known workspaces', a
   rmSync(join(project, '.mcp.json'))
   await applySetup({ kind: 'skip', mcpImports: [] }, { runtimeDir, env, useKeyring: false, dshHome: join(h, '.dsh'), projectDirs: async () => [] })
   assert.equal(settings(h).mcpImports.length, 0, 'removing a project .mcp.json drops its approval')
+})
+
+test('setup state offers OpenAI Codex sessions with their original cwd', async (t) => {
+  const h = home(t)
+  const project = join(h, 'codex-project')
+  mkdirSync(project, { recursive: true })
+  codex(h, ID, 'codex prompt', project)
+  const env = { HOME: h, XDG_CONFIG_HOME: join(h, '.config'), PATH: fakeOpenCode(h) }
+  const state = await setupState({ runtimeDir, env, useKeyring: false, dshHome: join(h, '.dsh') })
+  const source = state.sessionSources.find((group) => group.source === 'codex')
+  assert.equal(source.label, 'OpenAI Codex')
+  assert.deepEqual(source.sessions.map(({ id, title, cwd, selected }) => ({ id, title, cwd, selected })), [{ id: ID, title: 'codex prompt', cwd: project, selected: true }])
+  await applySetup({ kind: 'skip', sessionImports: [{ source: 'codex', id: ID }] }, { runtimeDir, env, useKeyring: false, dshHome: join(h, '.dsh') })
+  assert.deepEqual(settings(h).sessionImportQueue, [{ source: 'codex', id: ID }])
 })
 
 test('first-run setup offers project MCP servers from sessions it is about to import', async (t) => {

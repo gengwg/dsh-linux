@@ -125,6 +125,8 @@ test('a candidate updates the selected bundle ACP pin before dependency installa
     assert.equal(report.checks.at(-1).name, 'resolve candidate bundle packages')
     const bundle = JSON.parse(readFileSync(join(work, 'bundle/package.json'), 'utf8'))
     assert.equal(bundle.dependencies['@deepseek-ai/dsh-subagent-acp'], '9.9.9-test')
+    assert.equal(bundle.dependencies['@deepseek-ai/dsh-browser-use'], '9.9.9-test')
+    assert.equal(bundle.dependencies['@deepseek-ai/dsh-experimental-browser-use-playwright-mcp'], '9.9.9-test')
     const plugins = JSON.parse(readFileSync(join(work, 'plugins/package.json'), 'utf8'))
     assert.equal(plugins.dependencies['@deepseek-ai/dsh-client-ui-primitives'], '9.9.9-test')
   } finally {

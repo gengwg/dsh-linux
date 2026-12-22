@@ -167,7 +167,8 @@ const runtimePkg = readJson(join(work, 'runtime/package.json'))
 runtimePkg.dependencies['@deepseek-ai/dsh'] = candidate
 writeFileSync(join(work, 'runtime/package.json'), `${JSON.stringify(runtimePkg, null, 2)}\n`)
 const bundlePkg = readJson(join(work, 'bundle/package.json'))
-bundlePkg.dependencies['@deepseek-ai/dsh-subagent-acp'] = candidate
+const bundleDshPackages = ['@deepseek-ai/dsh-subagent-acp', '@deepseek-ai/dsh-browser-use', '@deepseek-ai/dsh-experimental-browser-use-playwright-mcp']
+for (const pkg of bundleDshPackages) bundlePkg.dependencies[pkg] = candidate
 writeFileSync(join(work, 'bundle/package.json'), `${JSON.stringify(bundlePkg, null, 2)}\n`)
 const pluginsPkg = readJson(join(work, 'plugins/package.json'))
 pluginsPkg.dependencies['@deepseek-ai/dsh-client-ui-primitives'] = candidate
@@ -181,11 +182,11 @@ const follow = !(opt['only-compat'] && candidate === current)
 if (existsSync(lockPath)) writeFileSync(lockPath, `${JSON.stringify(dropFollowed(readJson(lockPath), { follow }), null, 2)}\n`)
 
 check('resolve candidate bundle packages', () => {
-  for (const pkg of ['@deepseek-ai/dsh-subagent-acp', '@deepseek-ai/dsh-client-ui-primitives']) {
+  for (const pkg of [...bundleDshPackages, '@deepseek-ai/dsh-client-ui-primitives']) {
     const r = npm(['view', `${pkg}@${candidate}`, 'version'], { cwd: join(work, 'bundle') })
     if (r.status !== 0 || !r.stdout.trim()) return { ok: false, detail: `${pkg}: ${r.stderr.slice(-400)}` }
   }
-  return { ok: true, detail: 'ACP and client UI packages resolve' }
+  return { ok: true, detail: 'ACP, browser-use and client UI packages resolve' }
 })
 
 check('install candidate', () => {

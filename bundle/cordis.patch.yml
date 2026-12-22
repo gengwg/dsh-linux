@@ -9,7 +9,7 @@
 
 - insert:
     # ~/.claude/CLAUDE.md as user-global instructions, the memory guide, and
-    # MCP servers the user chose to import from Claude Code and opencode.
+    # MCP servers the user chose to import from Claude Code, opencode and Codex.
     - id: dsh-linux-context
       name: dsh-linux-plugins/context
       config:
@@ -208,6 +208,19 @@
           - !!js "process.env.DSH_LINUX_CURSOR_AGENT"
         permission: reject
         env: {}
+
+# Optional agent-driven browser: upstream experimental browser-use providers
+# (Playwright MCP first) that launch an isolated Chromium per Session. Off by
+# default; settings.json browserUse enables it and connector-approvals gates
+# its tools. A change applies on the next launch (the Host reads it at boot).
+- insert:
+    - id: dsh-linux-browser-use
+      name: '@deepseek-ai/dsh-browser-use'
+      disabled: !!js "!process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/settings.cjs').browserUseEnabled()"
+    - id: dsh-linux-browser-use-playwright
+      name: '@deepseek-ai/dsh-experimental-browser-use-playwright-mcp'
+      disabled: !!js "!process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/settings.cjs').browserUseEnabled()"
+      config: !!js "process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/settings.cjs').browserUseConfig()"
 
 # Models: the first-run key decides the starting model, and only providers the
 # user added a key for appear in the model picker. Both are defaults; the
