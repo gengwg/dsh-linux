@@ -14,6 +14,13 @@ export function alreadyTested({ mergedTree, testedTree, checkRuns }) {
   })
 }
 
+/** Every check run on a commit. filter=all keeps the failed attempts that a passing rerun hides. */
+export function readCheckRuns(gh, repo, head) {
+  const { total_count: total, check_runs: runs } = JSON.parse(gh(['api', `repos/${repo}/commits/${head}/check-runs?filter=all&per_page=100`]))
+  if (runs.length < total) throw new Error(`only ${runs.length} of ${total} check runs were read`)
+  return runs
+}
+
 if (import.meta.main) {
   const [repo, head] = process.argv.slice(2)
   const out = (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8' }).trim()
@@ -22,7 +29,7 @@ if (import.meta.main) {
     tested = alreadyTested({
       mergedTree: out('git', ['rev-parse', 'HEAD^{tree}']),
       testedTree: out('git', ['rev-parse', `${head}^{tree}`]),
-      checkRuns: JSON.parse(out('gh', ['api', `repos/${repo}/commits/${head}/check-runs?per_page=100`])).check_runs,
+      checkRuns: readCheckRuns((args) => out('gh', args), repo, head),
     })
   } catch (error) {
     console.error(`could not tell whether ${head} was tested: ${error.message}`)

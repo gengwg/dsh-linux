@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { createRequire } from 'node:module'
-import { alreadyTested, SUITES } from '../../scripts/release-tested.mjs'
+import { alreadyTested, readCheckRuns, SUITES } from '../../scripts/release-tested.mjs'
 
 const repo = resolve(import.meta.dirname, '../..')
 const YAML = createRequire(join(repo, 'runtime/package.json'))('yaml')
@@ -28,6 +28,14 @@ test('anything less runs the tests again', () => {
     'another app reports the name': { mergedTree: 'a', testedTree: 'a', checkRuns: [...passed.slice(1), run(SUITES[0], 'success', 'other')] },
   }
   for (const [name, input] of Object.entries(cases)) assert.equal(alreadyTested(input), false, name)
+})
+
+test('earlier attempts of a rerun check are read, and a partial list is refused', () => {
+  const calls = []
+  const api = (reply) => (args) => { calls.push(args.join(' ')); return JSON.stringify(reply) }
+  assert.deepEqual(readCheckRuns(api({ total_count: 1, check_runs: [run('x')] }), 'o/r', 'abc'), [run('x')])
+  assert.match(calls[0], /repos\/o\/r\/commits\/abc\/check-runs\?.*filter=all/)
+  assert.throws(() => readCheckRuns(api({ total_count: 101, check_runs: [run('x')] }), 'o/r', 'abc'), /1 of 101/)
 })
 
 test('the suites are exactly the jobs test.yml runs', () => {
