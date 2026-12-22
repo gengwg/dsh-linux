@@ -243,6 +243,7 @@ test('a shell from another config directory cannot attach to, and so cannot stop
   const first = await startHost(f.options('same', { userData: '/config/a' }))
   await assert.rejects(startHost(f.options('same', { userData: '/config/b' })), /belongs to .*\/config\/a/)
   await assert.rejects(startHost(f.options('changed', { userData: '/config/b' })), /belongs to .*\/config\/a/, 'nor replace it as stale')
+  await assert.rejects(startHost(f.options('same', { userData: '/config/b', timeoutMs: 0 })), /belongs to .*\/config\/a/, 'nor at the deadline')
   assert.equal(processIdentity(first.dsh.pid).startTime, first.dsh.startTime, 'the host keeps running')
   assert.equal((await startHost(f.options('same', { userData: '/config/a' }))).attached, true, 'its own relaunch still attaches')
   await stopHost(first, 100)

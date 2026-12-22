@@ -200,17 +200,24 @@ export async function startHost({ node, supervisor = join(import.meta.dirname, '
   }
   if (remoteProblem) appendFileSync(logFile, `remote access off: ${remoteProblem}\n`)
   else if (remote) appendFileSync(logFile, `remote access on: port ${remote.port}, public ${remote.host}\n`)
+  // The single-instance lock lives in userData, so only shells that share it may
+  // share a host: any attached shell stops the host when it quits. That includes
+  // a stale or orphaned host, whose recovery also stops it. Records from before
+  // userData was kept have none and still attach.
+  const inspect = () => {
+    const found = inspectHost(stateDir, dshBin)
+    const owner = found?.record.userData
+    if (userData && owner && owner !== userData) {
+      throw new Error(`the running dsh host belongs to the app using ${owner}, not ${userData}; set XDG_STATE_HOME to run a separate copy`)
+    }
+    return found
+  }
   let child
   let spawnError
   for (const deadline = Date.now() + timeoutMs; Date.now() < deadline; await sleep(25)) {
-    const found = inspectHost(stateDir, dshBin)
+    const found = inspect()
     if (found) {
       const { record, supervisorAlive, dshAlive, orphaned } = found
-      // The single-instance lock lives in userData, so only shells that share it
-      // may share a host: any attached shell stops the host when it quits.
-      if (userData && record.userData && record.userData !== userData) {
-        throw new Error(`the running dsh host belongs to the app using ${record.userData}, not ${userData}; set XDG_STATE_HOME to run a separate copy`)
-      }
       if (orphaned || record.identity !== identity) return handle(stateDir, identity, found, child, remote)
       if (record.status === 'starting' && supervisorAlive && !record.dsh) {
         try { await authorize(stateDir, record, beforeStart) } catch (error) {
@@ -231,7 +238,7 @@ export async function startHost({ node, supervisor = join(import.meta.dirname, '
       onChild?.(child)
     }
   }
-  const found = inspectHost(stateDir, dshBin)
+  const found = inspect()
   if (found) return handle(stateDir, identity, found, child, remote)
   if (child) await stopHost(child, 1000)
   throw new Error(`dsh did not start within ${timeoutMs / 1000}s; see ${logFile}`)
