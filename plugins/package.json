@@ -21,7 +21,6 @@
     "./claude-plugin-skills": "./src/claude-plugin-skills.js",
     "./opencode-skills": "./src/opencode-skills.js",
     "./oncall-hosts": "./src/oncall-hosts.js",
-    "./noca": "./src/noca.js",
     "./teamwork": "./src/teamwork.js",
     "./default-auto": "./src/default-auto.js",
     "./network-retry": "./src/network-retry.js",

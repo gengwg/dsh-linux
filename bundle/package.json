@@ -20,6 +20,7 @@
     "dsh-dialog-drag": "file:../dialog-drag",
     "dsh-history-nav": "file:../history-nav",
     "dsh-linux-plugins": "file:../plugins",
+    "dsh-noca": "0.1.0",
     "dsh-session-nav": "file:../session-nav"
   },
   "dsh": {
