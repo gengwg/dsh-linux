@@ -2,8 +2,8 @@
 // On-call mode. The command sandbox hides ~/.ssh and the ssh-agent in every
 // mode, so this tool runs ssh from the dsh host instead. A command runs without
 // asking only when it is provably a read: one program from a fixed list, its
-// output piped into text filters at most. Everything else asks, every time
-// (dsh's approval card offers "Allow once" for these, never "Always").
+// output piped into text filters at most. Everything else asks; the approval
+// card can remember a choice for this Session only, never persistently.
 import { execFile } from 'node:child_process'
 import { posix } from 'node:path'
 import z from '@deepseek-ai/schemastery'

@@ -53,6 +53,11 @@
     - id: dsh-linux-connector-approvals
       name: dsh-linux-plugins/connector-approvals
 
+    # "Remember my choice" on an approval applies that choice to matching asks
+    # for the rest of the Session only; grants live in memory, not on disk.
+    - id: dsh-linux-session-allow
+      name: dsh-linux-plugins/session-allow
+
     # Preserve provider retry defaults, then extend only network failures.
     - id: dsh-linux-network-retry
       name: dsh-linux-plugins/network-retry

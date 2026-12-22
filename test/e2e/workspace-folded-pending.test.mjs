@@ -43,7 +43,7 @@ test('app: a folded Workspace shows its hidden Session waiting for approval', { 
   await openWorkspace(page)
   await page.typeInto('[contenteditable=true]', 'please ask for approval')
   assert.ok(await page.evaluate(clickExpr('Send message')))
-  await page.waitFor('document.body.innerText.includes("Allow once")', { what: 'the approval card' })
+  await page.waitFor('!!document.querySelector("[data-approval-key]")', { what: 'the approval card' })
   await page.waitFor(`!!(${sessionRowWithApproval})`, { what: 'the expanded Session row to show Approval' })
 
   assert.ok(await page.evaluate(`(() => { const row = ${workspaceRow('proj')}; if (!row) return false; row.click(); return true })()`))
@@ -102,7 +102,7 @@ test('app: a folded parent Workspace summarizes a waiting Session in a nested Wo
   await page.waitFor(`!document.body.innerText.includes('Choose workspace') && !!(${workspaceRow('child')})`, { what: 'the nested child Workspace' })
   await page.typeInto('[contenteditable=true]', 'please ask from the child workspace')
   assert.ok(await page.evaluate(clickExpr('Send message')))
-  await page.waitFor('document.body.innerText.includes("Allow once")', { what: 'the approval card' })
+  await page.waitFor('!!document.querySelector("[data-approval-key]")', { what: 'the approval card' })
   assert.ok(await page.evaluate(clickExpr('View options')))
   assert.ok(await page.evaluate(clickExpr('Workspace Tree')))
   await page.waitFor(`!!(${workspaceRow('proj')}) && !!(${workspaceRow('child')})`, { what: 'the Workspace Tree rows' })

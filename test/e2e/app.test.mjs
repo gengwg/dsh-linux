@@ -119,7 +119,7 @@ test('app: chat in a workspace, sandboxed command runs, connector write waits fo
 
     await sendMessage(page, 'please make the file')
     try {
-      await page.waitFor('document.body.innerText.includes("Allow once")', { what: 'the approval card', timeoutMs: 15_000 })
+      await page.waitFor('!!document.querySelector("[data-approval-key]")', { what: 'the approval card', timeoutMs: 15_000 })
     } catch (error) {
       const hostLogPath = join(h.home, '.local/state/dsh-linux/dsh.log')
       const hostLog = existsSync(hostLogPath) ? readFileSync(hostLogPath, 'utf8').slice(-4000) : ''
@@ -265,7 +265,7 @@ test('app: On-call appears with the oncall setting; a host command that is not a
     assert.deepEqual(guardChecks, ['approval-guard-input', 'approval-guard-dialog-button'])
     await page.typeInto('[contenteditable=true]', 'restart the kubelet')
     assert.ok(await page.evaluate(clickExpr('Send message')))
-    await page.waitFor('document.body.innerText.includes("Allow once")', { what: 'the approval card' })
+    await page.waitFor('!!document.querySelector("[data-approval-key]")', { what: 'the approval card' })
     // Logins are hidden from the shell, so the instructions must send Grafana work to the connector tools.
     const first = agentRequestForPrompt(readFileSync(llmLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line)), 'restart the kubelet')
     assert.match(JSON.stringify(first.messages), /mcp__grafana__/, 'the On-call instructions should name the Grafana connector tools')
@@ -284,7 +284,7 @@ test('app: On-call appears with the oncall setting; a host command that is not a
     assert.ok(!existsSync(sshLog), 'Enter outside the approval must not approve')
     await page.press('A', { code: 'KeyA', keyCode: 65, modifiers: MODIFIERS.CTRL | MODIFIERS.SHIFT })
     await page.waitFor(`!!document.activeElement?.hasAttribute('data-approval-scroll')`, { what: 'Ctrl+Shift+A returning to the approval', timeoutMs: 5_000 })
-    assert.ok(await page.evaluate(clickExpr('Allow once')))
+    assert.ok(await page.evaluate(clickExpr('Allow', { exact: true })))
     await page.waitFor('document.body.innerText.includes("ONCALL-APP-DONE")', { what: 'the final answer' })
     const calls = readFileSync(sshLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l))
     assert.equal(calls.length, 1)
