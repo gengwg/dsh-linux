@@ -6,6 +6,9 @@ const PACKAGE = 'node_modules/@deepseek-ai/dsh-llm-pi-ai'
 const regexEscape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 // OpenRouter wording observed on 0.3.0-rc.4; re-verify both phrases on upstream upgrades.
 const OPENROUTER_BUDGET_WORDING = regexEscape('Org member budget limit exceeded')
+// OpenRouter names the exhausted budget in metadata, so new scopes (workspace, ...) need no new wording.
+const OPENROUTER_BUDGET_SOURCE = '"limit_source"\\s*:\\s*"openrouter_\\w*budget"'
+const BUDGET_SOURCE_TEST = ` || /${OPENROUTER_BUDGET_SOURCE}/.test(message)`
 const CONTENT_FILTER_WORDING = regexEscape('request blocked by content filter')
 
 export const PROVIDER_ERROR_CLASSIFICATION_EDITS = {
@@ -21,7 +24,7 @@ export const PROVIDER_ERROR_CLASSIFICATION_EDITS = {
   // Content-filter rejection stays non-retryable even when its body also mentions authentication.
   const has403 = status === 403 || (status === undefined && (LEADING_HTTP_STATUS.exec(message)?.[0] === '403' || /"(?:code|status)"\\s*:\\s*403\\b/.test(message)))
   if (has403 && /${CONTENT_FILTER_WORDING}/i.test(message)) return 'INVALID_REQUEST'
-  if (has403 && (isQuotaExceededError(message) || /\\b${OPENROUTER_BUDGET_WORDING}\\b/i.test(message))) return QUOTA_EXCEEDED_CODE
+  if (has403 && (isQuotaExceededError(message) || /\\b${OPENROUTER_BUDGET_WORDING}\\b/i.test(message)${BUDGET_SOURCE_TEST})) return QUOTA_EXCEEDED_CODE
   if (/\\b403\\b/.test(statusSource)) return 'AUTH'
   if (isQuotaExceededError(message)) return QUOTA_EXCEEDED_CODE`,
     },
@@ -38,19 +41,25 @@ export const PROVIDER_ERROR_CLASSIFICATION_EDITS = {
 \t// Content-filter rejection stays non-retryable even when its body also mentions authentication.
 \tconst has403 = status === 403 || (status === void 0 && (LEADING_HTTP_STATUS.exec(message)?.[0] === "403" || /"(?:code|status)"\\s*:\\s*403\\b/.test(message)));
 \tif (has403 && /${CONTENT_FILTER_WORDING}/i.test(message)) return "INVALID_REQUEST";
-\tif (has403 && (isQuotaExceededError(message) || /\\b${OPENROUTER_BUDGET_WORDING}\\b/i.test(message))) return QUOTA_EXCEEDED_CODE;
+\tif (has403 && (isQuotaExceededError(message) || /\\b${OPENROUTER_BUDGET_WORDING}\\b/i.test(message)${BUDGET_SOURCE_TEST})) return QUOTA_EXCEEDED_CODE;
 \tif (/\\b403\\b/.test(statusSource)) return "AUTH";
 \tif (isQuotaExceededError(message)) return QUOTA_EXCEEDED_CODE;`,
     },
   ],
 }
 
+// #135 shipped without the budget-source test; upgrade runtimes that still hold that version.
+for (const edit of Object.values(PROVIDER_ERROR_CLASSIFICATION_EDITS).flat()) {
+  edit.previous = [edit.after.replace(BUDGET_SOURCE_TEST, '')]
+}
+
 function transform(text, edits, file, version) {
   for (const edit of edits) {
-    const count = text.split(edit.before).length - 1
+    const replaceable = [edit.before, ...edit.previous].filter((block) => text.includes(block))
+    const count = replaceable.reduce((sum, block) => sum + text.split(block).length - 1, 0)
     const afterCount = text.split(edit.after).length - 1
     if (count === 1 && afterCount === 0) {
-      text = text.replace(edit.before, edit.after)
+      text = text.replace(replaceable[0], edit.after)
       continue
     }
     if (count === 0 && afterCount === 1) continue

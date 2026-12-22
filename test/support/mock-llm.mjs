@@ -63,6 +63,7 @@ export function startMockLlm({ rules = [], log, port = 0 } = {}) {
             message: reply.error.message ?? `scripted HTTP ${status}`,
             type: reply.error.type ?? 'server_error',
             code: reply.error.code ?? 'internal_server_error',
+            metadata: reply.error.metadata,
           } }))
           return
         }
