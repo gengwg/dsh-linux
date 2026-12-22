@@ -52,6 +52,11 @@ test('provider error patch classifies guardrails without hiding ordinary authent
 
   const budget = '403: {"message":"Org member budget limit exceeded (daily limit). Contact your org admin. $1.01 of $1.00 used; resets 2030-01-01T00:00:00.000Z.","code":403}'
   assert.equal(classifyPiAiError(budget, 403), 'QUOTA')
+  const workspaceBudget = '403: {"message":"Workspace monthly budget of $100.00 exceeded. Contact your org admin. $100.01 of $100.00 used; resets 2030-01-01T00:00:00.000Z.","code":403,"metadata":{"limit_source":"openrouter_workspace_budget","scope":"workspace"}}'
+  assert.equal(classifyPiAiError(workspaceBudget, 403), 'QUOTA')
+  assert.equal(classifyPiAiError(workspaceBudget), 'QUOTA')
+  assert.equal(classifyPiAiError(workspaceBudget.replaceAll('403', '401'), 401), 'AUTH')
+  assert.equal(classifyPiAiError('403: {"message":"Key disabled","code":403,"metadata":{"limit_source":"openrouter_key_policy"}}', 403), 'AUTH')
   assert.equal(classifyPiAiError('403: {"message":"Another service budget limit exceeded","code":403}', 403), 'AUTH')
   assert.equal(classifyPiAiError('request 403: Org member budget limit exceeded'), 'AUTH')
   assert.equal(classifyPiAiError('request 403: Request blocked by content filter'), 'AUTH')
