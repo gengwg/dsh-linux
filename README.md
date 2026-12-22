@@ -130,7 +130,7 @@ The package installs to `/opt/dsh-linux` with its own Node, dsh and Engram, and 
 ```sh
 npm run setup        # fetch Node + Engram (checksum-verified), install runtime, Electron
 npm start            # run from the checkout (no Chromium sandbox: the dev Electron has no root-owned helper)
-PATH="$PWD/vendor/x64/node/bin:$PATH" npm test   # unit + end-to-end (Node 24; needs xvfb-run, gnome-keyring, secret-tool)
+PATH="$PWD/vendor/$(node -p process.arch)/node/bin:$PATH" npm test   # unit + end-to-end (Node 24; needs xvfb-run, gnome-keyring, secret-tool)
 npm run build        # dist/dsh-linux_<version>_amd64.deb
 npm run test:ubuntu  # install the .deb in fresh Ubuntu 26.04 and 24.04 containers and run the suites
 ```
