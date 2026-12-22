@@ -428,6 +428,40 @@ function oncallWorkspace(value, env) {
   return isAbsolute(path) ? path : undefined
 }
 
+const NOCA_SANDBOX = /^[a-z0-9](?:[a-z0-9-]{0,17}[a-z0-9])?$/
+
+function nocaCommand(value, env) {
+  if (value === undefined) return 'noca'
+  if (typeof value !== 'string') return undefined
+  const raw = value.trim()
+  if (!raw || raw.includes('\0')) return undefined
+  const home = env.HOME || homedir()
+  let expanded = raw
+  if (raw === '~') expanded = home
+  else if (raw.startsWith('~/')) expanded = join(home, raw.slice(2))
+  // Bare names resolve via PATH; every other path must be absolute.
+  if (!expanded.includes('/') && !expanded.includes('\\')) return expanded
+  return isAbsolute(expanded) ? expanded : undefined
+}
+
+/**
+ * The optional NVIDIA NOCA adapter's settings when `noca` names a linked Lite
+ * sandbox. Absent, `enabled: false`, or an invalid sandbox leaves it off.
+ */
+function nocaSettings(env = process.env) {
+  const value = readSettings(env).noca
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
+  if (value.enabled === false) return undefined
+  const sandbox = typeof value.sandbox === 'string' ? value.sandbox.trim() : ''
+  const command = nocaCommand(value.command, env)
+  if (!NOCA_SANDBOX.test(sandbox) || !command) return undefined
+  return { sandbox, command }
+}
+
+function nocaConfig(env = process.env) {
+  return nocaSettings(env) ?? { sandbox: '', command: 'noca' }
+}
+
 // Grafana's address as the connector uses it: https, or http on this machine;
 // no credentials, query or fragment.
 function grafanaUrl(value) {
@@ -470,4 +504,4 @@ function browserUseConfig(env = process.env) {
   return config
 }
 
-module.exports = { grafanaUrl, isHostName, oncallSettings, PROVIDERS, DEFAULT_MODEL, detectProvider, settingsPath, readSettings, writeSettings, ollamaRoute, llmProviders, defaultModel, DEFAULT_COMPACTION_SETTINGS, compactionSettings, compactionSettingsStatus, validateCompactionSettings, writeCompactionSettings, CompactionSettingsValidationError, DEFAULT_PROMPT_SUGGESTION_SETTINGS, promptSuggestionSettings, promptSuggestionSettingsStatus, validatePromptSuggestionSettings, writePromptSuggestionSettings, PromptSuggestionSettingsValidationError, DEFAULT_MODEL_FAVORITES_SETTINGS, MODEL_FAVORITE_LIMIT, modelFavoritesSettingsStatus, validateModelFavoritesSettings, writeModelFavoritesSettings, ModelFavoritesSettingsValidationError, browserUseEnabled, browserUseConfig, acquireSettingsLock }
+module.exports = { grafanaUrl, isHostName, oncallSettings, nocaSettings, nocaConfig, PROVIDERS, DEFAULT_MODEL, detectProvider, settingsPath, readSettings, writeSettings, ollamaRoute, llmProviders, defaultModel, DEFAULT_COMPACTION_SETTINGS, compactionSettings, compactionSettingsStatus, validateCompactionSettings, writeCompactionSettings, CompactionSettingsValidationError, DEFAULT_PROMPT_SUGGESTION_SETTINGS, promptSuggestionSettings, promptSuggestionSettingsStatus, validatePromptSuggestionSettings, writePromptSuggestionSettings, PromptSuggestionSettingsValidationError, DEFAULT_MODEL_FAVORITES_SETTINGS, MODEL_FAVORITE_LIMIT, modelFavoritesSettingsStatus, validateModelFavoritesSettings, writeModelFavoritesSettings, ModelFavoritesSettingsValidationError, browserUseEnabled, browserUseConfig, acquireSettingsLock }
