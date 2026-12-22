@@ -855,3 +855,127 @@ test('apply: with approval prompts off, a write is refused with the real reason'
   const asked = await hook({ name: 'mcp__notion__notion-create-pages', arguments: {}, agent: { session: { id: 's2' } } }, () => 'next')
   assert.equal(asked.kind, 'ask')
 })
+
+// --- upstream browser-use (Playwright MCP) policy ---
+
+const browser = (tool, args = {}) => ({ name: 'mcp__playwright-mcp__' + tool, arguments: args })
+const BROWSER_JS_REASON = 'Playwright browser JavaScript is disabled by dsh-linux policy'
+
+test('browser: read-only tools pass without saving a file', () => {
+  const c = { ...Config({}) }
+  for (const [tool, args] of [
+    ['browser_snapshot', {}],
+    ['browser_snapshot', { depth: 2 }],
+    ['browser_find', { text: 'Example' }],
+    ['browser_console_messages', { level: 'info' }],
+    ['browser_network_requests', {}],
+    ['browser_network_request', { index: 1 }],
+    ['browser_wait_for', { text: 'Loaded' }],
+    ['browser_tabs', { action: 'list' }],
+    ['browser_take_screenshot', {}],
+    ['browser_take_screenshot', { fullPage: true }],
+  ]) assert.equal(decide(browser(tool, args), c).action, 'pass', `${tool} ${JSON.stringify(args)}`)
+})
+
+test('browser: results saved through filename ask', () => {
+  const c = { ...Config({}) }
+  for (const [tool, args] of [
+    ['browser_snapshot', { filename: 'page.md' }],
+    ['browser_console_messages', { filename: 'console.log' }],
+    ['browser_network_requests', { filename: 'requests.txt' }],
+    ['browser_network_request', { index: 1, filename: 'request.json' }],
+    ['browser_take_screenshot', { filename: 'shot.png' }],
+    ['browser_take_screenshot', { filename: ' ' }],
+    ['browser_snapshot', { filename: 1 }],
+    ['browser_take_screenshot', { filename: true }],
+  ]) {
+    assert.equal(decide(browser(tool, args), c).action, 'ask', `${tool} ${JSON.stringify(args)}`)
+  }
+  // An absent or empty filename keeps the read allowed.
+  assert.equal(decide(browser('browser_snapshot', {}), c).action, 'pass')
+  assert.equal(decide(browser('browser_snapshot', { filename: '' }), c).action, 'pass')
+  assert.equal(decide(browser('browser_snapshot', { filename: null }), c).action, 'pass')
+})
+
+test('browser: JavaScript and code execution are denied by default', () => {
+  const c = { ...Config({}) }
+  for (const [tool, args] of [
+    ['browser_evaluate', { function: '() => document.title = "MUTATED"' }],
+    ['browser_run_code_unsafe', { code: 'async (page) => page.title()' }],
+  ]) {
+    const verdict = decide(browser(tool, args), c)
+    assert.equal(verdict.action, 'deny', tool)
+    assert.equal(verdict.reason, BROWSER_JS_REASON, tool)
+  }
+  // An operator's ask override or per-tool ask list never softens the denial.
+  assert.equal(decide(browser('browser_evaluate'), { ...c, askTools: ['mcp__playwright-mcp__browser_evaluate'] }).action, 'deny')
+})
+
+test('browser: browserJavascript true turns deny into ask, never pass', () => {
+  const c = { ...{ ...Config({}) }, browserJavascript: true }
+  for (const tool of ['browser_evaluate', 'browser_run_code_unsafe']) {
+    assert.equal(decide(browser(tool, { code: 'x', function: 'x' }), c).action, 'ask', tool)
+  }
+})
+
+test('browser: consequential and unknown tools ask', () => {
+  const c = { ...Config({}) }
+  for (const [tool, args] of [
+    ['browser_navigate', { url: 'https://example.com' }],
+    ['browser_navigate_back', {}],
+    ['browser_click', { element: 'Button', ref: 'e1' }],
+    ['browser_type', { element: 'Field', ref: 'e2', text: 'hi' }],
+    ['browser_fill_form', { fields: [] }],
+    ['browser_press_key', { key: 'Enter' }],
+    ['browser_select_option', { element: 'Menu', ref: 'e3', values: ['a'] }],
+    ['browser_hover', { element: 'Menu', ref: 'e3' }],
+    ['browser_drag', { startTarget: 'e1', endTarget: 'e2' }],
+    ['browser_drop', { target: 'e1', paths: ['/etc/passwd'] }],
+    ['browser_file_upload', { paths: ['/etc/passwd'] }],
+    ['browser_handle_dialog', { accept: true }],
+    ['browser_tabs', { action: 'new', url: 'https://example.com' }],
+    ['browser_tabs', { action: 'select', index: 0 }],
+    ['browser_tabs', { action: 'close', index: 0 }],
+    ['browser_tabs', { action: 'unknown' }],
+    ['browser_tabs', {}],
+    ['browser_close', {}],
+    ['browser_resize', { width: 800, height: 600 }],
+    ['browser_pdf_save', {}],
+    ['browser_storage_state', {}],
+    ['browser_cookie_list', {}],
+    ['browser_some_future_tool', {}],
+    ['browser_run_code', { code: 'x' }],
+  ]) assert.equal(decide(browser(tool, args), c).action, 'ask', tool)
+})
+
+test('browser: lookalike server names get generic policy, not browser rules', () => {
+  const c = { ...Config({}) }
+  // A server whose name merely starts with playwright-mcp does not inherit the denial.
+  assert.notEqual(decide({ name: 'mcp__playwright-mcp-x__browser_evaluate', arguments: {} }, c).action, 'deny')
+  assert.notEqual(decide({ name: 'mcp__playwright-mcp__x__browser_evaluate', arguments: {} }, c).action, 'deny')
+  // The same tool name on another server is not denied by the browser rule.
+  assert.notEqual(decide({ name: 'mcp__other__browser_evaluate', arguments: {} }, c).action, 'deny')
+  // askTools still strengthens a browser read.
+  const strict = { ...c, askTools: ['mcp__playwright-mcp__browser_snapshot'] }
+  assert.equal(decide(browser('browser_snapshot'), strict).action, 'ask')
+})
+
+test('apply: browser JavaScript is denied by the guard and actions ask with a preview', async () => {
+  let guard
+  let hook
+  const ctx = {
+    on: (event, fn) => { assert.equal(event, 'tools/pre-execute'); hook = fn },
+    tools: { guard: (fn) => { guard = fn } },
+  }
+  await apply(ctx, { ...Config({}) })
+  assert.equal(guard(browser('browser_evaluate', { function: '() => 1' })), BROWSER_JS_REASON)
+  assert.equal(guard(browser('browser_snapshot')), undefined)
+  const next = () => 'next'
+  assert.equal(await hook(browser('browser_evaluate', { function: '() => 1' }), next), 'next')
+  const asked = await hook(browser('browser_navigate', { url: 'https://example.com/path' }), next)
+  assert.equal(asked.kind, 'ask')
+  assert.match(asked.reason, /playwright-mcp/)
+  assert.match(asked.reason, /browser_navigate/)
+  assert.match(asked.reason, /example\.com/)
+  assert.equal(await hook(browser('browser_snapshot'), next), 'next')
+})

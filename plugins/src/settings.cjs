@@ -6,13 +6,17 @@
 // CommonJS on purpose: the bundle's !!js expressions require() it while the
 // context plugin imports it, and Node refuses require() of an ES module that
 // is still loading (ERR_REQUIRE_ESM_RACE_CONDITION).
-const { closeSync, existsSync, fsyncSync, openSync, readFileSync, readdirSync, writeFileSync, mkdirSync, renameSync, rmdirSync, unlinkSync } = require('node:fs')
+const { accessSync, closeSync, constants: fsConstants, existsSync, fsyncSync, openSync, readFileSync, readdirSync, statSync, writeFileSync, mkdirSync, renameSync, rmdirSync, unlinkSync } = require('node:fs')
 const { randomUUID } = require('node:crypto')
 const { homedir } = require('node:os')
 const { dirname, isAbsolute, join } = require('node:path')
 
-// Ordered: the first matching prefix wins, so sk-or- and sk-ant- are checked
-// before DeepSeek's plain sk-.
+// Ordered: the first matching prefix wins, so sk-or-, sk-ant- and OpenAI's
+// sk-proj-/sk-svcacct-/sk-admin- are checked before DeepSeek's plain sk-.
+// `prefix` is the primary/display prefix; `prefixes` lists every accepted
+// prefix. OpenAI's legacy sk- keys are indistinguishable from DeepSeek's sk-
+// prefix, so they are imported as DeepSeek here; add them as OpenAI on the
+// Models page.
 const PROVIDERS = [
   {
     id: 'openrouter', label: 'OpenRouter', prefix: 'sk-or-', credential: 'OPENROUTER_API_KEY',
@@ -23,6 +27,12 @@ const PROVIDERS = [
     id: 'anthropic', label: 'Anthropic', prefix: 'sk-ant-', credential: 'ANTHROPIC_API_KEY',
     route: { anthropic: { apiKeyEnv: 'ANTHROPIC_API_KEY' } },
     defaultModel: { provider: 'anthropic', model: 'claude-sonnet-5-5' },
+  },
+  {
+    id: 'openai', label: 'OpenAI', prefix: 'sk-proj-', prefixes: ['sk-proj-', 'sk-svcacct-', 'sk-admin-'],
+    credential: 'OPENAI_API_KEY',
+    route: { openai: { apiKeyEnv: 'OPENAI_API_KEY' } },
+    defaultModel: { provider: 'openai', model: 'gpt-6.3-astra' },
   },
   {
     // dsh's built-in DeepSeek adapter: no pi-ai route needed.
@@ -37,7 +47,7 @@ const DEFAULT_MODEL = PROVIDERS.find((p) => p.id === 'deepseek').defaultModel
 function detectProvider(key) {
   const k = String(key ?? '').trim()
   if (!/^sk-[A-Za-z0-9_-]{8,}$/.test(k)) return undefined
-  return PROVIDERS.find((p) => k.startsWith(p.prefix))
+  return PROVIDERS.find((p) => (p.prefixes ?? [p.prefix]).some((prefix) => k.startsWith(prefix)))
 }
 
 function settingsPath(env = process.env) {
@@ -430,4 +440,34 @@ function grafanaUrl(value) {
   return url.href.replace(/\/+$/, '')
 }
 
-module.exports = { grafanaUrl, isHostName, oncallSettings, PROVIDERS, DEFAULT_MODEL, detectProvider, settingsPath, readSettings, writeSettings, ollamaRoute, llmProviders, defaultModel, DEFAULT_COMPACTION_SETTINGS, compactionSettings, compactionSettingsStatus, validateCompactionSettings, writeCompactionSettings, CompactionSettingsValidationError, DEFAULT_PROMPT_SUGGESTION_SETTINGS, promptSuggestionSettings, promptSuggestionSettingsStatus, validatePromptSuggestionSettings, writePromptSuggestionSettings, PromptSuggestionSettingsValidationError, DEFAULT_MODEL_FAVORITES_SETTINGS, MODEL_FAVORITE_LIMIT, modelFavoritesSettingsStatus, validateModelFavoritesSettings, writeModelFavoritesSettings, ModelFavoritesSettingsValidationError, acquireSettingsLock }
+// Optional agent-driven browser: upstream experimental browser-use providers,
+// off unless settings.json browserUse is true or an object (enabled !== false).
+// Object fields: headless (default true) and executablePath. Launch mode always
+// starts an isolated Chromium, never the user's logged-in browser profile.
+function browserUseEnabled(env = process.env) {
+  let value
+  try { value = readSettings(env).browserUse } catch { return false }
+  if (value === true) return true
+  return !!value && typeof value === 'object' && !Array.isArray(value) && value.enabled !== false
+}
+
+function browserUseConfig(env = process.env) {
+  let value
+  try { value = readSettings(env).browserUse } catch { value = undefined }
+  const object = value && typeof value === 'object' && !Array.isArray(value) ? value : {}
+  const config = { mode: 'launch', headless: object.headless !== false }
+  if (typeof object.executablePath === 'string' && object.executablePath.trim() !== '') {
+    const executable = object.executablePath.trim()
+    if (isAbsolute(executable)) {
+      try {
+        if (statSync(executable).isFile()) {
+          accessSync(executable, fsConstants.X_OK)
+          config.executablePath = executable
+        }
+      } catch {}
+    }
+  }
+  return config
+}
+
+module.exports = { grafanaUrl, isHostName, oncallSettings, PROVIDERS, DEFAULT_MODEL, detectProvider, settingsPath, readSettings, writeSettings, ollamaRoute, llmProviders, defaultModel, DEFAULT_COMPACTION_SETTINGS, compactionSettings, compactionSettingsStatus, validateCompactionSettings, writeCompactionSettings, CompactionSettingsValidationError, DEFAULT_PROMPT_SUGGESTION_SETTINGS, promptSuggestionSettings, promptSuggestionSettingsStatus, validatePromptSuggestionSettings, writePromptSuggestionSettings, PromptSuggestionSettingsValidationError, DEFAULT_MODEL_FAVORITES_SETTINGS, MODEL_FAVORITE_LIMIT, modelFavoritesSettingsStatus, validateModelFavoritesSettings, writeModelFavoritesSettings, ModelFavoritesSettingsValidationError, browserUseEnabled, browserUseConfig, acquireSettingsLock }
