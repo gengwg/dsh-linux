@@ -103,6 +103,21 @@ test('an unrelated save preserves scoped approvals while their project directory
   assert.equal(settings(h).mcpImports[0].cwd, project)
 })
 
+test('a projectDirs lookup failure still scans saved project approvals', async (t) => {
+  const h = home(t)
+  const project = join(h, 'project')
+  mkdirSync(project, { recursive: true })
+  writeFileSync(join(project, '.mcp.json'), JSON.stringify({ mcpServers: { projtool: { command: 'node', args: ['tool.js'] } } }))
+  const env = { HOME: h, XDG_CONFIG_HOME: join(h, '.config'), PATH: fakeOpenCode(h) }
+  await applySetup({ kind: 'skip', mcpImports: [{ name: 'projtool', cwd: project }] }, { runtimeDir, env, useKeyring: false, dshHome: join(h, '.dsh'), projectDirs: async () => [project] })
+  assert.equal(settings(h).mcpImports.length, 1)
+  const failing = async () => { throw new Error('host IPC failed') }
+  const state = await setupState({ runtimeDir, env, useKeyring: false, dshHome: join(h, '.dsh'), projectDirs: failing })
+  assert.deepEqual(state.mcpServers.map((server) => [server.name, server.cwd]), [['projtool', project]])
+  await applySetup({ kind: 'skip', mcpImports: [{ name: 'projtool', cwd: project }] }, { runtimeDir, env, useKeyring: false, dshHome: join(h, '.dsh'), projectDirs: failing })
+  assert.equal(settings(h).mcpImports.length, 1, 'a transient projectDirs failure keeps the approval')
+})
+
 test('applySetup revalidates selections and queues IDs without changing existing providers or pending entries', async (t) => {
   const h = home(t)
   claude(h, ID)

@@ -186,6 +186,24 @@ test('the automatic recap controller requests after a completed turn and dedupes
   assert.deepEqual(shown.filter(Boolean)[1], { text: 'A new turn is done.', marker: 8 })
 })
 
+test('starting a new turn discards cached recap text but keeps its marker', async () => {
+  const { module } = await loadClient()
+  const store = module._createRecapStore()
+  store.set('s1', 4, 'Stale recap.')
+  const shown = []
+  const controller = module._createRecapController({
+    api: { async generate() { return null } },
+    sessionId: 's1', store, onRecap: (recap) => shown.push(recap),
+  })
+  controller.setRunning(true)
+  assert.equal(store.getRecap('s1'), null, 'the previous recap text is cleared when a turn starts')
+  assert.equal(store.get('s1'), 4, 'the marker stays for deduplication')
+  assert.equal(shown.at(-1), null)
+  controller.setRunning(false)
+  await flush()
+  assert.equal(store.getRecap('s1'), null)
+})
+
 test('a running turn hides the recap and aborts a pending request', async () => {
   const { module } = await loadClient()
   const store = module._createRecapStore()

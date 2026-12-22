@@ -2,7 +2,7 @@
 // dsh web UI, our bundle, a scripted model, driven over CDP like a user would.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { execFileSync } from 'node:child_process'
@@ -71,21 +71,31 @@ test('app: chat in a workspace, sandboxed command runs, connector write waits fo
       inspector.close()
     }
     const setup = await app.attach((u) => u.endsWith('/ui/setup.html'))
-    await setup.waitFor(`[...document.querySelectorAll('#mcp input')].some((box) => box.value === 'fixture')`, { what: 'the project MCP import offered through Keys and connectors' })
+    await setup.waitFor(`[...document.querySelectorAll('#mcp input')].some((box) => box.dataset.name === 'fixture')`, { what: 'the project MCP import offered through Keys and connectors' })
     assert.equal(await setup.evaluate(`document.querySelector('#mcp input').checked`), false)
     await setup.evaluate(`document.querySelector('#mcp input').click()`)
     assert.equal(await setup.evaluate(`document.querySelector('#mcp input').checked`), true)
     assert.deepEqual(await setup.evaluate('chosenImports()'), [{ name: 'fixture', cwd: join(h.home, 'proj') }])
-    await setup.evaluate(`document.getElementById('skip').click()`)
+    // The setup window closes as soon as the save completes, sometimes before this reply arrives.
+    await setup.evaluate(`document.getElementById('skip').click()`).catch((error) => {
+      if (!/connection to .* closed/.test(error.message)) throw error
+    })
     let saved
+    let lastError
     for (const deadline = Date.now() + 10_000; Date.now() < deadline;) {
-      saved = JSON.parse(readFileSync(join(h.home, '.config/dsh-linux/settings.json'), 'utf8'))
-      if (Array.isArray(saved.mcpImports)) break
+      try {
+        saved = JSON.parse(readFileSync(join(h.home, '.config/dsh-linux/settings.json'), 'utf8'))
+        lastError = undefined
+        if (Array.isArray(saved.mcpImports)) break
+      } catch (error) {
+        lastError = error
+      }
       await new Promise((resolve) => setTimeout(resolve, 100))
     }
-    assert.ok(Array.isArray(saved.mcpImports), `settings after setup: ${JSON.stringify(saved)}`)
-    const setupError = await setup.evaluate(`document.getElementById('error').textContent`).catch((error) => error.message)
-    assert.deepEqual(saved.mcpImports, await approveImports(h, ['fixture'], join(h.home, 'proj')), `${setupError}\n${app.output().slice(-4000)}`)
+    assert.ok(Array.isArray(saved?.mcpImports), `settings after setup: ${JSON.stringify(saved)}${lastError ? ` (${lastError.message})` : ''}`)
+    const setupError = await setup.evaluate(`document.getElementById('error').textContent`).catch((error) => `setup inspect failed: ${error.message}`)
+    const normalizeImports = (imports) => imports.map((entry) => ({ ...entry, ...(typeof entry.cwd === 'string' ? { cwd: realpathSync(entry.cwd) } : {}) }))
+    assert.deepEqual(normalizeImports(saved.mcpImports), normalizeImports(await approveImports(h, ['fixture'], join(h.home, 'proj'))), `${setupError}\n${app.output().slice(-4000)}`)
     await app.kill()
     app = await launchApp({ env, command: appCommand, persistentDisplay: !!appCommand })
     page = await app.attach((url) => url.startsWith('http://127.0.0.1'))
@@ -107,7 +117,8 @@ test('app: chat in a workspace, sandboxed command runs, connector write waits fo
     try {
       await page.waitFor('document.body.innerText.includes("Allow once")', { what: 'the approval card', timeoutMs: 15_000 })
     } catch (error) {
-      const hostLog = readFileSync(join(h.home, '.local/state/dsh-linux/dsh.log'), 'utf8').slice(-4000)
+      const hostLogPath = join(h.home, '.local/state/dsh-linux/dsh.log')
+      const hostLog = existsSync(hostLogPath) ? readFileSync(hostLogPath, 'utf8').slice(-4000) : ''
       const requests = existsSync(llmLog) ? readFileSync(llmLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : []
       throw new Error(`${error.message}\nvisible: ${(await page.evaluate('document.body.innerText')).slice(-1200)}\nmodel requests: ${JSON.stringify(requests.map((request) => ({ tools: request.tools?.map((tool) => tool.function.name).filter((name) => name.includes('fixture')) })))}\nhost log: ${hostLog}`)
     }

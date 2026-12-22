@@ -5,9 +5,9 @@
 // name from the user's own selection, because a server config often carries
 // tokens and grants the agent new reach.
 import { createHash } from 'node:crypto'
-import { readFileSync, existsSync } from 'node:fs'
+import { readFileSync, existsSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import { resolveDshHome, resolveAgentsHome } from '@deepseek-ai/dsh-home-paths'
 import z from '@deepseek-ai/schemastery'
 import * as McpClient from '@deepseek-ai/dsh-mcp-client'
@@ -17,7 +17,7 @@ import { CONNECTOR_SERVERS } from './official-connectors.js'
 export { grafanaUrl }
 
 export const name = 'dsh-linux-context'
-export const inject = { systemPrompt: { required: false }, agents: { required: false } }
+export const inject = { systemPrompt: { required: false }, agents: { required: false }, workingDirectory: { required: false } }
 
 // Stricter than dsh's own pattern: no `__` (it would blur the server/tool
 // boundary in mcp__server__tool) and no leading or trailing underscore.
@@ -71,6 +71,8 @@ export function discoverMcpServers(env = process.env, cwd = process.cwd()) {
   const claudeJson = readJson(join(home, '.claude.json'))
   fromClaudeShape(claudeJson?.mcpServers, '~/.claude.json')
   for (const directory of new Set(Array.isArray(cwd) ? cwd : [cwd])) {
+    if (typeof directory !== 'string' || !isAbsolute(directory)) continue
+    try { if (!statSync(directory).isDirectory()) continue } catch { continue }
     fromClaudeShape(readJson(join(directory, '.mcp.json'))?.mcpServers, '.mcp.json', directory)
   }
   for (const file of ['opencode.json', 'opencode.jsonc']) {
@@ -291,6 +293,7 @@ export async function apply(ctx, config) {
   const projectForks = new Map()
   const projectStarts = new Map()
   const projectControls = new Map()
+  const projectStartDirs = new Map()
   let contextDisposed = false
   ctx.effect(() => async () => {
     contextDisposed = true
@@ -300,7 +303,16 @@ export async function apply(ctx, config) {
   }, 'dsh-linux-context: project imports')
   // A desktop Host is shared, but a project .mcp.json belongs only to its own
   // agent. Creation and the first model step wait for these tools before the request.
-  const projectReady = new WeakSet()
+  const projectReady = new WeakMap()
+  const effectiveDirectory = (agent) => {
+    const directory = ctx.workingDirectory
+    if (!directory) return agent.session.header.cwd
+    try {
+      return directory.host?.(agent.session)?.cwd ?? directory.get(agent.session) ?? agent.session.header.cwd
+    } catch {
+      return agent.session.header.cwd
+    }
+  }
   const waitForStart = (starting, signal) => {
     if (!signal) return starting
     return new Promise((resolve, reject) => {
@@ -315,8 +327,12 @@ export async function apply(ctx, config) {
     })
   }
   const startProject = (agent, signal) => {
-    if (projectReady.has(agent)) return
-    if (projectStarts.has(agent)) return waitForStart(projectStarts.get(agent), signal)
+    const directory = effectiveDirectory(agent)
+    if (projectReady.has(agent) && projectReady.get(agent) === directory) return
+    if (projectStarts.has(agent)) {
+      if (projectStartDirs.get(agent) === directory) return waitForStart(projectStarts.get(agent), signal)
+      projectControls.get(agent)?.abort()
+    }
     const control = new AbortController()
     const onAbort = () => control.abort(signal.reason)
     if (signal?.aborted) onAbort()
@@ -328,14 +344,28 @@ export async function apply(ctx, config) {
       })
       try {
         control.signal.throwIfAborted()
-        const cwd = agent.session.header.cwd
-        if (typeof cwd !== 'string') { off(); projectReady.add(agent); return }
+        const cwd = directory
+        if (typeof cwd !== 'string') {
+          off()
+          projectReady.set(agent, cwd)
+          return
+        }
+        const previous = projectForks.get(agent)
+        if (previous) await previous()
         const found = discoverMcpServers(process.env, cwd).filter((server) => server.source === '.mcp.json')
         const selected = selectImports(found, settings.mcpImports, reserved)
         const forks = await start(agent.ctx, selected, control.signal)
         if (contextDisposed) { off(); await dispose(forks); return }
-        projectReady.add(agent)
-        const cleanup = async () => { off(); if (projectForks.delete(agent)) await dispose(forks) }
+        let disposed = false
+        const cleanup = async () => {
+          off()
+          if (projectForks.get(agent) === cleanup) projectForks.delete(agent)
+          if (projectReady.has(agent) && projectReady.get(agent) === cwd) projectReady.delete(agent)
+          if (disposed) return
+          disposed = true
+          await dispose(forks)
+        }
+        projectReady.set(agent, cwd)
         projectForks.set(agent, cleanup)
         agent.ctx.effect(() => cleanup, 'dsh-linux-context: project imports')
       } catch (error) {
@@ -345,8 +375,13 @@ export async function apply(ctx, config) {
     })()
     projectStarts.set(agent, starting)
     projectControls.set(agent, control)
+    projectStartDirs.set(agent, directory)
     return starting.finally(() => {
-      if (projectStarts.get(agent) === starting) projectStarts.delete(agent)
+      if (projectStarts.get(agent) === starting) {
+        projectStarts.delete(agent)
+        projectControls.delete(agent)
+        projectStartDirs.delete(agent)
+      }
       if (projectControls.get(agent) === control) projectControls.delete(agent)
       signal?.removeEventListener('abort', onAbort)
     })

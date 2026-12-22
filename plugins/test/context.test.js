@@ -57,6 +57,16 @@ test('project MCP discovery scopes consent and stdio cwd to each workspace', () 
   } finally { f.cleanup() }
 })
 
+test('project MCP discovery skips relative, missing, and non-directory roots', () => {
+  const f = fixture()
+  const file = join(f.home, 'not-a-directory')
+  try {
+    writeFileSync(file, 'x')
+    const found = discoverMcpServers(f.env, [f.proj, 'relative/proj', join(f.home, 'missing'), file]).filter((s) => s.name === 'projtool')
+    assert.deepEqual(found.map((s) => s.cwd), [f.proj])
+  } finally { f.cleanup() }
+})
+
 test('same-named project servers are selected by workspace identity', () => {
   const a = { name: 'tool', cwd: '/work/a', source: '.mcp.json', config: { transport: 'stdio', command: 'node', args: ['a.js'], env: {}, cwd: '/work/a' } }
   const b = { name: 'tool', cwd: '/work/b', source: '.mcp.json', config: { transport: 'stdio', command: 'node', args: ['b.js'], env: {}, cwd: '/work/b' } }

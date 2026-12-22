@@ -463,20 +463,24 @@ test('app: first run, one pasted OpenRouter key, keyring, ready to chat', { skip
     '.claude/CLAUDE.md': '# my rules',
     '.claude.json': JSON.stringify({ mcpServers: { grafana: { command: 'mcp-grafana' } } }),
   } })
-  const seedLlm = await startMockLlm({ rules: [] })
   const profilePackage = join(h.dir, 'package.json')
-  const originalProfile = readFileSync(profilePackage, 'utf8')
-  const desktopProfile = JSON.parse(readFileSync(profilePackage, 'utf8'))
-  const originalPatch = readFileSync(join(h.dir, 'cordis.patch.yml'), 'utf8')
-  writeFileSync(profilePackage, JSON.stringify({ ...desktopProfile, dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-headless', 'dsh-linux-bundle'] } } }))
-  writeFileSync(join(h.dir, 'cordis.patch.yml'), mockProviderPatch(seedLlm.url))
+  const patchPath = join(h.dir, 'cordis.patch.yml')
+  let seedLlm
+  let originalProfile
+  let originalPatch
   try {
+    seedLlm = await startMockLlm({ rules: [] })
+    originalProfile = readFileSync(profilePackage, 'utf8')
+    const desktopProfile = JSON.parse(originalProfile)
+    originalPatch = readFileSync(patchPath, 'utf8')
+    writeFileSync(profilePackage, JSON.stringify({ ...desktopProfile, dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-headless', 'dsh-linux-bundle'] } } }))
+    writeFileSync(patchPath, mockProviderPatch(seedLlm.url))
     const seeded = await runDsh(h, ['seed project history'], { cwd: join(h.home, 'proj') })
     assert.equal(seeded.code, 0, seeded.stderr)
   } finally {
-    await seedLlm.close()
-    writeFileSync(profilePackage, originalProfile)
-    writeFileSync(join(h.dir, 'cordis.patch.yml'), originalPatch)
+    await seedLlm?.close()
+    if (originalProfile !== undefined) writeFileSync(profilePackage, originalProfile)
+    if (originalPatch !== undefined) writeFileSync(patchPath, originalPatch)
   }
   // Private runtime dir; no GVFS, whose FUSE mount there outlives the session.
   const runtimeDir = join(h.home, 'run')
