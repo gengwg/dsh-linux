@@ -53,3 +53,13 @@ test('browserUse object can show the browser and select a Chromium executable', 
     assert.deepEqual(browserUseConfig(env), { mode: 'launch', headless: false })
   })
 })
+
+test('an unreadable settings file fails closed', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'browser-use-settings-'))
+  try {
+    mkdirSync(join(dir, '.config/dsh-linux/settings.json'), { recursive: true })
+    const env = { HOME: dir, XDG_CONFIG_HOME: join(dir, '.config') }
+    assert.equal(browserUseEnabled(env), false)
+    assert.deepEqual(browserUseConfig(env), { mode: 'launch', headless: true })
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})

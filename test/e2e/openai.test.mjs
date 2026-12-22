@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { startMockLlm } from '../support/mock-llm.mjs'
-import { makeHome, runDsh, mockProviderPatch, approveImports, vendorEngram, runtimeDir } from '../support/dsh-env.mjs'
+import { makeHome, runDsh, mockProviderPatch, approveImports, vendorEngram, loadAgentSessionEvents } from '../support/dsh-env.mjs'
 
 const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-headless', 'dsh-linux-bundle', '@deepseek-ai/dsh-experimental-forge-bundle']
 const fixture = resolve(import.meta.dirname, '../support/mcp-fixture.mjs')
@@ -69,7 +69,7 @@ test('Codex sessions: a queued rollout imports and resumes with the current DSH 
   mkdirSync(join(settingsPath, '..'), { recursive: true })
   const selection = { source: 'codex', id: sourceId }
   writeFileSync(settingsPath, JSON.stringify({ sessionImportQueue: [selection] }))
-  const { importedSessionId } = await import(join(runtimeDir, 'node_modules/dsh-linux-plugins/src/agent-session-import/events.js'))
+  const { importedSessionId } = await loadAgentSessionEvents()
   try {
     const warm = await runDsh(h, ['warm up'], { cwd, env: { PATH: '/usr/bin:/bin' } })
     assert.equal(warm.code, 0, `${warm.stderr}\n${warm.stdout}`)
@@ -85,7 +85,9 @@ test('Codex sessions: a queued rollout imports and resumes with the current DSH 
     assert.equal(request.model, 'mock-model')
     assert.ok(JSON.stringify(request.messages).includes('CODEX-IMPORT-CANARY'), 'resumed request lost imported history')
     // Repeating the same queue entry is a duplicate, not a second import.
-    writeFileSync(settingsPath, JSON.stringify({ ...settings, sessionImportQueue: [selection] }))
+    const queued = { ...settings, sessionImportQueue: [selection] }
+    delete queued.sessionImportStatus
+    writeFileSync(settingsPath, JSON.stringify(queued))
     const again = await runDsh(h, ['warm up'], { cwd, env: { PATH: '/usr/bin:/bin' } })
     assert.equal(again.code, 0, again.stderr)
     settings = JSON.parse(readFileSync(settingsPath, 'utf8'))

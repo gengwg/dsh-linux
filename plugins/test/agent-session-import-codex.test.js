@@ -100,12 +100,18 @@ test('unknown visible content and missing project directories fail closed', asyn
   await assert.rejects(readCodexSession({ home: h, id: ID }), /project directory/)
 })
 
-test('duplicate thread IDs with conflicting metadata fail discovery and reading', async (t) => {
+test('duplicate thread IDs resolve to the newest copy without hiding other sessions', async (t) => {
   const h = home(t)
-  put(h, ID, [meta(), prompt(), answer()])
-  put(h, ID, [row('session_meta', { id: ID, cwd: '/tmp/conflict' }), prompt('conflicting'), answer()], '2026/01/02')
-  await assert.rejects(listCodexSessions({ home: h }), /duplicate Codex session id/)
-  await assert.rejects(readCodexSession({ home: h, id: ID }), /duplicate Codex session id/)
+  const older = put(h, ID, [meta(), prompt('first copy'), answer()])
+  const newer = put(h, ID, [row('session_meta', { id: ID, cwd: '/tmp/conflict' }), prompt('conflicting'), answer()], '2026/01/02')
+  utimesSync(older, new Date(1_000), new Date(1_000))
+  utimesSync(newer, new Date(2_000), new Date(2_000))
+  const listed = await listCodexSessions({ home: h })
+  assert.equal(listed.length, 1)
+  assert.equal(listed[0].cwd, '/tmp/conflict')
+  const result = await readCodexSession({ home: h, id: ID })
+  assert.equal(result.cwd, '/tmp/conflict')
+  assert.equal(result.turns[0].user, 'conflicting')
 })
 
 test('a forked source session_meta is ignored instead of replacing the thread identity', async (t) => {
@@ -189,16 +195,21 @@ test('legacy event-only reasoning and local shell output remain importable', asy
   assert.match(result.turns[0].assistant[2].text, /local_shell[\s\S]*\/tmp\/project/)
 })
 
-test('identical rollouts deduplicate but conflicting copies are refused', async (t) => {
+test('duplicate rollouts resolve deterministically to the newest file', async (t) => {
   const h = home(t)
-  const path = put(h, ID, [meta(), meta(), prompt(), answer()])
+  const older = put(h, ID, [meta(), prompt('older content'), answer()])
   const duplicate = join(h, '.codex/sessions/2026/01/02')
   mkdirSync(duplicate, { recursive: true })
-  writeFileSync(join(duplicate, `rollout-2026-01-01T00-00-00-${ID}.jsonl`), `${[meta(), meta(), prompt(), answer()].map(JSON.stringify).join('\n')}\n`)
+  const newer = join(duplicate, `rollout-2026-01-01T00-00-00-${ID}.jsonl`)
+  writeFileSync(newer, `${[meta(), prompt('newer content'), answer()].map(JSON.stringify).join('\n')}\n`)
+  utimesSync(older, new Date(1_000), new Date(1_000))
+  utimesSync(newer, new Date(2_000), new Date(2_000))
   assert.equal((await listCodexSessions({ home: h })).length, 1)
-  assert.equal((await readCodexSession({ home: h, id: ID })).turns.length, 1)
-  writeFileSync(path, `${[meta(), prompt('different content'), answer()].map(JSON.stringify).join('\n')}\n`)
-  await assert.rejects(readCodexSession({ home: h, id: ID }), /duplicate Codex session id/)
+  assert.equal((await listCodexSessions({ home: h }))[0].title, 'newer content')
+  assert.equal((await readCodexSession({ home: h, id: ID })).turns[0].user, 'newer content')
+  // Equal mtimes still pick one file deterministically by path.
+  utimesSync(newer, new Date(1_000), new Date(1_000))
+  assert.equal((await readCodexSession({ home: h, id: ID })).turns[0].user, 'newer content')
 })
 
 test('modern paginated rollouts import response_item and item_completed copies once', async (t) => {

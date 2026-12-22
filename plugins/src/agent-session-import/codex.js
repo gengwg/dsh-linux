@@ -40,14 +40,13 @@ async function rolloutFiles(root) {
   }
   const ids = new Map()
   for (const file of files) {
-    if (ids.has(file.id)) {
-      const previous = await defaultStat(ids.get(file.id).path)
-      const current = await defaultStat(file.path)
-      if (previous.size !== current.size) throw new Error(`duplicate Codex session id ${file.id}`)
-      const [a, b] = await Promise.all([readTranscript(ids.get(file.id).path), readTranscript(file.path)])
-      if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`duplicate Codex session id ${file.id}`)
-      if (current.mtimeMs > previous.mtimeMs) ids.set(file.id, file)
-    } else ids.set(file.id, file)
+    const previous = ids.get(file.id)
+    if (!previous) { ids.set(file.id, file); continue }
+    // Reverted/forked rollouts can share a thread ID. Prefer the newest file
+    // deterministically instead of parsing (or rejecting) every duplicate
+    // during discovery, and never let one duplicate hide other sessions.
+    const [a, b] = await Promise.all([defaultStat(previous.path), defaultStat(file.path)])
+    if (b.mtimeMs > a.mtimeMs || (b.mtimeMs === a.mtimeMs && file.path > previous.path)) ids.set(file.id, file)
   }
   return [...ids.values()]
 }
@@ -86,6 +85,7 @@ async function readTranscript(path, io = {}) {
   }
   if (tail.trim()) throw new Error('unterminated tail in Codex rollout')
   const after = await stat(path)
+  if (streamed !== after.size) throw new Error('Codex rollout changed during import')
   if (before.size !== after.size || before.mtimeMs !== after.mtimeMs) throw new Error('Codex rollout changed during import')
   return rows
 }
@@ -118,17 +118,19 @@ const OMITTED_TOOL_PART = {
   encrypted_content: '[encrypted content omitted]',
 }
 
+function toolPartText(part) {
+  if (part?.type === 'input_text' || part?.type === 'output_text' || part?.type === 'text') {
+    if (typeof part.text !== 'string') throw new Error('malformed Codex tool output text')
+    return part.text
+  }
+  const omitted = OMITTED_TOOL_PART[part?.type]
+  if (omitted) return omitted
+  throw new Error(`unsupported visible content: ${String(part?.type)}`)
+}
+
 function outputText(output) {
   if (typeof output === 'string') return output
-  if (Array.isArray(output)) return output.map((part) => {
-    if (part?.type === 'input_text' || part?.type === 'output_text') {
-      if (typeof part.text !== 'string') throw new Error('malformed Codex tool output text')
-      return part.text
-    }
-    const omitted = OMITTED_TOOL_PART[part?.type]
-    if (omitted) return omitted
-    throw new Error(`unsupported visible content: ${String(part?.type)}`)
-  }).join('\n')
+  if (Array.isArray(output)) return output.map(toolPartText).join('\n')
   return output
 }
 
@@ -146,15 +148,7 @@ function eventToolResult(event) {
   if (!event.result || typeof event.result !== 'object') return { output: undefined }
   if ('Err' in event.result) return { error: event.result.Err, status: 'error' }
   const result = event.result.Ok ?? event.result
-  const content = Array.isArray(result.content) ? result.content.map((part) => {
-    if (part?.type === 'text' || part?.type === 'input_text' || part?.type === 'output_text') {
-      if (typeof part.text !== 'string') throw new Error('malformed Codex tool output text')
-      return part.text
-    }
-    const omitted = OMITTED_TOOL_PART[part?.type]
-    if (omitted) return omitted
-    throw new Error(`unsupported visible content: ${String(part?.type)}`)
-  }).join('\n') : result.structured_content ?? result.content
+  const content = Array.isArray(result.content) ? result.content.map(toolPartText).join('\n') : result.structured_content ?? result.content
   return { output: content, error: result.is_error ? 'The source marked this tool result as an error.' : undefined, status: result.is_error ? 'error' : 'completed' }
 }
 
@@ -238,6 +232,12 @@ function normalize(rows, id) {
       return block.text
     })
   }
+  const addResponseCall = (key, name, input, id) => {
+    if (typeof id === 'string' && id) responseIds.add(id)
+    if (typeof key !== 'string') { addCall(key, name, input); return }
+    responseIds.add(key)
+    if (!itemToolIds.has(key)) addCall(key, name, input)
+  }
   const responseItem = (payload) => {
     switch (payload.type) {
       case 'message':
@@ -259,41 +259,21 @@ function normalize(rows, id) {
         if (typeof payload.id === 'string') responseIds.add(payload.id)
         break
       }
-      case 'function_call': {
-        const key = payload.call_id
-        if (typeof payload.id === 'string') responseIds.add(payload.id)
-        if (typeof key === 'string') {
-          responseIds.add(key)
-          if (!itemToolIds.has(key)) addCall(key, [payload.namespace, payload.name].filter(Boolean).join('.'), payload.arguments)
-        } else addCall(key, [payload.namespace, payload.name].filter(Boolean).join('.'), payload.arguments)
+      case 'function_call':
+        addResponseCall(payload.call_id, [payload.namespace, payload.name].filter(Boolean).join('.'), payload.arguments, payload.id)
         break
-      }
-      case 'custom_tool_call': {
-        const key = payload.call_id
-        if (typeof payload.id === 'string') responseIds.add(payload.id)
-        if (typeof key === 'string') {
-          responseIds.add(key)
-          if (!itemToolIds.has(key)) addCall(key, [payload.namespace, payload.name].filter(Boolean).join('.'), payload.input)
-        } else addCall(key, [payload.namespace, payload.name].filter(Boolean).join('.'), payload.input)
+      case 'custom_tool_call':
+        addResponseCall(payload.call_id, [payload.namespace, payload.name].filter(Boolean).join('.'), payload.input, payload.id)
         break
-      }
-      case 'local_shell_call': {
-        const key = payload.call_id ?? payload.id
-        if (typeof payload.id === 'string') responseIds.add(payload.id)
-        if (typeof key === 'string') {
-          responseIds.add(key)
-          if (!itemToolIds.has(key)) addCall(key, 'local_shell', payload.action)
-        } else addCall(key, 'local_shell', payload.action)
+      case 'local_shell_call':
+        addResponseCall(payload.call_id ?? payload.id, 'local_shell', payload.action, payload.id)
         break
-      }
       case 'web_search_call':
         if (typeof payload.id === 'string') responseIds.add(payload.id)
         target()?.assistant.push(toolTranscript({ source: 'codex', name: 'web_search', input: payload.action, status: payload.status ?? 'completed' }))
         break
       case 'tool_search_call':
-        addCall(payload.call_id ?? payload.id, 'tool_search', payload.arguments)
-        if (typeof payload.id === 'string' && payload.id) responseIds.add(payload.id)
-        if (typeof payload.call_id === 'string' && payload.call_id) responseIds.add(payload.call_id)
+        addResponseCall(payload.call_id ?? payload.id, 'tool_search', payload.arguments, payload.id)
         break
       case 'function_call_output':
       case 'custom_tool_call_output': {
@@ -483,8 +463,8 @@ function discovery(rows, id, mtime) {
       if (attachments(event)) throw new Error('unsupported visible content: user attachment')
       title = promptText(event.message)
     } else if (event?.type === 'item_completed' && event.item?.type === 'UserMessage') {
-      for (const part of event.item.content ?? []) if (part?.type === 'text') title = (title ?? '') + part.text
-      title = promptText(title ?? '')
+      const text = (event.item.content ?? []).filter((part) => part?.type === 'text' && typeof part.text === 'string').map((part) => part.text).join('')
+      title = promptText(text)
     }
   }
   if (!title) return undefined

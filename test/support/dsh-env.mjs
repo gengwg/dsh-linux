@@ -152,6 +152,11 @@ export function fakeSsh(home) {
   return dir
 }
 
+/** The runtime copy's session-import event helpers, so tests do not hard-code the module path twice. */
+export async function loadAgentSessionEvents() {
+  return import(join(runtimeDir, 'node_modules/dsh-linux-plugins/src/agent-session-import/events.js'))
+}
+
 /** Settings entries approving MCP imports exactly as discovered in this home; cwd defaults to the app's launch directory. */
 export async function approveImports(h, names, cwd = h.home) {
   const { discoverMcpServers, fingerprint } = await import(join(runtimeDir, 'node_modules/dsh-linux-plugins/src/context.js'))

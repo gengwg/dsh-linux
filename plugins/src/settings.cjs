@@ -13,8 +13,10 @@ const { dirname, isAbsolute, join } = require('node:path')
 
 // Ordered: the first matching prefix wins, so sk-or-, sk-ant- and OpenAI's
 // sk-proj-/sk-svcacct-/sk-admin- are checked before DeepSeek's plain sk-.
-// OpenAI's legacy sk- keys are indistinguishable from DeepSeek's sk- prefix,
-// so they are imported as DeepSeek here; add them as OpenAI on the Models page.
+// `prefix` is the primary/display prefix; `prefixes` lists every accepted
+// prefix. OpenAI's legacy sk- keys are indistinguishable from DeepSeek's sk-
+// prefix, so they are imported as DeepSeek here; add them as OpenAI on the
+// Models page.
 const PROVIDERS = [
   {
     id: 'openrouter', label: 'OpenRouter', prefix: 'sk-or-', credential: 'OPENROUTER_API_KEY',
@@ -443,13 +445,15 @@ function grafanaUrl(value) {
 // Object fields: headless (default true) and executablePath. Launch mode always
 // starts an isolated Chromium, never the user's logged-in browser profile.
 function browserUseEnabled(env = process.env) {
-  const value = readSettings(env).browserUse
+  let value
+  try { value = readSettings(env).browserUse } catch { return false }
   if (value === true) return true
   return !!value && typeof value === 'object' && !Array.isArray(value) && value.enabled !== false
 }
 
 function browserUseConfig(env = process.env) {
-  const value = readSettings(env).browserUse
+  let value
+  try { value = readSettings(env).browserUse } catch { value = undefined }
   const object = value && typeof value === 'object' && !Array.isArray(value) ? value : {}
   const config = { mode: 'launch', headless: object.headless !== false }
   if (typeof object.executablePath === 'string' && object.executablePath.trim() !== '') config.executablePath = object.executablePath.trim()
