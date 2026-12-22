@@ -55,12 +55,17 @@ test('app: Remember my choice applies a connector approval to the rest of the se
   assert.ok(card.includes('this session'), 'the card says the choice is scoped to the session')
   assert.ok(!existsSync(fixtureLog), 'nothing may reach the connector before approval')
   assert.ok(await page.evaluate(`(() => {
-    const label = [...document.querySelectorAll('label')].find((el) => el.innerText.includes('Remember my choice'))
-    const box = label?.querySelector('input[type="checkbox"]')
-    if (!box) return false
+    const labels = [...document.querySelectorAll('label')].filter((el) => el.innerText.includes('Remember my choice'))
+    if (labels.length !== 1) return false
+    const box = labels[0].querySelector('input[type="checkbox"]')
+    if (!box || box.checked) return false
     box.click()
-    return box.checked
-  })()`), 'the remember checkbox should check')
+    return true
+  })()`), 'exactly one remember checkbox should be present')
+  await page.waitFor(`(() => {
+    const labels = [...document.querySelectorAll('label')].filter((el) => el.innerText.includes('Remember my choice'))
+    return labels.length === 1 && labels[0].querySelector('input[type="checkbox"]')?.checked === true
+  })()`, { what: 'the remember checkbox to be checked' })
   assert.ok(await page.evaluate(clickExpr('Allow', { exact: true })))
   await page.waitFor('document.body.innerText.includes("SESSION-ALLOW-DONE")', { what: 'the final answer' })
   assert.ok(!(await page.evaluate('!!document.querySelector("[data-approval-key]")')), 'no second approval card should appear')
