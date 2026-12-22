@@ -173,7 +173,7 @@ jobs:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          git fetch --no-tags origin "refs/pull/$PR_NUMBER/head" || true
+          git fetch --no-tags origin "refs/pull/$PR_NUMBER/head" || echo "::warning::could not fetch the release PR head; the tests will run"
           node scripts/release-tested.mjs "$REPO" "$PR_HEAD_SHA" | tee -a "$GITHUB_OUTPUT"
       - name: Install the release candidate
         run: |
