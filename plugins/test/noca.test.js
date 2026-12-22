@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import settings from '../src/settings.cjs'
 import {
-  apply, Config, matchRoute, requestDecision, routeTable, runNoca, validateRequest, validLitePath,
+  apply, Config, decodeScreenshot, matchRoute, requestDecision, routeTable, runNoca, validateRequest, validLitePath,
 } from '../src/noca.js'
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
@@ -209,6 +209,14 @@ test('runNoca runs without a shell, reports failures, and handles missing binari
   } finally { fake.cleanup() }
 })
 
+test('screenshot decoding refuses malformed base64 and oversized images', () => {
+  assert.deepEqual(decodeScreenshot(PNG.toString('base64')), PNG)
+  assert.throws(() => decodeScreenshot('not base64!'), /invalid base64/)
+  assert.throws(() => decodeScreenshot('AAAA===='), /invalid base64/)
+  assert.throws(() => decodeScreenshot(''), /invalid base64/)
+  assert.throws(() => decodeScreenshot(Buffer.alloc(5).toString('base64'), 4), /oversized/)
+})
+
 test('plugin tools, session auto-start, approval gate, and screenshot attachment', async () => {
   const fake = makeCli()
   try {
@@ -234,6 +242,8 @@ test('plugin tools, session auto-start, approval gate, and screenshot attachment
     const ask = await pre({ name: 'noca_request', arguments: click, signal: exec.signal }, async () => ({ kind: 'allow' }))
     assert.equal(ask.kind, 'ask')
     assert.match(ask.reason, /mouse\/click/)
+    // Each approval decision reads the live catalog; there is no cached classification.
+    assert.equal(fake.calls().filter((c) => c[0] === 'sandbox' && c[1] === 'tools').length, 4)
     // Invalid args are refused without an approval prompt.
     const denied = await pre({ name: 'noca_request', arguments: { service: 'computer', method: 'GET', path: '/screenshot/?x=1' }, signal: exec.signal }, async () => ({ kind: 'allow' }))
     assert.equal(denied.kind, 'deny')

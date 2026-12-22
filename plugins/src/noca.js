@@ -26,9 +26,9 @@ const MAX_PARAMS = 64
 const MAX_PARAM_BYTES = 16 * 1024
 const PREVIEW_SIDE_CHARS = 2000
 const MAX_PATH_CHARS = 1024
+export const MAX_SCREENSHOT_BYTES = 20_000_000
 const IMAGE_MEDIA_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif']
 const VIEW_TIMEOUT_MS = 120000
-const CATALOG_TTL_MS = 60_000
 const MAX_BUFFER_BYTES = 64 * 1024 * 1024
 
 const IMAGE_SCHEMA = {
@@ -154,6 +154,17 @@ function previewText(value) {
   if (value.length <= PREVIEW_SIDE_CHARS * 2) return value
   const omitted = value.length - PREVIEW_SIDE_CHARS * 2
   return `${value.slice(0, PREVIEW_SIDE_CHARS)} … [${omitted} characters omitted] … ${value.slice(-PREVIEW_SIDE_CHARS)}`
+}
+
+/** Decode one NOCA screenshot, refusing malformed base64 or oversized images. */
+export function decodeScreenshot(value, maxBytes = MAX_SCREENSHOT_BYTES) {
+  if (typeof value !== 'string' || value.length === 0 || value.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(value)) {
+    throw new Error('NOCA task view returned invalid base64 screenshot data')
+  }
+  const bytes = Buffer.from(value, 'base64')
+  if (bytes.length === 0) throw new Error('NOCA task view returned an empty screenshot')
+  if (bytes.length > maxBytes) throw new Error(`NOCA task view returned an oversized screenshot (${bytes.length} bytes)`)
+  return bytes
 }
 
 /** Stable full-request digest for session approval keys, separate from the display preview. */
@@ -286,8 +297,6 @@ export function apply(ctx, config) {
   }
   const command = config.command
   const sandbox = config.sandbox
-  let routes
-  let routesAt = 0
   let tail = Promise.resolve()
   const enqueue = (work) => {
     const run = tail.then(work, work)
@@ -297,14 +306,10 @@ export function apply(ctx, config) {
   const run = (args, { signal, timeoutMs = config.timeoutMs } = {}) =>
     runNoca(command, args, { signal, timeoutMs })
 
-  async function loadCatalog({ signal, force = false } = {}) {
-    if (!force && routes && Date.now() - routesAt < CATALOG_TTL_MS) return routes
+  async function loadCatalog({ signal } = {}) {
     const result = await run(['sandbox', 'tools', sandbox, '-o', 'json'], { signal })
     if (result.exitCode !== 0) throw nocaFailure(result, 'sandbox tools', command)
-    const table = routeTable(parseNocaJson(result, 'sandbox tools', command))
-    routes = table
-    routesAt = Date.now()
-    return table
+    return routeTable(parseNocaJson(result, 'sandbox tools', command))
   }
 
   async function sessionStatus({ signal } = {}) {
@@ -352,13 +357,7 @@ export function apply(ctx, config) {
         throw new Error('NOCA task view did not return a screenshot')
       }
       const mediaType = IMAGE_MEDIA_TYPES.includes(data.media_type) ? data.media_type : 'image/png'
-      let bytes
-      try {
-        bytes = Buffer.from(data.screenshot, 'base64')
-      } catch {
-        throw new Error('NOCA task view returned invalid base64 screenshot data')
-      }
-      if (bytes.length === 0) throw new Error('NOCA task view returned an empty screenshot')
+      const bytes = decodeScreenshot(data.screenshot)
       const ref = await attachments.saveImage({ data: bytes, mediaType, name: 'noca-desktop.png' })
       return {
         state_id: data.state_id,
@@ -435,7 +434,7 @@ export function apply(ctx, config) {
     if (args.service !== undefined && !SERVICES.includes(args.service)) {
       throw new Error(`service must be one of ${SERVICES.join(', ')}`)
     }
-    const table = await loadCatalog({ signal: exec.signal, force: true })
+    const table = await loadCatalog({ signal: exec.signal })
     const selected = table
       .filter((route) => args.service === undefined || route.service === args.service)
       .map((route) => ({
