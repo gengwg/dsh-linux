@@ -1,7 +1,7 @@
 // First-run page logic. Key detection mirrors the main process (which decides);
 // this only gives feedback while typing.
 const $ = (id) => document.getElementById(id)
-const PREFIXES = [['sk-or-', 'OpenRouter'], ['sk-ant-', 'Anthropic'], ['sk-', 'DeepSeek']]
+const PREFIXES = [['sk-or-', 'OpenRouter'], ['sk-ant-', 'Anthropic'], ['sk-proj-', 'OpenAI'], ['sk-svcacct-', 'OpenAI'], ['sk-admin-', 'OpenAI'], ['sk-', 'DeepSeek']]
 
 function detect(key) {
   const k = key.trim()
@@ -133,7 +133,7 @@ $('key').addEventListener('input', () => {
 })
 $('key').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !$('start').disabled) $('start').click() })
 let savedProviders = []
-const NAMES = { deepseek: 'DeepSeek', openrouter: 'OpenRouter', anthropic: 'Anthropic' }
+const NAMES = { deepseek: 'DeepSeek', openai: 'OpenAI', openrouter: 'OpenRouter', anthropic: 'Anthropic' }
 function refreshStart() {
   const typed = detect($('key').value)
   const canUseSaved = !$('key').value.trim() && savedProviders.length > 0

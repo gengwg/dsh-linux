@@ -1,16 +1,21 @@
 // Bring the context people already have for other coding agents into dsh,
 // reading it in place: ~/.claude/CLAUDE.md as user-global instructions, MCP
-// servers declared for Claude Code and opencode, and a short memory guide.
+// servers declared for Claude Code, opencode and OpenAI Codex, and a short
+// memory guide.
 // Nothing here writes to those tools' files. MCP servers are imported only by
 // name from the user's own selection, because a server config often carries
 // tokens and grants the agent new reach.
 import { createHash } from 'node:crypto'
 import { readFileSync, existsSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { isAbsolute, join } from 'node:path'
+import { isAbsolute, join, resolve } from 'node:path'
 import { resolveDshHome, resolveAgentsHome } from '@deepseek-ai/dsh-home-paths'
 import z from '@deepseek-ai/schemastery'
 import * as McpClient from '@deepseek-ai/dsh-mcp-client'
+// smol-toml is pinned at the root of the shipped runtime (a dependency of
+// @deepseek-ai/dsh through dsh-client-ui-connectors), so this imports no new
+// package. An upgrade that drops or nests it would need Codex discovery revisited.
+import { parse as parseToml } from 'smol-toml'
 import { grafanaUrl, settingsPath } from './settings.js'
 import { CONNECTOR_SERVERS } from './official-connectors.js'
 
@@ -92,6 +97,107 @@ export function discoverMcpServers(env = process.env, cwd = process.cwd()) {
         found.push({ name: serverName, source: `opencode/${file}`, unsupported: `type "${s.type}"` })
       }
     }
+  }
+  found.push(...codexMcpServers(env, home))
+  return found
+}
+
+const CODEX_APP_ENTRY_NAMES = new Set(['node_repl', 'computer-use'])
+
+function isCodexAppCommand(command) {
+  return command.includes('/ChatGPT.app/') || (!command.startsWith('/') && command.includes('.app/'))
+}
+
+function isTable(value) {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function setHeader(headers, name, value) {
+  for (const existing of Object.keys(headers)) {
+    if (existing.toLowerCase() === name.toLowerCase()) delete headers[existing]
+  }
+  headers[name] = value
+}
+
+// Codex user-level MCP config: $CODEX_HOME/config.toml, else ~/.codex/config.toml.
+// Field rules follow upstream dsh-client-ui-connectors' Codex importer; header
+// resolution follows Codex itself (static, then env_http_headers, then bearer).
+function codexMcpServers(env, home) {
+  const configuredHome = env.CODEX_HOME
+  const customHome = typeof configuredHome === 'string' && configuredHome.trim() !== ''
+  const source = customHome ? '$CODEX_HOME/config.toml' : '~/.codex/config.toml'
+  const path = resolve(customHome ? configuredHome : join(home, '.codex'), 'config.toml')
+  let text
+  try { text = readFileSync(path, 'utf8') } catch { return [] }
+  let doc
+  try { doc = parseToml(text) } catch { return [] }
+  const servers = doc?.mcp_servers
+  if (!isTable(servers)) return []
+  const found = []
+  for (const [name, entry] of Object.entries(servers)) {
+    if (!isTable(entry)) {
+      found.push({ name, source, unsupported: `mcp_servers.${name} is not a table` })
+      continue
+    }
+    let bad
+    const read = (key, valid) => {
+      const value = entry[key]
+      if (value === undefined) return undefined
+      if (!valid(value)) { bad ??= key; return undefined }
+      return value
+    }
+    const textField = (key) => read(key, (value) => typeof value === 'string')
+    const listField = (key) => read(key, (value) => Array.isArray(value) && value.every((item) => typeof item === 'string')) ?? []
+    const tableField = (key) => {
+      const value = read(key, (entryValue) => isTable(entryValue) && Object.values(entryValue).every((item) => typeof item === 'string'))
+      return value === undefined ? {} : { ...value }
+    }
+    const flagField = (key) => read(key, (value) => typeof value === 'boolean')
+    const command = textField('command')
+    if (command !== undefined) {
+      const args = listField('args')
+      const cwd = textField('cwd')
+      const serverEnv = tableField('env')
+      const environment = textField('environment_id')
+      const disabled = flagField('enabled') === false
+      if (bad !== undefined) { found.push({ name, source, unsupported: `field "${bad}" has an unexpected type` }); continue }
+      if (CODEX_APP_ENTRY_NAMES.has(name) && isCodexAppCommand(command)) { found.push({ name, source, unsupported: 'app entry' }); continue }
+      if (environment !== undefined && environment !== 'local') { found.push({ name, source, unsupported: `environment "${environment}" (only local is supported)` }); continue }
+      found.push({ name, source, disabled, config: { transport: 'stdio', command, args, env: serverEnv, ...(cwd === undefined ? {} : { cwd }) } })
+      continue
+    }
+    const url = textField('url')
+    if (url !== undefined) {
+      const httpHeaders = tableField('http_headers')
+      const envHttpHeaders = tableField('env_http_headers')
+      const bearerTokenEnv = textField('bearer_token_env_var')
+      const httpHeadersHelper = textField('http_headers_helper')
+      const auth = textField('auth')
+      const environment = textField('environment_id')
+      const disabled = flagField('enabled') === false
+      if (bad !== undefined) { found.push({ name, source, unsupported: `field "${bad}" has an unexpected type` }); continue }
+      if (environment !== undefined && environment !== 'local') { found.push({ name, source, unsupported: `environment "${environment}" (only local is supported)` }); continue }
+      if (httpHeadersHelper !== undefined) { found.push({ name, source, unsupported: 'http_headers_helper (not imported)' }); continue }
+      const headers = {}
+      for (const [header, value] of Object.entries(httpHeaders)) setHeader(headers, header, value)
+      for (const [header, envName] of Object.entries(envHttpHeaders)) {
+        const value = env[envName]
+        if (typeof value === 'string' && value.trim() !== '') setHeader(headers, header, value)
+      }
+      if (bearerTokenEnv !== undefined) {
+        const token = env[bearerTokenEnv]
+        if (typeof token !== 'string' || token === '') { found.push({ name, source, unsupported: `bearer_token_env_var ${bearerTokenEnv} is not set` }); continue }
+        setHeader(headers, 'Authorization', `Bearer ${token}`)
+      }
+      const hasAuthorization = Object.keys(headers).some((header) => header.toLowerCase() === 'authorization')
+      if (!hasAuthorization && entry.oauth !== undefined) { found.push({ name, source, unsupported: 'OAuth sign-in' }); continue }
+      if (!hasAuthorization && auth === 'chatgpt') { found.push({ name, source, unsupported: 'ChatGPT sign-in' }); continue }
+      if (!hasAuthorization && auth === 'oauth') { found.push({ name, source, unsupported: 'OAuth sign-in' }); continue }
+      if (!hasAuthorization && auth !== undefined) { found.push({ name, source, unsupported: `auth "${auth}"` }); continue }
+      found.push({ name, source, disabled, config: { transport: 'streamable-http', url, headers } })
+      continue
+    }
+    found.push({ name, source, unsupported: bad === undefined ? 'entry needs a command or a url' : `field "${bad}" has an unexpected type` })
   }
   return found
 }

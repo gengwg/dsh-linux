@@ -218,8 +218,24 @@ function keyHome() {
     await applySetup(choice, { runtimeDir, env, useKeyring: false, dshHome: join(home, '.dsh') })
     return JSON.parse(readFileSync(join(home, '.config/dsh-linux/settings.json'), 'utf8'))
   }
-  return { save, cleanup: () => rmSync(home, { recursive: true, force: true }) }
+  return { home, save, cleanup: () => rmSync(home, { recursive: true, force: true }) }
 }
+
+test('an OpenAI project key routes openai and sets its default model', async () => {
+  const h = keyHome()
+  try {
+    const saved = await h.save({ kind: 'key', key: 'sk-proj-openai0123456789' })
+    assert.deepEqual(saved.defaultModel, { provider: 'openai', model: 'gpt-6.3-astra' })
+    assert.deepEqual(saved.providers, ['openai'])
+    const credentials = readFileSync(join(h.home, '.dsh/.credentials.yaml'), 'utf8')
+    assert.match(credentials, /OPENAI_API_KEY:/)
+    assert.match(credentials, /sk-proj-openai0123456789/)
+    // A later key from another provider keeps the OpenAI default.
+    const second = await h.save({ kind: 'key', key: 'sk-ant-api03-second0123' })
+    assert.deepEqual(second.defaultModel, saved.defaultModel)
+    assert.deepEqual(second.providers.sort(), ['anthropic', 'openai'])
+  } finally { h.cleanup() }
+})
 
 test('the first key sets the default model; a second provider\'s key keeps it', async () => {
   const h = keyHome()

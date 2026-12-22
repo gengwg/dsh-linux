@@ -19,7 +19,7 @@ const DEFAULT_HIDDEN = [
   '.cargo/credentials.toml', '.vault-token',
   '.npmrc', '.claude.json', '.claude/.credentials.json', '.codex/auth.json', '.local/share/opencode/auth.json',
   // MCP server tokens (headers, env) live in these tools' configs.
-  '.config/opencode/opencode.json', '.config/opencode/opencode.jsonc',
+  '.config/opencode/opencode.json', '.config/opencode/opencode.jsonc', '.codex/config.toml',
   // Browser and mail profiles hold session cookies.
   '.mozilla', '.thunderbird', '.config/google-chrome', '.config/chromium', '.config/BraveSoftware',
 ]

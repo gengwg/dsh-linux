@@ -119,6 +119,7 @@ test('the guard: ~ paths, apply_patch paths and office inputs are checked too', 
     assert.equal(refusal('apply_patch', { input: patch('*** Update File: README.md') }, hidden, cwd, dir), undefined)
     assert.match(refusal('office_render', { input: '~/.netrc' }, hidden, cwd, dir), /credential location/)
     assert.ok(hidden.includes(join(dir, '.claude.json')) && hidden.includes(join(dir, '.dsh/.env')) && hidden.includes(join(dir, '.npmrc')))
+    assert.ok(hidden.includes(join(dir, '.codex/config.toml')) && hidden.includes(join(dir, '.codex/auth.json')))
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 

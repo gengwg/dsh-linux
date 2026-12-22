@@ -21,9 +21,10 @@
 
   <section class="card">
     <label for="key">API key</label>
-    <input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-…  (DeepSeek, OpenRouter or Anthropic)">
+    <input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-…  (DeepSeek, OpenAI, OpenRouter or Anthropic)">
     <p id="detected" class="hint" aria-live="polite">The provider is detected from the key.</p>
-    <p class="hint">No key yet? <a href="#" data-url="https://platform.deepseek.com/api_keys">Get a DeepSeek key</a>, or a free <a href="#" data-url="https://openrouter.ai/keys">OpenRouter key</a> to use its free models (their providers may keep or train on your prompts; an account set to zero data retention cannot use them).</p>
+    <p class="hint">OpenAI project keys (<code>sk-proj-…</code>) are detected; older <code>sk-…</code> OpenAI keys are read as DeepSeek, so add those as OpenAI under Models.</p>
+    <p class="hint">No key yet? <a href="#" data-url="https://platform.deepseek.com/api_keys">Get a DeepSeek key</a>, <a href="#" data-url="https://platform.openai.com/api-keys">an OpenAI key</a>, or a free <a href="#" data-url="https://openrouter.ai/keys">OpenRouter key</a> to use its free models (their providers may keep or train on your prompts; an account set to zero data retention cannot use them).</p>
     <div id="ollama" hidden>
       <p class="or">or run a local model, no key needed</p>
       <label for="ollama-model">Ollama model on this machine</label>
@@ -62,7 +63,7 @@
 
   <section class="card" id="session-import" hidden>
     <h2>Bring your existing work</h2>
-    <p class="hint">Choose sessions to import when DSH starts. Claude Code and OpenCode stay unchanged, and you can import more later from the DSH menu or beside New session.</p>
+    <p class="hint">Choose sessions to import when DSH starts. Claude Code, OpenCode and OpenAI Codex stay unchanged, and you can import more later from the DSH menu or beside New session.</p>
     <div id="session-errors" class="error" role="alert"></div>
     <div id="session-sources"></div>
     <p id="session-count" class="hint" aria-live="polite"></p>

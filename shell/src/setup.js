@@ -150,7 +150,7 @@ export async function setupState({ runtimeDir, env = process.env, useKeyring, ds
   // imported also need their .mcp.json servers offered.
   const sessionDirs = discovery.sessions.map((session) => session.cwd).filter((cwd) => typeof cwd === 'string' && cwd !== '')
   const workspaces = await discoveryDirs(projectDirs, current, sessionDirs)
-  const sourceNames = { 'claude-code': 'Claude Code', opencode: 'OpenCode' }
+  const sourceNames = { 'claude-code': 'Claude Code', opencode: 'OpenCode', codex: 'OpenAI Codex' }
   const sessionSources = Object.entries(sourceNames).map(([source, label]) => ({
     source, label,
     sessions: discovery.sessions.filter((session) => session.source === source).map((session, index) => ({ ...session, selected: index < 10 })),
@@ -279,7 +279,7 @@ export async function applySetup(choice, { runtimeDir, env = process.env, useKey
   if (choice.kind === 'key') {
     if (typeof choice.key !== 'string') throw new Error('Paste an API key.')
     const provider = settings.detectProvider(choice.key)
-    if (!provider) throw new Error('That does not look like an API key (expected sk-…).')
+    if (!provider) throw new Error('That does not look like an API key (expected sk-…, sk-proj-…, sk-svcacct-… or sk-admin-…).')
     await storeCredential({ name: provider.credential, value: choice.key.trim(), useKeyring, dshHome, runtimeDir })
     const providers = new Set(settings.readSettings(env).providers ?? [])
     if (Object.keys(provider.route).length) providers.add(provider.id)
@@ -290,10 +290,10 @@ export async function applySetup(choice, { runtimeDir, env = process.env, useKey
     const legacy = await legacyCredentials({ dshHome, runtimeDir })
     if (useKeyring) await copyLegacyToKeyring(legacy)
     const saved = settings.PROVIDERS.filter((p) => typeof legacy.refs[p.credential] === 'string' && legacy.refs[p.credential])
-    if (!saved.length) throw new Error('No saved DeepSeek, OpenRouter or Anthropic key was found.')
+    if (!saved.length) throw new Error('No saved DeepSeek, OpenAI, OpenRouter or Anthropic key was found.')
     const providers = new Set(settings.readSettings(env).providers ?? [])
     for (const p of saved) if (Object.keys(p.route).length) providers.add(p.id)
-    const preferred = ['deepseek', 'openrouter', 'anthropic'].map((id) => saved.find((p) => p.id === id)).find(Boolean)
+    const preferred = ['deepseek', 'openai', 'openrouter', 'anthropic'].map((id) => saved.find((p) => p.id === id)).find(Boolean)
     Object.assign(change, { providers: [...providers], defaultModel: keepDefault(preferred.defaultModel) })
   } else if (choice.kind === 'ollama') {
     if (typeof choice.model !== 'string' || !choice.model) throw new Error('Pick a local model.')
