@@ -10,7 +10,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { launchApp, appMainPid, MODIFIERS, ARROW_KEY_CODES } from '../support/cdp.mjs'
 import { startMockLlm, mainAgentRequests } from '../support/mock-llm.mjs'
 import { BUNDLES, skip, appCommand, have, makeHome, mockProviderPatch, runDsh, runtimeDir } from '../support/dsh-env.mjs'
-import { fakeZenity, clickExpr, dismissNotice, openWorkspace, UI, assertPortalRequest, readJsonl } from '../support/app-ui.mjs'
+import { fakeZenity, clickExpr, dismissNotice, openWorkspace, submitSetup, UI, assertPortalRequest, readJsonl } from '../support/app-ui.mjs'
 import { keyringSeed as makeKeyringSeed } from '../support/keyring.mjs'
 import { PORTAL_TIMEOUT_MESSAGE, PORTAL_TIMEOUT_MS } from '../../shell/src/external-link.js'
 import { startPortalFixture } from '../support/desktop-portal.mjs'
@@ -567,7 +567,7 @@ test('app: first run, one pasted OpenRouter key, keyring, ready to chat', { skip
     await setup.waitFor('document.getElementById("detected").textContent === "OpenRouter key"')
     await setup.typeInto('#grafana-url', 'https://acme.grafana.net/')
     await setup.typeInto('#grafana', 'glsa_test_0123456789abcdef0123456789')
-    assert.ok(await setup.evaluate('(() => { document.getElementById("start").click(); return true })()'))
+    await submitSetup(setup, 'start')
 
     const page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
     await openWorkspace(page)
@@ -613,7 +613,7 @@ test('app: first run with keys already saved by dsh starts in one click', { skip
   try {
     const setup = await app.attach((u) => u.endsWith('/ui/setup.html'))
     await setup.waitFor('document.getElementById("start").textContent.includes("saved OpenRouter key") && !document.getElementById("start").disabled', { what: 'the saved-keys start button' })
-    assert.ok(await setup.evaluate('(() => { document.getElementById("start").click(); return true })()'))
+    await submitSetup(setup, 'start')
     const page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
     await openWorkspace(page)
     await page.waitFor('[...document.querySelectorAll("button")].some((b) => /deepseek/i.test(b.getAttribute("aria-label") || ""))', { what: 'the OpenRouter default model' })
@@ -696,7 +696,7 @@ test('app: --oncall opens the shift session once, also from a second launch', { 
       await second.exited()
       await new Promise((r) => setTimeout(r, 2_000))
       assert.deepEqual(failures().slice(before), [], 'an --oncall during setup must not fail before setup ends')
-      assert.ok(await setup.evaluate('(() => { document.getElementById("skip").click(); return true })()'))
+      await submitSetup(setup, 'skip')
       await shows(await app.attach((u) => u.startsWith('http://127.0.0.1')))
       assert.deepEqual(failures().slice(before), [], 'an --oncall during setup waits for the window instead of failing')
       assert.equal(briefings(), 1)
