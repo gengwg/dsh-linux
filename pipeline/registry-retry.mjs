@@ -14,10 +14,17 @@ const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 
 export function retryTransient(run, { attempts = 3, pauseMs = 5_000, pause = sleep } = {}) {
   let result
   for (let attempt = 1; ; attempt++) {
-    result = run()
+    result = run(attempt)
     if (result.status === 0 || attempt === attempts || !transientRegistryFailure(`${result.stdout ?? ''}${result.stderr ?? ''}`)) {
       return { result, attempts: attempt }
     }
     pause(pauseMs * attempt)
   }
 }
+
+// Some edges of registry.npmjs.org hold an "OK" body for an attestation, cached
+// for a year (npm/cli#10368), and npm keeps its own copy too. The registry's
+// other hostname has a separate cache; signatures are verified the same way.
+/** Run `npm audit signatures`, retrying transport faults through registry.npmjs.com. */
+export const auditSignatures = (npm, options) => retryTransient(
+  (attempt) => npm(['audit', 'signatures', ...(attempt > 1 ? ['--registry=https://registry.npmjs.com/'] : [])]), options)

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { retryTransient, transientRegistryFailure } from '../registry-retry.mjs'
+import { auditSignatures, retryTransient, transientRegistryFailure } from '../registry-retry.mjs'
 
 // The body npm got from registry.npmjs.org during the v0.3.0-rc.7 release runs.
 const GLITCH = 'npm error invalid json response body at https://registry.npmjs.org/-/npm/v1/attestations/@smithy%2fcore@3.41.1 reason: Unexpected token \'O\', "OK" is not valid JSON'
@@ -44,4 +44,20 @@ test('a persistent transient fault stops after the attempt limit', () => {
   assert.equal(result.status, 1)
   assert.equal(attempts, 3)
   assert.equal(s.calls(), 3)
+})
+
+test('a bad reply stuck at the registry\'s edge cache is retried through its other hostname', () => {
+  const calls = []
+  const npm = (args) => { calls.push(args); return args.some((a) => a.includes('registry.npmjs.com')) ? { status: 0 } : { status: 1, stderr: GLITCH } }
+  const { result, attempts } = auditSignatures(npm, { pause: () => {} })
+  assert.equal(result.status, 0)
+  assert.equal(attempts, 2)
+  assert.deepEqual(calls[0], ['audit', 'signatures'])
+})
+
+test('a signature verdict is not retried through the other hostname', () => {
+  const calls = []
+  const { result } = auditSignatures((args) => { calls.push(args); return { status: 1, stdout: VERDICT } }, { pause: () => {} })
+  assert.equal(result.status, 1)
+  assert.equal(calls.length, 1)
 })
