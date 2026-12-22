@@ -1,8 +1,17 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
-/** Assert that a PID has no live process, allowing an unreaped zombie. */
-export function assertProcessStopped(pid) {
+/**
+ * Assert that a PID has no live process, allowing an unreaped zombie. A killed
+ * process can still be exiting for a moment on a busy machine, so wait briefly.
+ */
+export async function assertProcessStopped(pid, timeoutMs = 2000) {
+  for (const deadline = Date.now() + timeoutMs; ; await new Promise((r) => setTimeout(r, 20))) {
+    try { return assertStoppedNow(pid) } catch (error) { if (Date.now() >= deadline) throw error }
+  }
+}
+
+function assertStoppedNow(pid) {
   let stat
   try { stat = readFileSync(`/proc/${pid}/stat`, 'utf8') } catch (error) {
     if (error.code !== 'ENOENT' && error.code !== 'ESRCH') throw error

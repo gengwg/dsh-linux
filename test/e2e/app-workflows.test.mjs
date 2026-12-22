@@ -818,7 +818,8 @@ test('app: preserves a running turn across Quit cancellation and Restart', { ski
     let newShellPid
     for (let i = 0; i < 200 && !newShellPid; i++) {
       const pid = appMainPid(app.port)
-      if (pid && pid !== shellPid) newShellPid = pid
+      // While the old shell exits, a fork of it can pass for the new one, and the inspector port is still the old one's.
+      if (pid && pid !== shellPid && !existsSync(`/proc/${shellPid}`)) newShellPid = pid
       else await new Promise((r) => setTimeout(r, 100))
     }
     assert.ok(newShellPid, `Restart produced a new Electron main process (evaluation: ${restartEvaluation})\n${app.output().slice(-3000)}`)
@@ -876,8 +877,8 @@ test('app: preserves a running turn across Quit cancellation and Restart', { ski
     replacementInspector?.close()
     await app.kill()
     await stopHost(hostHandle, 1000)
-    assertProcessStopped(hostPid)
-    assertProcessStopped(taskPid)
+    await assertProcessStopped(hostPid)
+    await assertProcessStopped(taskPid)
   } finally {
     await app.kill()
     if (hostHandle) await stopHost(hostHandle, 1000)
