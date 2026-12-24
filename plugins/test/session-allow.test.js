@@ -147,6 +147,8 @@ test('apply: the session log is read only once something is remembered', async (
   assert.equal(reads, 0)
   await routes[0].fetch(jsonRequest({ sessionId: 's1', toolName: 'bash', reason: 'why', callId: 'c1', decision: 'allow' }))
   assert.equal(await ask(), 'allowed-once')
+  session.readEvents = async () => { throw new Error('log unavailable') }
+  assert.equal(await ask(), 'card', 'an unreadable log asks instead of refusing the call')
 })
 
 test('apply: a remembered shell approval covers only the identical call', async () => {

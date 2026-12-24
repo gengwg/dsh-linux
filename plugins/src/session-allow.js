@@ -153,9 +153,10 @@ export function apply(ctx) {
     // "never" before dispatching this waterfall, but keep this check correct
     // on its own if the listener is ever reached another way.
     if (ctx.approval.effectivePolicy?.(session) !== 'ask') return next()
-    // Finding the call reads the whole Session log.
+    // Finding the call reads the whole Session log. Not finding it only means asking.
     if (!store.has(session)) return next()
-    const call = isMcpTool(request.toolName) ? undefined : await pendingCall(session, request.callId, ctx.workingDirectory)
+    const call = isMcpTool(request.toolName) ? undefined
+      : await pendingCall(session, request.callId, ctx.workingDirectory).catch(() => undefined)
     const decision = store.decisionFor(session, request.toolName, request.reason ?? '', call)
     if (decision === 'allow') return 'allowed-once'
     if (decision === 'reject') return 'rejected'
