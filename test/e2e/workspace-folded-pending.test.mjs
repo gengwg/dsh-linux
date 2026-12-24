@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process'
 import { launchApp, MODIFIERS } from '../support/cdp.mjs'
 import { startMockLlm } from '../support/mock-llm.mjs'
 import { BUNDLES, makeHome, mockProviderPatch, approveImports } from '../support/dsh-env.mjs'
-import { fakeZenity, clickExpr, openWorkspace, sendMessage } from '../support/app-ui.mjs'
+import { fakeZenity, clickExpr, openWorkspace } from '../support/app-ui.mjs'
 
 const fixture = resolve(import.meta.dirname, '../support/mcp-fixture.mjs')
 const have = binary => spawnSync('sh', ['-c', `command -v ${binary}`]).status === 0
@@ -99,10 +99,10 @@ test('app: a folded parent Workspace summarizes a waiting Session in a nested Wo
   writeFileSync(chooser, `${join(h.home, 'proj/child')}\n`)
   await page.evaluate(`${composer}.focus()`)
   await page.press('o', { code: 'KeyO', keyCode: 79, modifiers: MODIFIERS.CTRL })
-  await page.waitFor(`!document.body.innerText.includes('Choose workspace') && !!(${workspaceRow('child')})`, { what: 'the nested child Workspace' })
-  // The row appears before the view switches; until then the composer is still the parent's.
-  await page.waitFor(`!!(${workspaceSection('child')})?.querySelector('[data-row-key^="session:"]')`, { what: 'the blank Session in the child Workspace' })
-  await sendMessage(page, 'please ask from the child workspace')
+  // The child row appears before the composer leaves the parent Workspace.
+  await page.waitFor(`document.querySelector('button[aria-label="Choose workspace"]')?.innerText.trim() === 'child' && !!(${workspaceRow('child')})`, { what: 'the composer in the nested child Workspace' })
+  await page.typeInto('[contenteditable=true]', 'please ask from the child workspace')
+  assert.ok(await page.evaluate(clickExpr('Send message')))
   await page.waitFor('!!document.querySelector("[data-approval-key]")', { what: 'the approval card' })
   assert.ok(await page.evaluate(clickExpr('View options')))
   assert.ok(await page.evaluate(clickExpr('Workspace Tree')))

@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process'
 import { launchApp } from '../support/cdp.mjs'
 import { startMockLlm } from '../support/mock-llm.mjs'
 import { makeHome, mockProviderPatch } from '../support/dsh-env.mjs'
-import { clickExpr, openWorkspace } from '../support/app-ui.mjs'
+import { clickExpr, openWorkspace, conversationShows } from '../support/app-ui.mjs'
 
 const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux-bundle']
 const have = binary => spawnSync('sh', ['-c', `command -v ${binary}`]).status === 0
@@ -42,7 +42,7 @@ test('app: drag reorders a Session and moves it plus future tool access to anoth
   t.after(() => { h.cleanup() })
   app = await launchApp({ env, command: appCommand })
   let page
-  const visible = marker => `[...document.querySelectorAll('[data-conversation-content] [data-chat-flow]')].some(root => root.getClientRects().length > 0 && root.innerText.includes(${JSON.stringify(marker)}))`
+  const visible = conversationShows
   // A Workspace row's text may carry a trailing badge; match the title alone or
   // as a prefix, and fail loudly when none or several rows match.
   const workspaceRow = title => `(() => {
@@ -108,8 +108,9 @@ test('app: drag reorders a Session and moves it plus future tool access to anoth
     const firstSessionId = JSON.parse(await page.evaluate(sessionRows('proj')))[0]
     assert.ok(firstSessionId, 'proj must have a Session before the drag')
     assert.ok(await page.evaluate(clickExpr('New Session')))
-    await page.evaluate(`[...document.querySelectorAll('[data-row-key^="session:"]')].at(-1).click()`)
+    await page.waitFor(`!${visible('FIRST-ACTIVITY-DONE')}`, { what: 'the blank second Session' })
     await send('second activity', 'SECOND-ACTIVITY-DONE')
+    await page.waitFor(`JSON.parse(${sessionRows('proj')}).length === 2`, { what: 'two Sessions in proj' })
 
     const beforeRestart = await page.evaluate(`[...document.querySelectorAll('[data-row-key^="session:"]')].map(row => row.getAttribute('data-row-key'))`)
     await app.kill()
@@ -117,15 +118,15 @@ test('app: drag reorders a Session and moves it plus future tool access to anoth
     page = await app.attach(url => url.startsWith('http://127.0.0.1'))
     await page.send('Runtime.enable')
     await page.waitFor('!!document.body', { what: 'the restarted page body' })
-    await page.waitFor(`(() => { const keys = [...document.querySelectorAll('[data-row-key^="session:"]')].map(row => row.getAttribute('data-row-key')); return ${JSON.stringify(beforeRestart)}.every(id => keys.includes(id)) })()`, { what: 'all restored Session rows' })
+    await page.waitFor(`(() => { const keys = JSON.parse(${sessionRows('proj')}); return ${JSON.stringify(beforeRestart)}.every(id => keys.includes(id)) })()`, { what: 'both restored Session rows in proj' })
     const afterRestart = await page.evaluate(`[...document.querySelectorAll('[data-row-key^="session:"]')].map(row => row.getAttribute('data-row-key'))`)
     for (const id of beforeRestart) assert.ok(afterRestart.includes(id), `Session ${id} must remain after restart`)
-    await page.waitFor(`JSON.parse(${sessionRows('proj')}).length === 2`, { what: 'two Sessions in proj after restart' })
 
     writeFileSync(chooser, `${join(h.home, 'other')}\n`)
     assert.ok(await page.evaluate(clickExpr('Add workspace')))
     await page.waitFor(workspaceRowExists('other'), { what: 'the other Workspace row' })
-    await page.waitFor(`!${visible('SECOND-ACTIVITY-DONE')}`, { what: 'a blank Session in other' })
+    // proj hides its blank row once the blank Session in other is selected, which shifts the rows measured below.
+    await page.waitFor(`JSON.parse(${sessionRows('other')}).length === 1`, { what: 'a blank Session in other' })
     const older = firstSessionId
 
     const target = await page.evaluate(`${workspaceRow('other')}.getAttribute('data-row-key')`)

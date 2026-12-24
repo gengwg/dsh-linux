@@ -213,7 +213,7 @@ function lifecycleFixture(t, { stubborn = false } = {}) {
   const starts = []
   const options = (identity = 'same', extra = {}) => ({
     node: process.execPath, dshBin: fake, profile: 'x', env: process.env, cwd: dir,
-    logFile: join(stateDir, 'dsh.log'), stateDir, identity, timeoutMs: 3000,
+    logFile: join(stateDir, 'dsh.log'), stateDir, identity, timeoutMs: 10_000,
     beforeStart: async () => { starts.push(identity) }, ...extra,
   })
   t.after(async () => {

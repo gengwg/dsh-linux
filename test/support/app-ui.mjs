@@ -51,6 +51,11 @@ export const clickExpr = (label, { exact = false, report = false, click = true, 
   })()`
 }
 
+// Whether the open conversation shows some text. After switching Sessions wait
+// for the old text to go: the old composer is still there, so waiting for one
+// passes at once.
+export const conversationShows = (marker) => `[...document.querySelectorAll('[data-conversation-content] [data-chat-flow]')].some((root) => root.getClientRects().length > 0 && root.innerText.includes(${JSON.stringify(marker)}))`
+
 // dsh's own strings for the steps below, in the languages the tests run in.
 export const UI = {
   en: { notice: 'Preview Notice', continue: 'Continue', choose: 'Choose workspace', plugins: 'Plugins' },
@@ -85,11 +90,14 @@ export async function dismissNotice(page, ui = UI.en) {
   }
 }
 
+// After a relaunch dsh reopens the last workspace itself, and the chooser shows
+// too briefly to rely on seeing it.
 export async function openWorkspace(page, ui = UI.en) {
-  await page.waitFor(`document.body.innerText.includes(${JSON.stringify(ui.choose)})`, { what: 'the dsh web UI', timeoutMs: 90_000 })
+  const composer = '!!document.querySelector("[contenteditable=true]")'
+  await page.waitFor(`${composer} || document.body.innerText.includes(${JSON.stringify(ui.choose)})`, { what: 'the dsh web UI', timeoutMs: 90_000 })
   await dismissNotice(page, ui)
-  assert.ok(await page.evaluate(clickExpr(ui.choose)))
-  await page.waitFor('!!document.querySelector("[contenteditable=true]")', { what: 'the composer' })
+  assert.ok(await page.evaluate(`${composer} || ${clickExpr(ui.choose)}`))
+  await page.waitFor(composer, { what: 'the composer' })
   await dismissNotice(page, ui)
   await page.waitFor(`!document.body.innerText.includes(${JSON.stringify(ui.notice)})`, { what: 'the preview notice to close' })
 }
