@@ -25,5 +25,4 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-          REVIEW_SINCE: ${{ github.event.pull_request.updated_at }}
         run: node .github/scripts/check-review-severity.mjs
