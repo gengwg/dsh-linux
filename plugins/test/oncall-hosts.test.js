@@ -81,14 +81,34 @@ const REVIEW_BYPASSES = [
   'cat -n', 'tail -f /var/log/syslog', 'kubectl --namespace get delete node x', 'kubectl --context x get delete node x', 'journalctl -f', 'kubectl get pods --kubeconfig=/tmp/x',
 ]
 
+// A kubeconfig can name an exec plugin, which kubectl then runs, so the file must
+// be one in a login's own .kube folder.
+test('kubectl reads only with a kubeconfig from a home .kube folder', () => {
+  const get = (path) => `kubectl get pods --kubeconfig=${path}`
+  for (const p of ['~/.kube/config', '/root/.kube/config', '/home/u/.kube/configs/c.yaml']) assert.deepEqual(classify(get(p)), { read: true }, p)
+  for (const p of ['~/.kube/config', '/root/.kube/config']) assert.deepEqual(classify(`sudo -n ${get(p)}`), { read: true }, p)
+  // As root, a kubeconfig another login can write would run that login's program as root.
+  for (const c of [get('/home/u/.kube/config'), 'kubectl --kubeconfig=/home/u/.kube/config get pods', 'kubectl get pods --kubeconfig /home/u/.kube/config']) {
+    assert.deepEqual(classify(c), { read: true }, c)
+    assert.equal(classify(`sudo -n ${c}`).read, false, c)
+  }
+  for (const p of [
+    '/a/.kube/../../tmp/evil.yaml', '/home/u/.kube/../../../tmp/evil.yaml', '~/.kube/../evil.yaml', '~/.kube/x/..', '/home/../tmp/.kube/evil.yaml',
+    '/home/u//.kube/config', '/home/u/.kube/./config', '/tmp/.kube/evil.yaml', '/var/tmp/x/.kube/evil.yaml', '/dev/shm/.kube/evil.yaml', '~u/.kube/config',
+  ]) {
+    assert.equal(classify(get(p)).read, false, p)
+    assert.equal(classify(`kubectl --kubeconfig=${p} get pods`).read, false, p)
+  }
+})
+
 // A user service's own journal and status, as a shift session asked for them on a live host.
 test('--user reads of user services run; --user writes still ask', () => {
   for (const c of [
-    'journalctl --user -u oncall-copilot -n 40 --no-pager', 'journalctl --user --user-unit oncall-copilot --since "1 hour ago"',
-    'systemctl --user status oncall-copilot --no-pager', 'systemctl --user list-timers --all', 'systemctl status --user oncall-copilot', 'systemctl --user',
+    'journalctl --user -u my-agent -n 40 --no-pager', 'journalctl --user --user-unit my-agent --since "1 hour ago"',
+    'systemctl --user status my-agent --no-pager', 'systemctl --user list-timers --all', 'systemctl status --user my-agent', 'systemctl --user',
   ]) assert.deepEqual(classify(c), { read: true }, c)
   for (const c of [
-    'systemctl --user restart oncall-copilot', 'systemctl --user stop oncall-copilot', 'systemctl --user --user status x',
+    'systemctl --user restart my-agent', 'systemctl --user stop my-agent', 'systemctl --user --user status x',
     'systemctl --user -p status reboot', 'journalctl --user --vacuum-size=1M', 'journalctl --user-unit',
   ]) assert.equal(classify(c).read, false, c)
 })
@@ -97,8 +117,8 @@ test('--user reads of user services run; --user writes still ask', () => {
 // unit properties for a poller that looks hung, whether a tool is installed, the clock.
 test('systemctl show, which, command -v and date read; their writing forms ask', () => {
   for (const c of [
-    'systemctl show oncall-copilot -p Result,ExecMainStatus,TimeoutStartUSec', 'systemctl --user show oncall-copilot --property=ActiveState --value',
-    'which gcx mcp-grafana', 'which -a jq', 'command -v gcx mcp-grafana oncall-copilot jq curl', 'command -V glab',
+    'systemctl show my-agent -p Result,ExecMainStatus,TimeoutStartUSec', 'systemctl --user show my-agent --property=ActiveState --value',
+    'which gcx mcp-grafana', 'which -a jq', 'command -v gcx mcp-grafana my-agent jq curl', 'command -V glab',
     'date', 'date -u', 'date -u +%Y-%m-%dT%H:%M:%SZ', 'date -Iseconds', 'date --iso-8601=seconds', 'date -d "1 hour ago" -u',
   ]) assert.deepEqual(classify(c), { read: true }, c)
   for (const c of [

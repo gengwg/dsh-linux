@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { createReadStream, mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { listClaudeSessions, readClaudeSession } from '../src/agent-session-import/claude-code.js'
@@ -39,6 +39,29 @@ test('discovery uses transcript metadata, sorts recent files and ignores links a
     source: 'claude-code', id: ID, title: 'Older title', cwd: '/tmp/project', updatedAt: 1_000,
   })
   assert.equal((await listClaudeSessions({ home: h, limit: 1 })).length, 1)
+})
+
+test('discovery reads only as many transcripts as it returns, newest first', async (t) => {
+  const h = home(t)
+  const ids = [1, 2, 3, 4].map((n) => `${String(n).repeat(8)}-1111-4111-8111-111111111111`)
+  for (const [i, id] of ids.entries()) {
+    const path = put(h, id, i === 3 ? '{damaged}\n' : [user('u1', `prompt ${i}`)])
+    utimesSync(path, new Date(1_000 * (i + 1)), new Date(1_000 * (i + 1)))
+  }
+  const read = []
+  const io = { createReadStream: (path, options) => { read.push(path.split('/').at(-1).slice(0, 1)); return createReadStream(path, options) } }
+  assert.deepEqual((await listClaudeSessions({ home: h, limit: 2, io })).map((session) => session.id), [ids[2], ids[1]])
+  assert.deepEqual(read, ['4', '3', '2'], 'a damaged transcript does not use up the limit')
+})
+
+test('a session id in two project folders resolves to its newest copy and hides nothing', async (t) => {
+  const h = home(t)
+  const older = put(h, ID, [user('u1', 'old copy')], 'before-move')
+  put(h, ID, [user('u1', 'new copy')], 'after-move')
+  put(h, OTHER_ID, [user('u1', 'other prompt')])
+  utimesSync(older, new Date(1_000), new Date(1_000))
+  assert.deepEqual((await listClaudeSessions({ home: h })).map((session) => session.title).sort(), ['new copy', 'other prompt'])
+  assert.equal((await readClaudeSession({ home: h, id: ID })).turns[0].user, 'new copy')
 })
 
 test('main-thread text, reasoning, tools and compaction become normalized turns without duplication', async (t) => {

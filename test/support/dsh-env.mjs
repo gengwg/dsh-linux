@@ -171,6 +171,13 @@ export async function approveImports(h, names, cwd = h.home) {
   return discoverMcpServers(h.env(), cwd).filter((s) => names.includes(s.name)).map((s) => ({ name: s.name, ...(s.cwd === undefined ? {} : { cwd: s.cwd }), fingerprint: fingerprint(s) }))
 }
 
+/** Whether dsh has worked through the sessions queued for import; it clears the queue and records the result in one write. */
+export function importQueueIsDone(settingsPath) {
+  try {
+    return JSON.parse(readFileSync(settingsPath, 'utf8')).sessionImportQueue.length === 0
+  } catch { return false } // read in the middle of a write
+}
+
 // `wrap` runs dsh under another command, e.g. a private D-Bus session:
 // wrap: ['dbus-run-session', '--', 'sh', '-c', 'setup; exec "$@"', 'sh'].
 // `plugin: true` runs `dsh plugin --profile <p> <args>` (pnpm with dsh's compatibility preflight).

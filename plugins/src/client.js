@@ -80,11 +80,11 @@ window.__ModuleLoader__.load({
     }
     function createSessionAllowApi() {
       return {
-        async remember(sessionId, toolName, reason, decision) {
+        async remember(sessionId, toolName, reason, callId, decision) {
           const response = await fetchDsh(APPROVAL_SESSION_PATH, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ sessionId, toolName, reason, decision }),
+            body: JSON.stringify({ sessionId, toolName, reason, callId, decision }),
           })
           if (!response.ok) {
             const value = await response.json().catch(() => ({}))
@@ -136,13 +136,13 @@ window.__ModuleLoader__.load({
     const approvalSessionEn = {
       escalation: 'Tool {toolName} requests privileged execution',
       'remember.tool': 'Check to stop asking for this tool for the rest of this session and reuse this choice; it is forgotten when the session ends or DSH restarts.',
-      'remember.reason': 'Check to reuse this choice for the same request reason for the rest of this session; it is forgotten when the session ends or DSH restarts.',
+      'remember.call': 'Check to reuse this choice when this exact call is requested again for the same reason in this session; any other command still asks. It is forgotten when the session ends or DSH restarts.',
       'remember.failed': 'Could not remember this choice for the session. The card is still open: try again, or uncheck “Remember my choice” to allow or reject once.',
     }
     const approvalSessionZh = {
       escalation: '工具 {toolName} 请求越权执行',
       'remember.tool': '勾选后，本会话内不再询问此工具，并沿用这次选择；会话结束或 DSH 重启后失效。',
-      'remember.reason': '勾选后，本会话内相同原因的询问自动沿用这次选择；会话结束或 DSH 重启后失效。',
+      'remember.call': '勾选后，本会话内以相同原因再次请求完全相同的调用时沿用这次选择；其他命令仍会询问。会话结束或 DSH 重启后失效。',
       'remember.failed': '无法记住本次会话的选择。审批仍保留在此：请重试，或取消勾选“记住我的选择”后单次允许或拒绝。',
     }
     const recapStyles = {
@@ -1595,17 +1595,18 @@ window.__ModuleLoader__.load({
     // Mirrors isMcpTool in plugins/src/session-allow.js; the browser bundle
     // cannot import the host module.
     const isMcpToolName = (toolName) => toolName.startsWith('mcp__')
-    const canRememberApproval = (toolName, reason) => isMcpToolName(toolName) || reason.trim() !== ''
+    const canRememberApproval = (toolName, reason, callId) =>
+      isMcpToolName(toolName) || (reason.trim() !== '' && callId !== undefined)
     const rememberDescriptionKey = (toolName, failed) => failed
       ? 'remember.failed'
-      : (isMcpToolName(toolName) ? 'remember.tool' : 'remember.reason')
+      : (isMcpToolName(toolName) ? 'remember.tool' : 'remember.call')
 
     function SessionApprovalPanel(props) {
       const approval = props.matched
       const reason = approval.displayReason === undefined ? approval.reason : props.resolveText(approval.displayReason)
       const toolName = typeof approval.toolName === 'string' ? approval.toolName : ''
       const rawReason = typeof approval.reason === 'string' ? approval.reason : ''
-      const canRemember = canRememberApproval(toolName, rawReason)
+      const canRemember = canRememberApproval(toolName, rawReason, approval.callId)
       const [rememberFailed, setRememberFailed] = React.useState(false)
       React.useEffect(() => { setRememberFailed(false) }, [approval.key])
       const answerAllow = () => approval.answer('allowed-once')
@@ -1613,7 +1614,7 @@ window.__ModuleLoader__.load({
       const remember = (decision) => async () => {
         setRememberFailed(false)
         try {
-          await props.rememberSession(toolName, rawReason, decision)
+          await props.rememberSession(toolName, rawReason, approval.callId, decision)
         } catch (error) {
           console.warn('dsh-linux: failed to remember approval choice', error)
           setRememberFailed(true)
@@ -1731,7 +1732,7 @@ window.__ModuleLoader__.load({
           select: ({ pendingInteraction }) => selectApproval(pendingInteraction),
           inject: (sessionId) => ({
             resolveText,
-            rememberSession: (toolName, reason, decision) => sessionAllow.remember(sessionId, toolName, reason, decision),
+            rememberSession: (toolName, reason, callId, decision) => sessionAllow.remember(sessionId, toolName, reason, callId, decision),
           }),
         }, SessionApprovalPanel))
         const disposeModelFavoritesLabel = ctx.slots.inject('conversation.input.model.label', () => ctx.slots.register({

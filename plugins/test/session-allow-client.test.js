@@ -91,13 +91,13 @@ test('approval card remembers an allow or reject choice for the session and stil
   await input.onAllow()
   assert.deepEqual(answers, ['allowed-once'])
   await input.remember.onAllow()
-  assert.deepEqual(remembered.at(-1), [approval.toolName, approval.reason, 'allow'])
+  assert.deepEqual(remembered.at(-1), [approval.toolName, approval.reason, 'call-1', 'allow'])
   assert.deepEqual(answers, ['allowed-once', 'allowed-once'])
   await input.remember.onReject()
-  assert.deepEqual(remembered.at(-1), [approval.toolName, approval.reason, 'reject'])
+  assert.deepEqual(remembered.at(-1), [approval.toolName, approval.reason, 'call-1', 'reject'])
   assert.deepEqual(answers, ['allowed-once', 'allowed-once', 'rejected'])
 
-  // Non-connector tools use reason-scoped copy, displayReason wins for the title,
+  // Non-connector tools use call-scoped copy, displayReason wins for the title,
   // and a failed save leaves the card open instead of answering.
   const shell = { ...approval, toolName: 'bash', reason: 'kubectl-guard: could not parse', displayReason: { en: 'localized' } }
   const shellInput = module._SessionApprovalPanel({
@@ -105,18 +105,19 @@ test('approval card remembers an allow or reject choice for the session and stil
     rememberSession: async () => { throw new Error('route down') },
   }).input
   assert.equal(shellInput.title, 'LOCALIZED')
-  assert.equal(shellInput.description, 'remember.reason')
+  assert.equal(shellInput.description, 'remember.call')
   const before = answers.length
   await assert.rejects(shellInput.remember.onAllow(), /route down/)
   assert.equal(answers.length, before, 'a failed remember must leave the card open instead of answering')
 
-  // A non-MCP approval with no reason cannot be scoped safely, so the one-shot
-  // card (no remember checkbox or remember copy) is used.
+  // A non-MCP approval with no reason or no call id cannot be scoped safely, so
+  // the one-shot card (no remember checkbox or remember copy) is used.
   const reasonless = { ...approval, toolName: 'bash', reason: undefined }
   const reasonlessInput = module._SessionApprovalPanel({ ...props, matched: reasonless }).input
   assert.equal(reasonlessInput.remember, undefined)
   assert.equal(reasonlessInput.description, undefined)
   assert.equal(reasonlessInput.title, 'Tool bash requests privileged execution')
+  assert.equal(module._SessionApprovalPanel({ ...props, matched: { ...shell, callId: undefined } }).input.remember, undefined)
 })
 
 test('session allow API posts the chosen decision to the host route', async () => {
@@ -127,17 +128,17 @@ test('session allow API posts the chosen decision to the host route', async () =
       return new Response(JSON.stringify({ saved: true }), { status: 200, headers: { 'content-type': 'application/json' } })
     },
   })
-  await module._createSessionAllowApi().remember('s1', 'mcp__notion__notion-update-page', 'preview', 'allow')
+  await module._createSessionAllowApi().remember('s1', 'mcp__notion__notion-update-page', 'preview', 'call-1', 'allow')
   assert.equal(calls.length, 1)
   assert.equal(calls[0].url, `http://localhost${module._APPROVAL_SESSION_PATH}`)
   assert.equal(calls[0].options.method, 'POST')
   assert.equal(calls[0].options.headers['content-type'], 'application/json')
   assert.deepEqual(JSON.parse(calls[0].options.body), {
-    sessionId: 's1', toolName: 'mcp__notion__notion-update-page', reason: 'preview', decision: 'allow',
+    sessionId: 's1', toolName: 'mcp__notion__notion-update-page', reason: 'preview', callId: 'call-1', decision: 'allow',
   })
 
   const malformed = await loadClient({
     fetchImpl: async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } }),
   })
-  await assert.rejects(malformed._createSessionAllowApi().remember('s1', 'mcp__notion__notion-update-page', 'preview', 'allow'), /not saved/)
+  await assert.rejects(malformed._createSessionAllowApi().remember('s1', 'mcp__notion__notion-update-page', 'preview', 'call-1', 'allow'), /not saved/)
 })

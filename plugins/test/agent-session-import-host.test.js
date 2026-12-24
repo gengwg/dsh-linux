@@ -156,6 +156,22 @@ test('failed queued attempts are cleared and reported rather than retried foreve
   await runner.dispose()
 })
 
+test('a queue is resolved with one discovery and reports each missing entry', async (t) => {
+  const h = home(t)
+  const env = envFor(h)
+  putClaude(h, ID)
+  putClaude(h, ID2)
+  const gone = '33333333-3333-4333-8333-333333333333'
+  const queue = [ID, gone, ID2].map((id) => ({ source: 'claude-code', id }))
+  queueImports(env, queue)
+  let discoveries = 0
+  const runner = createImportRunner({ env, exec: () => { discoveries++; return noOpenCode() }, ...layer(persistence()) })
+  const result = await runner.run(queue, { queued: true })
+  assert.deepEqual(result.imported.map((entry) => entry.id), [ID, ID2])
+  assert.deepEqual(result.failed.map((entry) => entry.id), [gone])
+  assert.equal(discoveries, 1)
+})
+
 test('late workspace activation attaches sessions imported before the service existed', async (t) => {
   const h = home(t)
   const env = envFor(h)

@@ -88,7 +88,14 @@ export function startMockLlm({ rules = [], log, port = 0 } = {}) {
         res.write(`data: ${JSON.stringify({ id, object: 'chat.completion.chunk', created: 0, model: 'mock-model', choices: [], usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } })}\n\n`)
         res.end('data: [DONE]\n\n')
       }
-      if (reply.delayMs) setTimeout(respond, reply.delayMs)
+      // `until` holds the turn open until the test's condition is met.
+      const settle = () => {
+        if (res.destroyed) return // dsh gave up or was stopped
+        if (reply.until()) respond()
+        else setTimeout(settle, 50)
+      }
+      if (reply.until) settle()
+      else if (reply.delayMs) setTimeout(respond, reply.delayMs)
       else respond()
     })
   })

@@ -6,6 +6,11 @@ export function opensInBrowser(url) {
   try { return ['http:', 'https:'].includes(new URL(url).protocol) } catch { return false }
 }
 
+/** The setup page may open only the key pages it links to. */
+export function isSetupLink(url) {
+  return /^https:\/\/(platform\.deepseek\.com|platform\.openai\.com|openrouter\.ai)\//.test(url)
+}
+
 export const PORTAL_TIMEOUT_MS = PORTAL_REQUEST_TIMEOUT_MS
 export const PORTAL_TIMEOUT_MESSAGE = 'web link open was not confirmed: desktop portal timed out'
 

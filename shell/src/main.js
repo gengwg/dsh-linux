@@ -16,7 +16,7 @@ import { createQuitCoordinator } from './quit.js'
 import { createHostMonitor, createReplacementMarker, createShellLifecycle, hostPage, requestRecovery, restartForRecovery } from './lifecycle.js'
 import { aboutPanelOptions } from './about.js'
 import { installPageKeysScript } from './page-keys.js'
-import { opensInBrowser, openInBrowser as openPortal } from './external-link.js'
+import { isSetupLink, opensInBrowser, openInBrowser as openPortal } from './external-link.js'
 import { ensureSessionScript, onceWithin, pageReadyScript, selectRowScript, shiftTitle, wantsOncall } from './oncall-launch.js'
 import { cursorHostEnv } from './cursor.js'
 import { claudeChromeHostEnv } from './claude-chrome.js'
@@ -265,7 +265,7 @@ async function runSetup(useKeyring) {
       return { ok: true }
     })
     ipcMain.handle('setup:open-external', (event, url) => {
-      if (fromSetup(event) && /^https:\/\/(platform\.deepseek\.com|openrouter\.ai)\//.test(url)) openInBrowser(url).catch(() => {})
+      if (fromSetup(event) && isSetupLink(url)) openInBrowser(url).catch(() => {})
     })
     win.on('closed', async () => {
       for (const ch of ['setup:state', 'setup:apply', 'setup:open-external']) ipcMain.removeHandler(ch)

@@ -28,8 +28,8 @@ export async function discoverSessions({ env = process.env, limit = 50, exec } =
   return { sessions: sessions.sort((a, b) => b.updatedAt - a.updatedAt), errors }
 }
 
-/** Resolve only IDs returned by fresh discovery; renderers never supply file paths. */
-export async function resolveSelections({ env = process.env, selections, exec } = {}) {
+/** Resolve only IDs returned by discovery, fresh unless the caller just ran it; renderers never supply file paths. */
+export async function resolveSelections({ env = process.env, selections, exec, discovered } = {}) {
   if (!Array.isArray(selections)) throw new Error('session selections must be an array')
   if (selections.length === 0) return []
   if (selections.length > 100) throw new Error('select at most 100 sessions')
@@ -40,8 +40,8 @@ export async function resolveSelections({ env = process.env, selections, exec } 
     if (wanted.has(key)) throw new Error(`duplicate selection: ${selection.id}`)
     wanted.add(key)
   }
-  const discovered = await discoverSessions({ env, exec })
-  const byKey = new Map(discovered.sessions.map((session) => [`${session.source}\0${session.id}`, session]))
+  const { sessions } = discovered ?? await discoverSessions({ env, exec })
+  const byKey = new Map(sessions.map((session) => [`${session.source}\0${session.id}`, session]))
   return selections.map((selection) => {
     const found = byKey.get(`${selection.source}\0${selection.id}`)
     if (!found) throw new Error(`selected session is no longer available: ${selection.id}`)

@@ -11,6 +11,7 @@ const UUID_FILE = /^([0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-
 const configRoot = (home, configDir) => configDir || join(home || homedir(), '.claude')
 const timestamp = (row) => Number.isFinite(Date.parse(row.timestamp)) ? Date.parse(row.timestamp) : 0
 
+/** Transcripts newest first. A project that moved can leave a session in two folders; the newest copy stands for it. */
 async function transcriptFiles(root) {
   const projects = await readdir(join(root, 'projects'), { withFileTypes: true }).catch(() => [])
   const files = []
@@ -22,15 +23,13 @@ async function transcriptFiles(root) {
       if (!match || !entry.isFile()) continue
       const path = join(dir, entry.name)
       const info = await defaultLstat(path).catch(() => undefined)
-      if (info?.isFile() && !info.isSymbolicLink()) files.push({ id: match[1], path })
+      if (info?.isFile() && !info.isSymbolicLink()) files.push({ id: match[1], path, mtimeMs: info.mtimeMs })
     }
   }
-  const ids = new Set()
-  for (const file of files) {
-    if (ids.has(file.id)) throw new Error(`duplicate Claude Code session id ${file.id}`)
-    ids.add(file.id)
-  }
-  return files
+  files.sort((a, b) => b.mtimeMs - a.mtimeMs || a.path.localeCompare(b.path))
+  const newest = new Map()
+  for (const file of files) if (!newest.has(file.id)) newest.set(file.id, file)
+  return [...newest.values()]
 }
 
 async function readTranscript(path, io = {}) {
@@ -104,21 +103,21 @@ function metadata(rows, id, fallbackTime) {
   return { title, cwd, firstPrompt, fallbackTime }
 }
 
-export async function listClaudeSessions({ home, configDir, limit = 50 } = {}) {
+export async function listClaudeSessions({ home, configDir, limit = 50, io } = {}) {
   const root = configRoot(home, configDir)
   const found = []
   for (const file of await transcriptFiles(root)) {
+    if (found.length >= limit) break
     try {
-      const info = await defaultStat(file.path)
-      const rows = await readTranscript(file.path)
-      const data = metadata(rows, file.id, info.mtimeMs)
+      const rows = await readTranscript(file.path, io)
+      const data = metadata(rows, file.id, file.mtimeMs)
       if (!data.firstPrompt) continue
-      found.push({ source: 'claude-code', id: file.id, title: data.title, cwd: data.cwd, updatedAt: info.mtimeMs })
+      found.push({ source: 'claude-code', id: file.id, title: data.title, cwd: data.cwd, updatedAt: file.mtimeMs })
     } catch {
       // A damaged candidate is omitted without hiding healthy sessions.
     }
   }
-  return found.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, limit)
+  return found
 }
 
 /** Convert only chronological main-thread rows; subagents are independent sources, not inline turns. */
