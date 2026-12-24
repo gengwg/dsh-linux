@@ -84,8 +84,14 @@ const REVIEW_BYPASSES = [
 // A kubeconfig can name an exec plugin, which kubectl then runs, so the file must
 // be one in a login's own .kube folder.
 test('kubectl reads only with a kubeconfig from a home .kube folder', () => {
-  const get = (path) => `sudo -n kubectl get pods --kubeconfig=${path}`
+  const get = (path) => `kubectl get pods --kubeconfig=${path}`
   for (const p of ['~/.kube/config', '/root/.kube/config', '/home/u/.kube/configs/c.yaml']) assert.deepEqual(classify(get(p)), { read: true }, p)
+  for (const p of ['~/.kube/config', '/root/.kube/config']) assert.deepEqual(classify(`sudo -n ${get(p)}`), { read: true }, p)
+  // As root, a kubeconfig another login can write would run that login's program as root.
+  for (const c of [get('/home/u/.kube/config'), 'kubectl --kubeconfig=/home/u/.kube/config get pods', 'kubectl get pods --kubeconfig /home/u/.kube/config']) {
+    assert.deepEqual(classify(c), { read: true }, c)
+    assert.equal(classify(`sudo -n ${c}`).read, false, c)
+  }
   for (const p of [
     '/a/.kube/../../tmp/evil.yaml', '/home/u/.kube/../../../tmp/evil.yaml', '~/.kube/../evil.yaml', '~/.kube/x/..', '/home/../tmp/.kube/evil.yaml',
     '/home/u//.kube/config', '/home/u/.kube/./config', '/tmp/.kube/evil.yaml', '/var/tmp/x/.kube/evil.yaml', '/dev/shm/.kube/evil.yaml', '~u/.kube/config',

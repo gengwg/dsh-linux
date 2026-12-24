@@ -253,12 +253,14 @@ export function classify(command) {
   if (parsed.why) return { read: false, why: parsed.why }
   const [first, ...rest] = parsed.stages
   let words = first
-  if (words[0] === 'sudo') {
+  const sudo = words[0] === 'sudo'
+  if (sudo) {
     if (words[1] !== '-n') return { read: false, why: 'sudo without -n can prompt' }
     words = words.slice(2)
   }
   const [program, ...args] = words
   if (!Object.hasOwn(READ, program ?? '') || !fits(READ[program], args)) return { read: false, why: `\`${words.join(' ')}\` is not on the read-only list` }
+  if (sudo && program === 'kubectl' && args.some((a) => /^(?:--kubeconfig=)?\/home\//.test(a))) return { read: false, why: 'kubectl would run as root with a kubeconfig that another login can write' }
   for (const [filter, ...fargs] of rest) {
     if (!Object.hasOwn(FILTERS, filter) || !fits(FILTERS[filter], fargs)) return { read: false, why: `\`${[filter, ...fargs].join(' ')}\` after a pipe is not a text filter reading the pipe` }
   }
