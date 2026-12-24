@@ -384,6 +384,7 @@ const WRITE_VERBS = new Set([
   'snooze', 'escalate', 'link', 'unlink', 'attach', 'detach', 'tag', 'untag', 'vote', 'block', 'unblock', 'join', 'leave',
   'drop', 'purge', 'flush', 'destroy', 'wipe', 'truncate', 'erase', 'toggle',
   'rotate', 'rebuild', 'reindex', 'reorder', 'abort', 'rollback', 'ban', 'pause', 'promote', 'provision', 'reboot', 'upsert',
+  'unsubscribe', 'unfollow', 'unarchive', 'unshare', 'complete', 'sort', 'empty',
 ])
 // dsh shortens public tool names over 64 characters and appends a 12-hex hash;
 // the dropped tail may have held the verb, so such a name says nothing.

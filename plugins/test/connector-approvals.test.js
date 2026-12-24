@@ -32,6 +32,7 @@ test('classify: a read word used as a noun does not make a write look like a rea
     'drop_view', 'query_drop_table', 'toggle_status', 'transition_issue_status', 'purge_search_index', 'flush_query_cache',
     'destroy_preview', 'refund_status', 'toggle_read', 'promote_read_replica', 'rotate_status_list', 'find_and_purge',
     'reorder_list', 'rebuild_search', 'abort_search', 'rotate_and_fetch', 'fetch_and_rollback', 'get_and_ban', 'list_and_reboot', 'get_or_provision', 'find_and_upsert',
+    'unsubscribe_from_list', 'x_unfollow_list', 'unarchive_list', 'unshare_list', 'complete_list_item', 'sort_list', 'empty_list',
   ]) assert.equal(classify(name), 'write', name)
   // Everyday reads of common servers that put the noun first.
   for (const name of [
