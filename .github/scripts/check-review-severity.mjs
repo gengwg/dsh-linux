@@ -20,11 +20,55 @@ const BLOCKING_BADGE = /!\[[^\]]*\b(high|medium)\b[^\]]*\]\(/i
 const FETCH_TIMEOUT_MS = 30_000 // Bound each CI request to 30 seconds.
 const OVERALL_TIMEOUT_MS = 300_000 // Bound the complete pagination run to five minutes.
 const OVERALL_TIMEOUT_ERROR = 'severity-gate: overall timeout exceeded'
+const REVIEW_CHECK = 'review / review' // The job ocr-review.yml calls, as GitHub names its check run.
+const REVIEW_WAIT_MS = 1_500_000 // 25 minutes: the review job's own 20 minute cap plus time in the queue.
+const REVIEW_POLL_MS = 15_000
 const translateTimeout = (error) => {
   if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
     return new Error('severity-gate: GitHub API request timed out', { cause: error })
   }
   return error
+}
+
+async function getJson(path, { token, fetchImpl }) {
+  let response
+  try {
+    response = await fetchImpl(`https://api.github.com/${path}`, {
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'user-agent': 'dsh-review-severity-gate' },
+    })
+    if (response.ok) return await response.json()
+  } catch (error) { throw translateTimeout(error) }
+  throw new Error(`severity-gate: GitHub returned HTTP ${response.status}`)
+}
+
+/**
+ * Wait for the AI review of the pull request's head to finish: until then its
+ * findings are not there to count. `since` is when the triggering event
+ * happened, so a review an earlier event left on the same head is not taken
+ * for the one this event starts.
+ */
+export async function waitForReview({
+  owner, repo, pullNumber, token, since, fetchImpl = globalThis.fetch, now = Date.now,
+  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+}) {
+  const deadline = now() + REVIEW_WAIT_MS
+  const { head } = await getJson(`repos/${owner}/${repo}/pulls/${pullNumber}`, { token, fetchImpl })
+  const path = `repos/${owner}/${repo}/commits/${head.sha}/check-runs?check_name=${encodeURIComponent(REVIEW_CHECK)}&per_page=100`
+  for (;;) {
+    const { check_runs: runs } = await getJson(path, { token, fetchImpl })
+    const latest = runs
+      .filter((run) => run.app?.slug === 'github-actions' && (!since || Date.parse(run.started_at) >= Date.parse(since)))
+      .sort((a, b) => b.id - a.id)[0]
+    // A cancelled review was superseded by a newer one that may not be listed yet.
+    if (latest?.status === 'completed' && latest.conclusion !== 'cancelled') {
+      // The reviewer skips drafts, forks and Dependabot, so those have no findings to wait for.
+      if (['success', 'skipped'].includes(latest.conclusion)) return
+      throw new Error(`severity-gate: the review ended with ${latest.conclusion}; rerun it, then this check`)
+    }
+    if (now() >= deadline) throw new Error(`severity-gate: no finished review of ${head.sha} after ${REVIEW_WAIT_MS / 60_000} minutes`)
+    await sleep(REVIEW_POLL_MS)
+  }
 }
 
 export async function collectBlockingThreads({ owner, repo, pullNumber, token, fetchImpl = globalThis.fetch, now = Date.now }) {
@@ -88,12 +132,9 @@ export async function collectBlockingThreads({ owner, repo, pullNumber, token, f
 export async function run() {
   try {
     const [owner, repo] = (process.env.GITHUB_REPOSITORY ?? '').split('/')
-    const blocking = await collectBlockingThreads({
-      owner,
-      repo,
-      pullNumber: Number(process.env.PR_NUMBER),
-      token: process.env.GITHUB_TOKEN,
-    })
+    const pull = { owner, repo, pullNumber: Number(process.env.PR_NUMBER), token: process.env.GITHUB_TOKEN }
+    await waitForReview({ ...pull, since: process.env.REVIEW_SINCE })
+    const blocking = await collectBlockingThreads(pull)
     for (const thread of blocking) console.error(`${thread.severity}: unresolved review thread ${thread.id}`)
     if (blocking.length) return 1
     console.log('No unresolved High or Medium review threads.')

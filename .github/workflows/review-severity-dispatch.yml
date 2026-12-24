@@ -14,13 +14,14 @@ on:
         type: number
 
 permissions:
+  checks: read
   contents: read
   pull-requests: read
 
 jobs:
   severity-gate:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
