@@ -1,12 +1,14 @@
-// runtime/package.json overrides two versions upstream pins, because connectors
-// and document previews reach the flaws below. These fail if an override is lost.
+// runtime/package.json overrides versions upstream pins that have known flaws.
+// Connectors reach the client's and document previews fflate's; the server only
+// speaks stdio here. Drop an override once upstream pins a fixed version: client
+// and server 2.3.0, fflate 0.8.3.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
-import { realpathSync } from 'node:fs'
+import { readFileSync, realpathSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 const requireFrom = (name) => createRequire(realpathSync(fileURLToPath(new URL(`../node_modules/${name}/package.json`, import.meta.url))))
@@ -17,6 +19,17 @@ async function listen(t, handler) {
   t.after(() => server.close())
   return `http://127.0.0.1:${server.address().port}/`
 }
+
+test('every installed copy of an overridden package is the one pinned version', () => {
+  const read = (file) => JSON.parse(readFileSync(new URL(`../../runtime/${file}`, import.meta.url), 'utf8'))
+  const { overrides } = read('package.json')
+  const { packages } = read('package-lock.json')
+  for (const name of ['@modelcontextprotocol/client', '@modelcontextprotocol/server', 'fflate']) {
+    assert.match(overrides[name] ?? 'no override', /^\d+\.\d+\.\d+$/, name)
+    const copies = Object.entries(packages).filter(([path]) => path.endsWith(`node_modules/${name}`)).map(([, { version }]) => version)
+    assert.deepEqual([...new Set(copies)], [overrides[name]], name)
+  }
+})
 
 test('an HTTP connector does not follow a redirect to another origin with its headers and body', async (t) => {
   const { StreamableHTTPClientTransport } = await import(requireFrom('@deepseek-ai/dsh-mcp-client').resolve('@modelcontextprotocol/client'))
