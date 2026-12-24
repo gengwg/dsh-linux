@@ -49,10 +49,11 @@ test('app: chat in a workspace, sandboxed command runs, connector write waits fo
     if (appCommand) {
       const displayEnv = { ...process.env, DISPLAY: app.display }
       execFileSync('xdotool', ['search', '--name', 'DSH for Linux', 'windowfocus', '--sync'], { env: displayEnv })
-      execFileSync('xdotool', ['key', 'alt'], { env: displayEnv })
-      execFileSync('xdotool', ['key', 'Down'], { env: displayEnv })
-      execFileSync('xdotool', ['key', 'Down'], { env: displayEnv })
-      execFileSync('xdotool', ['key', 'Return'], { env: displayEnv })
+      // Paced, so that no key arrives before the menu it is meant for has opened.
+      for (const key of ['alt', 'Down', 'Down', 'Return']) {
+        execFileSync('xdotool', ['key', key], { env: displayEnv })
+        await new Promise((resolve) => setTimeout(resolve, 300))
+      }
     } else {
       const inspector = await app.attachInspector()
       try {
