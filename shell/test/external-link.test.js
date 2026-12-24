@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { openInBrowser, opensInBrowser, PORTAL_TIMEOUT_MESSAGE } from '../src/external-link.js'
+import { readFileSync } from 'node:fs'
+import { isSetupLink, openInBrowser, opensInBrowser, PORTAL_TIMEOUT_MESSAGE } from '../src/external-link.js'
 import { startPortalFixture } from '../../test/support/desktop-portal.mjs'
 
 const url = 'https://example.com/path?q=1&x=a%20b#frag'
@@ -31,6 +32,16 @@ test('web addresses open in the system browser, http as well as https', () => {
 
 test('every other scheme is refused, so a link cannot start a local program', () => {
   for (const value of refused) assert.equal(opensInBrowser(value), false, value)
+})
+
+test('every link on the setup page opens, and nothing else does', () => {
+  const html = readFileSync(new URL('../ui/setup.html', import.meta.url), 'utf8')
+  const links = [...html.matchAll(/data-url="([^"]+)"/g)].map((m) => m[1])
+  assert.ok(links.length >= 3)
+  assert.deepEqual(links.filter((link) => !isSetupLink(link)), [])
+  for (const value of [...refused, url, 'http://platform.openai.com/', 'https://platform.openai.com.example.com/', 'https://platformXopenai.com/']) {
+    assert.equal(isSetupLink(value), false, value)
+  }
 })
 
 test('the opener rejects non-web URLs without contacting the portal or direct opener', async (t) => {
