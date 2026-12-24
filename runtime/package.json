@@ -11,5 +11,9 @@
     "dsh-noca": "0.1.0",
     "dsh-session-nav": "file:../session-nav",
     "yaml": "2.9.1"
+  },
+  "overrides": {
+    "@modelcontextprotocol/client": "^2.3.0",
+    "fflate": "^0.8.3"
   }
 }
