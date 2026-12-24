@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createServer } from 'node:http'
 import { startMockLlm, agentRequestForPrompt } from '../support/mock-llm.mjs'
-import { makeHome, runDsh, mockProviderPatch, vendorEngram, approveImports, runtimeDir, vendorBin, vendorGrafana, fakeClaudePlugins, fakeSsh } from '../support/dsh-env.mjs'
+import { makeHome, runDsh, mockProviderPatch, vendorEngram, approveImports, runtimeDir, vendorBin, vendorGrafana, fakeClaudePlugins, fakeSsh, importQueueIsDone } from '../support/dsh-env.mjs'
 import { keyringSeed } from '../support/keyring.mjs'
 
 const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-headless', 'dsh-linux-bundle', '@deepseek-ai/dsh-experimental-forge-bundle']
@@ -530,7 +530,7 @@ test('session import: queued Claude history resumes with the current DSH model a
   const log = join(h.home, 'llm.jsonl')
   const llm = await startMockLlm({ log, rules: [
     // A one-shot run ends with its turn and would abort an import still running, leaving it for the next start.
-    { when: 'warm up', reply: { text: 'warm', delayMs: 3000 } },
+    { when: 'warm up', reply: { text: 'warm', until: () => importQueueIsDone(settingsPath) } },
     { when: 'continue now', reply: { text: 'IMPORT-RESUME-DONE' } },
   ] })
   writeFileSync(join(h.dir, 'cordis.patch.yml'), mockProviderPatch(llm.url))
