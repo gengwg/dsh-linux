@@ -155,7 +155,7 @@ Report the installed bundle and live row, test results, unchanged model selectio
 - Create: `plugins/src/network-retry.js`
 - Create: `plugins/test/network-retry.test.js`
 - Create, ignored local artifact: `vendor/dsh-network-retry/`
-- Create, stable installed source outside the worktree: `/home/gengwg/.local/share/dsh-network-retry/`
+- Create, stable installed source outside the worktree: `~/.local/share/dsh-network-retry/`
 
 **Interfaces:**
 - Consumes: DSH's `agent/request-error` waterfall after `dsh-llm-retry`, provider `retryPolicy`, and durable `llm/retry` / `llm/retry-started` events.
@@ -181,7 +181,7 @@ Run the Step 2 command again. Expected: PASS with no warnings.
 
 - [x] **Step 5: Install the corrected listener from a stable path**
 
-Validate the standalone package, copy it to `/home/gengwg/.local/share/dsh-network-retry`, install that directory with `plugin_manager`, and inspect the mounted `dsh-linux-network-retry-local` row. Require `application: applied` and unchanged model selection. Remove `@local/dsh-network-retry` after upgrading to a DSH for Linux build that mounts `dsh-linux-network-retry` itself.
+Validate the standalone package, copy it to `~/.local/share/dsh-network-retry`, install that directory with `plugin_manager`, and inspect the mounted `dsh-linux-network-retry-local` row. Require `application: applied` and unchanged model selection. Remove `@local/dsh-network-retry` after upgrading to a DSH for Linux build that mounts `dsh-linux-network-retry` itself.
 
 - [x] **Step 6: Rerun full verification and review**
 

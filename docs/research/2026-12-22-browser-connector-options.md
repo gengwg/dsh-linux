@@ -1,6 +1,6 @@
 # Browser connector options for dsh-linux
 
-Checked 2026-12-22 against the dsh-linux pin `@deepseek-ai/dsh@0.3.0-rc.4` (`runtime/package.json`) and the upstream source at tag [`dsh-v0.3.0-rc.4`](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.4). The local `/home/gengwg/projects/deepseek-harness` checkout is older (HEAD `ce7073d`, 2026-10-30, manifests `0.2.2-alpha.2`) and is not used as evidence. Claims are cited; unverified ones are marked.
+Checked 2026-12-22 against the dsh-linux pin `@deepseek-ai/dsh@0.3.0-rc.4` (`runtime/package.json`) and the upstream source at tag [`dsh-v0.3.0-rc.4`](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.4). The local `~/projects/deepseek-harness` checkout is older (HEAD `ce7073d`, 2026-10-30, manifests `0.2.2-alpha.2`) and is not used as evidence. Claims are cited; unverified ones are marked.
 
 The question is what should replace, complement or retire the default-off "Claude in Chrome" connector ([`docs/superpowers/specs/2026-12-13-claude-chrome-mcp-design.md`](../superpowers/specs/2026-12-13-claude-chrome-mcp-design.md), [`plugins/src/connector-approvals.js`](../../plugins/src/connector-approvals.js) lines 411-546, [`shell/src/claude-chrome.js`](../../shell/src/claude-chrome.js)): a generic real-Chrome MCP extension, upstream first-party browser automation, or an OpenAI path.
 
