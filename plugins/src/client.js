@@ -4,7 +4,7 @@ window.__ModuleLoader__.load({
     const React = require('react')
     const {
       Button, IconCheckOutlineRegular, IconChevronRightOutlineRegular, IconCopyOutlineRegular,
-      IconUploadOutlineMedium, IconUploadOutlineRegular, Modal, Switch, Tag, Tooltip, writeClipboard,
+      IconUploadOutlineMedium, IconUploadOutlineRegular, IconWarningOutlineRegular, Modal, Switch, Tag, Toast, Tooltip, writeClipboard,
     } = require('@deepseek-ai/dsh-client-ui-primitives')
     const h = React.createElement
     const NS = 'dshLinuxImport'
@@ -22,6 +22,8 @@ window.__ModuleLoader__.load({
     const MODEL_FAVORITES_NS = 'dshLinuxModelFavorites'
     const MODEL_FAVORITES_PATH = '/api/dsh-linux-settings/model-favorites'
     const MODEL_FAVORITES_PANE_KEY = 'dsh-linux-model-favorites'
+    const SKIPPED_PLUGINS_NS = 'dshLinuxSkippedPlugins'
+    const SKIPPED_PLUGINS_PATH = '/api/dsh-linux-skipped-plugins'
     const APPROVAL_SESSION_NS = 'dshLinuxApprovalSession'
     const APPROVAL_SESSION_PATH = '/api/dsh-linux-session-allow'
     // Mirrors MODEL_FAVORITE_LIMIT in settings.cjs; the Host remains authoritative.
@@ -1195,6 +1197,39 @@ window.__ModuleLoader__.load({
       return h(RecapLine, { text: recap.text, t, onDismiss: () => { recapStore.dismiss(sessionId); setRecap(null) } })
     }
 
+    const skippedPluginsEn = {
+      skipped: 'Not loaded: {names}. Open Plugins to see why.',
+      restart: 'Updated for this version: {names}. Restart DSH to load them.',
+    }
+    const skippedPluginsZh = {
+      skipped: '未加载：{names}。请打开“插件”查看原因。',
+      restart: '已更新以适配当前版本：{names}。重启 DSH 后生效。',
+    }
+    // The Host answers once it has finished updating plugins, so ask only once.
+    const loadSkippedPlugins = async () => {
+      const response = await fetchDsh(SKIPPED_PLUGINS_PATH)
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      return await response.json()
+    }
+
+    const skippedPluginsText = (found, resolveText, t) => ['skipped', 'restart']
+      .filter((key) => found[key].length > 0)
+      .map((key) => t(key, { names: found[key].map(({ name, title }) => title === undefined ? name : resolveText(title)).join(', ') }))
+      .join(' ')
+
+    function SkippedPluginsNotice({ load, resolveText, t }) {
+      const [found, setFound] = React.useState(null)
+      React.useEffect(() => {
+        let live = true
+        load().then((value) => { if (live) setFound(value) })
+          .catch((error) => { console.warn('dsh-linux: could not read which plugins were skipped', error) })
+        return () => { live = false }
+      }, [load])
+      const text = found === null ? '' : skippedPluginsText(found, resolveText, t)
+      if (text === '') return null
+      return h(Toast, { text, icon: h(IconWarningOutlineRegular), holdMs: 12_000, onDone: () => setFound(null) })
+    }
+
     function ImportSessionsAction(props) {
       const { children, wide, t, api } = props
       const [allowed, setAllowed] = React.useState(false)
@@ -1659,6 +1694,7 @@ window.__ModuleLoader__.load({
         ctx.locale.register(DOCUMENT_NS, { en: documentEn, zh: documentZh })
         ctx.locale.register(RECAP_NS, { en: recapEn, zh: recapZh })
         ctx.locale.register(MODEL_FAVORITES_NS, { en: modelFavoritesEn, zh: modelFavoritesZh })
+        ctx.locale.register(SKIPPED_PLUGINS_NS, { en: skippedPluginsEn, zh: skippedPluginsZh })
         ctx.locale.register(APPROVAL_SESSION_NS, { en: approvalSessionEn, zh: approvalSessionZh })
         const resolveText = (text) => {
           if (typeof ctx.locale.resolveText === 'function') return ctx.locale.resolveText(text)
@@ -1725,6 +1761,10 @@ window.__ModuleLoader__.load({
           name: 'conversation.input.dock', id: 'dsh-linux-recap', order: 5, locale: RECAP_NS,
           inject: () => ({ recapApi, recapStore }),
         }, RecapDock))
+        const disposeSkippedPlugins = ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+          name: 'shell.overlay', id: 'dsh-linux-skipped-plugins', locale: SKIPPED_PLUGINS_NS,
+          inject: () => ({ load: loadSkippedPlugins, resolveText }),
+        }, SkippedPluginsNotice))
         const disposeSessionApproval = ctx.slots.inject('conversation.composer', () => ctx.slots.register({
           name: 'conversation.composer',
           priority: 0,
@@ -1799,11 +1839,15 @@ window.__ModuleLoader__.load({
           disposeModelFavoritesSummary()
           disposeModelFavoritesPane()
           disposeRecap()
+          disposeSkippedPlugins()
           disposeSessionApproval()
           recapStore.clear()
         }
       },
       _messageActionsCss: MESSAGE_ACTIONS_CSS,
+      _skippedPluginsText: skippedPluginsText,
+      _skippedPluginsEn: skippedPluginsEn,
+      _skippedPluginsZh: skippedPluginsZh,
       _createImportApi: createImportApi,
       _createCompactionApi: createCompactionApi,
       _CompactionSettingsRow: CompactionSettingsRow,

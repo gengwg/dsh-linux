@@ -43,6 +43,11 @@
     - id: dsh-linux-model-favorites
       name: dsh-linux-plugins/model-favorites
 
+    # Moves official plugins to the running dsh release after an upgrade, and
+    # tells the client about any enabled plugin that did not load.
+    - id: dsh-linux-official-plugins
+      name: dsh-linux-plugins/official-plugins
+
     # Per-repository default worktree base branch (settings.worktreeBase).
     # scripts/patch-worktree-base.mjs makes the forge panel Host read this
     # service when a worktree starts from HEAD or the checked-out branch.
