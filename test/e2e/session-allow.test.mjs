@@ -1,5 +1,6 @@
-// Remembering an approval choice skips the same connector tool's next ask in
-// the same Session, while the first call still waits for approval.
+// Remembering an approval choice skips the same connector tool's next ask, or a
+// shell's next identical call, in the same Session. The first call still waits
+// for approval, and so does every other command.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -8,7 +9,7 @@ import { spawnSync } from 'node:child_process'
 import { launchApp } from '../support/cdp.mjs'
 import { startMockLlm } from '../support/mock-llm.mjs'
 import { BUNDLES, makeHome, mockProviderPatch, approveImports } from '../support/dsh-env.mjs'
-import { fakeZenity, clickExpr, openWorkspace } from '../support/app-ui.mjs'
+import { fakeZenity, clickExpr, openWorkspace, sendMessage } from '../support/app-ui.mjs'
 
 const fixture = resolve(import.meta.dirname, '../support/mcp-fixture.mjs')
 const have = (binary) => spawnSync('sh', ['-c', `command -v ${binary}`]).status === 0
@@ -89,4 +90,50 @@ test('app: Remember my choice applies a connector approval to the rest of the se
   })()`), 1, 'no second approval card should appear')
   const calls = readFileSync(fixtureLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
   assert.deepEqual(calls.map((call) => call.args.text), ['first', 'second'], 'the second call uses the remembered choice without another card')
+})
+
+test('app: Remember my choice on a shell approval covers only the identical command', { skip }, async (t) => {
+  const isReview = (request) => JSON.stringify(request.messages?.[0] ?? {}).includes('REVIEW_POLICY')
+  const shell = (command) => ({ tool: 'bash', args: { description: 'append to the log', command } })
+  // The reviewer gives no reason, so every ask below carries the same one.
+  const steps = [
+    shell('echo first >> ran.log'), shell('echo first >> ran.log'),
+    shell('echo first  >> ran.log'), shell('echo other >> ran.log'), { text: 'SHELL-ALLOW-DONE' },
+  ]
+  const llm = await startMockLlm({ rules: [
+    { when: (_text, request) => isReview(request), reply: { text: '{"risk":"high","decision":"deny"}' } },
+    { when: (_text, request) => Array.isArray(request.tools), reply: () => steps.shift() ?? { text: 'no more steps' } },
+  ] })
+  const h = makeHome({ bundles: BUNDLES, patch: mockProviderPatch(llm.url, { defaultAuto: true }), files: { 'proj/README.md': 'hello\n' } })
+  mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
+  writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
+  const ran = () => { try { return readFileSync(join(h.home, 'proj/ran.log'), 'utf8').trim().split('\n') } catch { return [] } }
+  const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+  delete env.DISPLAY
+  let app
+  t.after(async () => { if (app !== undefined) await app.kill() })
+  t.after(async () => { await llm.close() })
+  t.after(() => { h.cleanup() })
+  app = await launchApp({ env, command: appCommand })
+  const page = await app.attach((url) => url.startsWith('http://127.0.0.1'))
+  const cardKey = 'document.querySelector("[data-approval-key]")?.getAttribute("data-approval-key") ?? null'
+  const nextCard = async (previous, what) => {
+    await page.waitFor(`![null, ${JSON.stringify(previous)}].includes(${cardKey})`, { what })
+    return page.evaluate(cardKey)
+  }
+  await openWorkspace(page)
+  await page.waitFor(`[...document.querySelectorAll('button')].some((button) => button.innerText.trim() === 'Auto review')`, { what: 'Auto review selected in the composer', timeoutMs: 15_000 })
+  await sendMessage(page, 'append to the log')
+  const first = await nextCard(null, 'the first approval card')
+  assert.deepEqual(ran(), [])
+  await page.evaluate(`document.querySelector('[data-approval-key] input[type="checkbox"]').click()`)
+  await page.waitFor(`document.querySelector('[data-approval-key] input[type="checkbox"]').checked`, { what: 'the remember checkbox to be checked' })
+  assert.ok(await page.evaluate(clickExpr('Allow', { exact: true })))
+  const variant = await nextCard(first, 'a card for the changed command')
+  assert.deepEqual(ran(), ['first', 'first'], 'only the identical command reused the choice')
+  assert.ok(await page.evaluate(clickExpr('Reject', { exact: true })))
+  await nextCard(variant, 'a card for another command with the same reason')
+  assert.ok(await page.evaluate(clickExpr('Reject', { exact: true })))
+  await page.waitFor('document.body.innerText.includes("SHELL-ALLOW-DONE")', { what: 'the final answer' })
+  assert.deepEqual(ran(), ['first', 'first'])
 })
