@@ -25,6 +25,7 @@ export function grantKey(toolName, reason, call) {
 
 // A model's own call is logged as the JSON text it wrote, a nested one as the
 // value. Read the text as dsh does before it runs the tool, so both compare.
+// Text that does not parse stays as it is, and still has to match exactly.
 function loggedArguments({ type, data }) {
   if (type !== 'tool/call') return data.arguments
   try { return data.arguments ? JSON.parse(data.arguments) : {} } catch { return data.arguments }

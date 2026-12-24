@@ -528,13 +528,13 @@ test('session import: queued Claude history resumes with the current DSH model a
   mkdirSync(join(transcript, '..'), { recursive: true })
   writeFileSync(transcript, `${rows.map((row) => JSON.stringify({ ...row, cwd: join(h.home, 'proj') })).join('\n')}\n`)
   const log = join(h.home, 'llm.jsonl')
+  const settingsPath = join(h.home, '.config/dsh-linux/settings.json')
   const llm = await startMockLlm({ log, rules: [
     // A one-shot run ends with its turn and would abort an import still running, leaving it for the next start.
     { when: 'warm up', reply: { text: 'warm', until: () => importQueueIsDone(settingsPath) } },
     { when: 'continue now', reply: { text: 'IMPORT-RESUME-DONE' } },
   ] })
   writeFileSync(join(h.dir, 'cordis.patch.yml'), mockProviderPatch(llm.url))
-  const settingsPath = join(h.home, '.config/dsh-linux/settings.json')
   mkdirSync(join(settingsPath, '..'), { recursive: true })
   const selection = { source: 'claude-code', id: sourceId }
   writeFileSync(settingsPath, JSON.stringify({ sessionImportQueue: [selection] }))

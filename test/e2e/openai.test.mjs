@@ -71,13 +71,13 @@ test('Codex sessions: a queued rollout imports and resumes with the current DSH 
   ]
   writeFileSync(join(dir, `rollout-2026-01-01T00-00-00-${sourceId}.jsonl`), `${rows.map((row) => JSON.stringify(row)).join('\n')}\n`)
   const log = join(h.home, 'llm.jsonl')
+  const settingsPath = join(h.home, '.config/dsh-linux/settings.json')
   const llm = await startMockLlm({ log, rules: [
     // A one-shot run ends with its turn and would abort an import still running, leaving it for the next start.
     { when: 'warm up', reply: { text: 'warm', until: () => importQueueIsDone(settingsPath) } },
     { when: 'continue now', reply: { text: 'CODEX-IMPORT-DONE' } },
   ] })
   writeFileSync(join(h.dir, 'cordis.patch.yml'), mockProviderPatch(llm.url))
-  const settingsPath = join(h.home, '.config/dsh-linux/settings.json')
   mkdirSync(join(settingsPath, '..'), { recursive: true })
   const selection = { source: 'codex', id: sourceId }
   writeFileSync(settingsPath, JSON.stringify({ sessionImportQueue: [selection] }))

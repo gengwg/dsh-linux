@@ -173,7 +173,9 @@ export async function approveImports(h, names, cwd = h.home) {
 
 /** Whether dsh has worked through the sessions queued for import; it clears the queue and records the result in one write. */
 export function importQueueIsDone(settingsPath) {
-  return JSON.parse(readFileSync(settingsPath, 'utf8')).sessionImportQueue.length === 0
+  try {
+    return JSON.parse(readFileSync(settingsPath, 'utf8')).sessionImportQueue.length === 0
+  } catch { return false } // read in the middle of a write
 }
 
 // `wrap` runs dsh under another command, e.g. a private D-Bus session:
