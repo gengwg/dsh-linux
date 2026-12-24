@@ -23,7 +23,6 @@ const OVERALL_TIMEOUT_ERROR = 'severity-gate: overall timeout exceeded'
 const REVIEW_CHECK = 'review / review' // The job ocr-review.yml calls, as GitHub names its check run.
 const REVIEW_WAIT_MS = 1_500_000 // 25 minutes: the called ocr-review job's timeout-minutes (20) plus time in the queue.
 const REVIEW_POLL_MS = 15_000
-const API_ATTEMPTS = 4
 const translateTimeout = (error) => {
   if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
     return new Error('severity-gate: GitHub API request timed out', { cause: error })
@@ -31,56 +30,56 @@ const translateTimeout = (error) => {
   return error
 }
 
-// The wait makes many requests, so one 429, 5xx or dropped connection must not end it.
-async function getJson(path, { token, fetchImpl, sleep }) {
-  for (let attempt = 1; ; attempt++) {
-    let failure
-    let transient = true
-    try {
-      const response = await fetchImpl(`https://api.github.com/${path}`, {
-        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-        headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'user-agent': 'dsh-review-severity-gate' },
-      })
-      if (response.ok) return await response.json()
-      failure = new Error(`severity-gate: GitHub returned HTTP ${response.status}`)
-      transient = response.status === 429 || response.status >= 500
-    } catch (error) { failure = translateTimeout(error) }
-    if (!transient || attempt === API_ATTEMPTS) throw failure
-    await sleep(REVIEW_POLL_MS)
-  }
+async function getJson(path, { token, fetchImpl }) {
+  let response
+  try {
+    response = await fetchImpl(`https://api.github.com/${path}`, {
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'user-agent': 'dsh-review-severity-gate' },
+    })
+    if (response.ok) return await response.json()
+  } catch (error) { throw translateTimeout(error) }
+  throw new Error(`severity-gate: GitHub returned HTTP ${response.status}`)
 }
-
-// Mirrors the reviewer's own `if`: these pull requests are never reviewed.
-const isNeverReviewed = (pull, repository) =>
-  pull.draft || pull.head.repo?.full_name !== repository || pull.user?.login === 'dependabot[bot]'
 
 /**
  * Wait for the AI review of the pull request's head to finish: until then its
  * findings are not there to count. Reviews from before the pull request was
- * opened belong to another one with the same head.
+ * opened belong to another one with the same head. A failed request only means
+ * "not finished yet": the wait makes about a hundred, and one 502 must not end it.
  */
 export async function waitForReview({
   owner, repo, pullNumber, token, fetchImpl = globalThis.fetch, now = Date.now,
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 }) {
   const deadline = now() + REVIEW_WAIT_MS
-  const request = { token, fetchImpl, sleep }
-  const pull = await getJson(`repos/${owner}/${repo}/pulls/${pullNumber}`, request)
-  const path = `repos/${owner}/${repo}/commits/${pull.head.sha}/check-runs?check_name=${encodeURIComponent(REVIEW_CHECK)}&per_page=100`
+  const get = (path) => getJson(`repos/${owner}/${repo}/${path}`, { token, fetchImpl })
+  let pull
   for (;;) {
-    const { check_runs: runs } = await getJson(path, request)
-    const latest = runs
-      .filter((run) => run.app?.slug === 'github-actions' && !(Date.parse(run.started_at) < Date.parse(pull.created_at)))
-      .sort((a, b) => b.id - a.id)[0]
+    let latest
+    let problem
+    try {
+      pull ??= await get(`pulls/${pullNumber}`)
+      const { check_runs: runs } = await get(`commits/${pull.head.sha}/check-runs?check_name=${encodeURIComponent(REVIEW_CHECK)}&per_page=100`)
+      latest = runs
+        .filter((run) => run.app?.slug === 'github-actions' && !(Date.parse(run.started_at) < Date.parse(pull.created_at)))
+        .sort((a, b) => b.id - a.id)[0]
+    } catch (error) { problem = error }
+    // The reviewer skips drafts. A green gate here would still stand when the draft is marked ready.
+    if (pull?.draft) throw new Error('severity-gate: this is a draft; its review and this check run when it is marked ready')
     if (latest?.status === 'completed') {
       if (!latest.started_at) throw new Error(`severity-gate: review ${latest.id} has no start time`)
-      if (latest.conclusion === 'success' || (latest.conclusion === 'skipped' && isNeverReviewed(pull, `${owner}/${repo}`))) return
+      // Forks and Dependabot get no secrets, so the reviewer skips them for good.
+      const neverReviewed = pull.head.repo?.full_name !== `${owner}/${repo}` || pull.user?.login === 'dependabot[bot]'
+      if (latest.conclusion === 'success' || (latest.conclusion === 'skipped' && neverReviewed)) return
       // A newer run replaces a cancelled one, and one skipped while the pull request was a draft; it may not be listed yet.
       if (!['cancelled', 'skipped'].includes(latest.conclusion)) {
         throw new Error(`severity-gate: the review ended with ${latest.conclusion}; rerun it, then this check`)
       }
     }
-    if (now() >= deadline) throw new Error(`severity-gate: no finished review of ${pull.head.sha} after ${REVIEW_WAIT_MS / 60_000} minutes`)
+    if (now() >= deadline) {
+      throw new Error(`severity-gate: no finished review after ${REVIEW_WAIT_MS / 60_000} minutes${problem ? `; last error: ${problem.message}` : ''}`, { cause: problem })
+    }
     await sleep(REVIEW_POLL_MS)
   }
 }

@@ -2,10 +2,15 @@
 name: review-severity
 
 # The gate and its script always come from the base branch, so a PR cannot
-# rewrite its own required check.
+# rewrite its own required check. The review it waits for does run from the PR's
+# own copy of ocr-review.yml.
 on:
   pull_request_target:
     types: [opened, synchronize, reopened, ready_for_review]
+
+concurrency:
+  group: severity-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 permissions:
   checks: read

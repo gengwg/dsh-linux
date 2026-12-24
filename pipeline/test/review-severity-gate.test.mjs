@@ -145,12 +145,19 @@ test('a superseded, outdated or foreign check run does not count as the finished
 
 test('a skipped review is final only where the reviewer never runs', async () => {
   const skipped = done(1, 'skipped')
-  assert.equal(await wait([[skipped]], pull({ draft: true })), 0)
   assert.equal(await wait([[skipped]], pull({ user: { login: 'dependabot[bot]' } })), 0)
   assert.equal(await wait([[skipped]], pull({ head: { sha: 'abc123', repo: { full_name: 'someone/dsh-linux' } } })), 0)
   assert.equal(await wait([[skipped]], pull({ head: { sha: 'abc123', repo: null } })), 0, 'a deleted fork')
   // Skipped while the PR was a draft; marking it ready starts the real review.
   assert.equal(await wait([[skipped], [done(2), skipped]]), 1)
+})
+
+test('a draft fails at once, so its head is not green when it is marked ready', async () => {
+  const { slept, ...time } = clock()
+  for (const listing of [[done(1, 'skipped')], [done(1)], []]) {
+    await assert.rejects(waitForReview({ ...args(restApi([listing], pull({ draft: true })).fetchImpl), ...time }), /draft/)
+  }
+  assert.equal(slept.length, 0)
 })
 
 test('a failed, missing or undated review fails closed', async () => {
@@ -161,14 +168,19 @@ test('a failed, missing or undated review fails closed', async () => {
   assert.ok(time.now() >= 20 * 60_000, 'the wait outlasts the review job\'s own 20 minute cap')
 })
 
-test('a few transient API errors do not fail the wait, a lasting or permanent one does', async () => {
+test('failed API calls count as "not finished yet" until the deadline', async () => {
   const timeout = Object.assign(new Error('timed out'), { name: 'TimeoutError' })
-  assert.equal(await wait([failing(502), failing(429), timeout, [done(1)]]), 3)
-  await assert.rejects(wait([failing(503)]), /503/)
-  await assert.rejects(wait([timeout]), /timed out/)
+  const broken = ok({ message: 'no check_runs here' })
+  assert.equal(await wait([...Array(20).fill(failing(502)), failing(429), timeout, broken, [done(1)]]), 23)
+  // The last error is part of the failure, so a lasting one can be told from a review that never ran.
+  await assert.rejects(wait([failing(403)]), /no finished review.*HTTP 403/)
+  await assert.rejects(wait([timeout]), /no finished review.*timed out/)
+
+  const { fetchImpl } = restApi([[done(1)]])
   const { slept, ...time } = clock()
-  await assert.rejects(waitForReview({ ...args(restApi([failing(404)]).fetchImpl), ...time }), /404/)
-  assert.equal(slept.length, 0, 'a request that cannot succeed is not repeated')
+  let calls = 0
+  await waitForReview({ ...args(async (...request) => ++calls === 1 ? failing(503) : fetchImpl(...request)), ...time })
+  assert.equal(slept.length, 1, 'reading the pull request itself is retried too')
 })
 
 test('run does not pass while the review is still missing', async (t) => {
@@ -208,6 +220,7 @@ const gateSteps = (file) => {
 test('the pull request gate uses trusted base code with read-only credentials', () => {
   const { workflow, checkout, runStep } = gateSteps('review-severity.yml')
   assert.deepEqual(workflow.on, { pull_request_target: { types: ['opened', 'synchronize', 'reopened', 'ready_for_review'] } })
+  assert.deepEqual(workflow.concurrency, { group: 'severity-gate-${{ github.event.pull_request.number }}', 'cancel-in-progress': true }, 'a new push ends the wait for the old head')
   assert.equal(checkout.with.ref, '${{ github.event.pull_request.base.sha }}')
   assert.equal(runStep.env.PR_NUMBER, '${{ github.event.pull_request.number }}')
 })
