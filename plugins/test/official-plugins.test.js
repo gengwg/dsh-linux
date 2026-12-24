@@ -25,11 +25,13 @@ function fake(bundles, { onInstall = () => {}, enable = () => ({ application: 'a
       listBundles: async ({ names } = {}) => bundles.filter(({ name }) => names?.includes(name) ?? true).map((bundle) => ({ ...bundle })),
       setBundleEnabled: async (name, enabled) => { calls.push(`enable ${name} ${enabled}`); return enable(name) },
     },
-    install: async ({ name, spec, version }) => {
+    install: async ({ name, spec, version, wanted }) => {
+      if (!await wanted()) return false
       calls.push(`install ${spec} as ${version}`)
       await onInstall(name)
       const bundle = bundles.find((entry) => entry.name === name)
       Object.assign(bundle, { source: spec, version, error: undefined })
+      return true
     },
   }
 }
@@ -82,6 +84,22 @@ test('a plugin the user turns off or removes meanwhile stays that way', async ()
   const f = fake(bundles, { onInstall: () => { bundles[0].enabled = false; bundles[1].enabled = false; bundles.splice(2) } })
   await alignOfficialPlugins(f)
   assert.deepEqual(f.calls, [`install a@${NEW} as ${NEW}`], 'a is not turned back on; b and c are not touched')
+})
+
+test('a plugin removed while the install waits for the profile lock is not installed again', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-official-plugins-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const manifest = join(dir, 'package.json')
+  writeFileSync(manifest, '{}\n')
+  writeFileSync(`${manifest}.lock`, `${process.ppid}\n`)
+  const bundles = [official('a')]
+  const f = fake(bundles)
+  const update = alignOfficialPlugins({ ...f, profile: { ...profile, dir }, install: installExact })
+  // The Plugins page finishes removing it, then lets go of the lock.
+  setTimeout(() => { bundles.splice(0); rmSync(`${manifest}.lock`) }, 100)
+  assert.deepEqual(names(await update), { failed: [], restart: [] })
+  assert.deepEqual(f.calls, [])
+  assert.equal(readFileSync(manifest, 'utf8'), '{}\n')
 })
 
 test('quitting stops the remaining updates', async () => {

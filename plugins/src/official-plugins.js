@@ -28,10 +28,15 @@ const PNPM_FLAGS = [
   '--config.strict-dep-builds=false',
 ]
 
-/** Install one exact version in the profile, or leave its package files as they were. */
-export async function installExact({ profile, name, version, spec, signal }) {
+/**
+ * Install one exact version in the profile, or leave its package files as they were.
+ * `wanted` is asked once the profile is locked, because the wait can outlast a change
+ * on the Plugins page; returns false when it says no.
+ */
+export async function installExact({ profile, name, version, spec, signal, wanted = async () => true }) {
   const files = ['package.json', 'pnpm-lock.yaml'].map((file) => join(profile.dir, file))
-  await withFileLock(files[0], async () => {
+  return await withFileLock(files[0], async () => {
+    if (!await wanted()) return false
     const saved = files.map((path) => [path, existsSync(path) ? readFileSync(path, 'utf8') : undefined])
     try {
       const result = await runProfilePnpm({ ...profile, profile: profile.name }, ['add', spec, ...PNPM_FLAGS], {
@@ -39,6 +44,7 @@ export async function installExact({ profile, name, version, spec, signal }) {
         activateNewBundles: false, expected: { name, version },
       })
       if (result.exitCode !== 0 || result.timedOut) throw new Error(`pnpm failed, see ${result.logPath}`)
+      return true
     } catch (error) {
       // dsh undoes an install it refuses, but not one that pnpm gives up on.
       for (const [path, text] of saved) {
@@ -54,20 +60,18 @@ export async function installExact({ profile, name, version, spec, signal }) {
 export async function alignOfficialPlugins({ manager, profile, install = installExact, signal, log = console.error }) {
   const failed = new Set()
   const restart = new Set()
-  // Read again before each step: the user can change a plugin on the Plugins page meanwhile.
+  // Read again at each step: the user can change a plugin on the Plugins page meanwhile.
   const current = async (name) => (await manager.listBundles({ names: [name] }))[0]
-  for (const { name } of (await manager.listBundles()).filter(outdated)) {
-    const bundle = await current(name)
-    if (bundle === undefined || !outdated(bundle)) continue
-    const { spec, version } = bundle.installTarget
+  for (const { name, version: from, installTarget: { spec, version } } of (await manager.listBundles()).filter(outdated)) {
+    const wanted = async () => { const bundle = await current(name); return bundle !== undefined && outdated(bundle) }
     try {
-      await install({ profile, name, version, spec, signal })
+      if (!await install({ profile, name, version, spec, signal, wanted })) continue
       if (!(await current(name))?.enabled) continue
       signal?.throwIfAborted()
       const { application, error } = await manager.setBundleEnabled(name, true)
       if (application === 'restart-required') restart.add(name)
       else if (application !== 'applied') throw new Error(`installed, but it did not start: ${error?.diagnostic ?? error?.code ?? application}`)
-      log(`dsh-linux: updated ${name} from ${bundle.version ?? 'a missing copy'} to ${version} (${application})`)
+      log(`dsh-linux: updated ${name} from ${from ?? 'a missing copy'} to ${version} (${application})`)
     } catch (error) {
       if (signal?.aborted) break
       failed.add(name)
