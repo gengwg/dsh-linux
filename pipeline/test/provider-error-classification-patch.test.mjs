@@ -133,7 +133,8 @@ test('provider error classification patch rejects upstream drift without partial
   writeFileSync(changed, readFileSync(changed, 'utf8').replace('  const statusSource =', '  const changedStatusSource ='))
   const before = snapshot(runtime)
   assert.throws(() => patchProviderErrorClassification(runtime), /guardrail failure ordering anchor not found/)
-  assert.throws(() => patchProviderErrorClassification(runtime), /0\.3\.0-rc\.4/)
+  const version = JSON.parse(readFileSync(join(runtime, PACKAGE, 'package.json'), 'utf8')).version
+  assert.throws(() => patchProviderErrorClassification(runtime), new RegExp(version.replace(/\./g, '\\.')))
   assert.deepEqual(snapshot(runtime), before)
 })
 

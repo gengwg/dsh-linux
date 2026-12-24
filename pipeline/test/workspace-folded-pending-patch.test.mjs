@@ -8,6 +8,7 @@ import { patchSessionWorkspaceMove } from '../../scripts/patch-session-workspace
 import { patchWorkspaceFoldedPending } from '../../scripts/patch-workspace-folded-pending.mjs'
 
 const repo = resolve(import.meta.dirname, '../..')
+const PINNED_DSH = JSON.parse(readFileSync(join(repo, 'runtime/package.json'), 'utf8')).dependencies['@deepseek-ai/dsh']
 const UI_PACKAGE = 'node_modules/@deepseek-ai/dsh-client-ui-workspace'
 const UI_FILES = [
   'src/client/tree.ts',
@@ -27,7 +28,7 @@ function preparePristine() {
   if (pristineRoot !== undefined) return pristineRoot
   mkdirSync(join(repo, '.superpowers/sdd'), { recursive: true })
   pristineRoot = mkdtempSync(join(repo, '.superpowers/sdd/pristine-folded-'))
-  const result = spawnSync('npm', ['pack', '@deepseek-ai/dsh-client-ui-workspace@0.3.0-rc.4', '--pack-destination', pristineRoot], { encoding: 'utf8' })
+  const result = spawnSync('npm', ['pack', `@deepseek-ai/dsh-client-ui-workspace@${PINNED_DSH}`, '--pack-destination', pristineRoot], { encoding: 'utf8' })
   assert.equal(result.status, 0, `pristine pack: ${result.stderr}`)
   const filename = result.stdout.trim().split('\n').at(-1)
   const unpacked = join(pristineRoot, 'unpacked')

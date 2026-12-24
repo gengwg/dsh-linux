@@ -9,6 +9,7 @@ import { commitRuntimeUpdates, patchSessionWorkspaceMove } from '../../scripts/p
 import { patchWorkspaceActivityOrder } from '../../scripts/patch-workspace-activity-order.mjs'
 
 const repo = resolve(import.meta.dirname, '../..')
+const PINNED_DSH = JSON.parse(readFileSync(join(repo, 'runtime/package.json'), 'utf8')).dependencies['@deepseek-ai/dsh']
 const PACKAGE = 'node_modules/@deepseek-ai/dsh-workspace'
 const CONTROLLER_PACKAGE = 'node_modules/@deepseek-ai/dsh-api-workspace-controller'
 const UI_PACKAGE = 'node_modules/@deepseek-ai/dsh-client-ui-workspace'
@@ -37,7 +38,7 @@ function preparePristine() {
     ['@deepseek-ai/dsh-working-directory', WORKING_DIRECTORY_PACKAGE],
   ]
   for (const [name, destination] of packages) {
-    const result = spawnSync('npm', ['pack', `${name}@0.3.0-rc.4`, '--pack-destination', pristineRoot], { encoding: 'utf8' })
+    const result = spawnSync('npm', ['pack', `${name}@${PINNED_DSH}`, '--pack-destination', pristineRoot], { encoding: 'utf8' })
     assert.equal(result.status, 0, `pristine pack ${name}: ${result.stderr}`)
     const filename = result.stdout.trim().split('\n').at(-1)
     const unpacked = join(pristineRoot, `${name.replaceAll('/', '-')}-package`)
@@ -824,6 +825,27 @@ test('runtime patch is idempotent', (t) => {
   for (const file of files) assert.equal(readFileSync(join(runtime, PACKAGE, file), 'utf8'), once[file])
   for (const file of controllerFiles) assert.equal(readFileSync(join(runtime, CONTROLLER_PACKAGE, file), 'utf8'), controllerOnce[file])
   for (const file of uiFiles) assert.equal(readFileSync(join(runtime, UI_PACKAGE, file), 'utf8'), uiOnce[file])
+})
+
+test('the controller manifest patch follows the release version and still rejects other drift', (t) => {
+  const runtime = stage(t)
+  const path = join(runtime, CONTROLLER_PACKAGE, 'package.json')
+  const pristine = readFileSync(path, 'utf8')
+  const next = pristine.replaceAll(`"${PINNED_DSH}"`, '"0.3.0-rc.99"')
+  writeFileSync(path, next)
+  patchWorkspaceActivityOrder(runtime)
+  patchSessionWorkspaceMove(runtime)
+  const once = readFileSync(path, 'utf8')
+  const peers = JSON.parse(once).peerDependencies
+  assert.equal(peers['@deepseek-ai/dsh-api-session-controller'], '0.3.0-rc.99')
+  assert.equal(peers['@deepseek-ai/dsh-working-directory'], '0.3.0-rc.99')
+  patchSessionWorkspaceMove(runtime)
+  assert.equal(readFileSync(path, 'utf8'), once)
+
+  const drifted = next.replace('"@deepseek-ai/dsh-error": "0.3.0-rc.99"', '"@deepseek-ai/dsh-error": "0.3.0-rc.98"')
+  assert.notEqual(drifted, next)
+  writeFileSync(path, drifted)
+  assert.throws(() => patchSessionWorkspaceMove(runtime), /package\.json: .*content anchor is unrecognized/)
 })
 
 test('a mixed patch state across packages resolves forward', (t) => {
