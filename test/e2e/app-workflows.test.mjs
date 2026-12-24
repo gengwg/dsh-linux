@@ -10,7 +10,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { launchApp, appMainPid, MODIFIERS, ARROW_KEY_CODES } from '../support/cdp.mjs'
 import { startMockLlm, mainAgentRequests } from '../support/mock-llm.mjs'
 import { BUNDLES, skip, appCommand, have, makeHome, mockProviderPatch, runDsh, runtimeDir } from '../support/dsh-env.mjs'
-import { fakeZenity, clickExpr, dismissNotice, openWorkspace, submitSetup, UI, assertPortalRequest, readJsonl } from '../support/app-ui.mjs'
+import { fakeZenity, clickExpr, dismissNotice, openWorkspace, submitSetup, UI, assertPortalRequest, readJsonl, conversationShows } from '../support/app-ui.mjs'
 import { keyringSeed as makeKeyringSeed } from '../support/keyring.mjs'
 import { PORTAL_TIMEOUT_MESSAGE, PORTAL_TIMEOUT_MS } from '../../shell/src/external-link.js'
 import { startPortalFixture } from '../support/desktop-portal.mjs'
@@ -256,7 +256,7 @@ test('app: Alt arrows navigate sessions and workspaces in sidebar order', { skip
   const { ALT, SHIFT } = MODIFIERS
   const NAV_MARKERS = ['NAV-FIRST-REPLY', 'NAV-SECOND-REPLY', 'NAV-THIRD-REPLY']
   let page
-  const visible = (marker) => `[...document.querySelectorAll('[data-conversation-content] [data-chat-flow]')].some((root) => root.getClientRects().length > 0 && root.innerText.includes(${JSON.stringify(marker)}))`
+  const visible = conversationShows
   const current = async (present, absent) => {
     await page.waitFor(`${visible(present)} && !${visible(absent)}`, { what: `${present} to be the current conversation`, timeoutMs: 5_000 })
   }

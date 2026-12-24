@@ -9,7 +9,7 @@ import { execFileSync } from 'node:child_process'
 import { launchApp, electronBin, MODIFIERS } from '../support/cdp.mjs'
 import { startMockLlm, agentRequestForPrompt, mainAgentRequests } from '../support/mock-llm.mjs'
 import { BUNDLES, skip, appCommand, makeHome, mockProviderPatch, approveImports, fakeClaudePlugins, fakeSsh } from '../support/dsh-env.mjs'
-import { fakeZenity, clickExpr, openWorkspace, sendMessage, submitSetup, assertPortalRequest, readJsonl } from '../support/app-ui.mjs'
+import { fakeZenity, clickExpr, openWorkspace, sendMessage, submitSetup, assertPortalRequest, readJsonl, conversationShows } from '../support/app-ui.mjs'
 import { PORTAL_TIMEOUT_MESSAGE, PORTAL_TIMEOUT_MS } from '../../shell/src/external-link.js'
 import { startPortalFixture } from '../support/desktop-portal.mjs'
 
@@ -631,9 +631,9 @@ test('app: Teamwork preset enables shared tasks only for that preset', { skip },
   const names = (request) => request.tools.map((tool) => tool.function.name)
   const chooseMode = async (current, next) => {
     await new Promise((resolve) => setTimeout(resolve, 300))
-    const actual = await page.evaluate(`[...document.querySelectorAll('button')].map((b) => b.innerText.trim()).find((text) => ['Build', 'Teamwork'].includes(text))`)
+    const actual = await page.waitFor(`[...document.querySelectorAll('button')].map((b) => b.innerText.trim()).find((text) => ['Build', 'Teamwork'].includes(text))`, { what: 'the preset button' })
     if (actual === next) return
-    current = actual || current
+    current = actual
     await page.evaluate(`(() => { const b = [...document.querySelectorAll('button')].find((b) => b.innerText.trim() === ${JSON.stringify(current)}); if (!b) return false; b.click(); return true })()`)
     await page.waitFor(clickExpr(next), { what: `${next} in the preset menu` }).catch(async (error) => {
       throw new Error(`${error.message}\nvisible: ${(await page.evaluate('document.body.innerText')).slice(-1600)}`)
@@ -655,7 +655,7 @@ test('app: Teamwork preset enables shared tasks only for that preset', { skip },
     assert.ok(!names(requestFor('preset build switch check')).includes('team_task_create'), 'switching back to Build left task tools enabled')
 
     await page.press('n', { code: 'KeyN', keyCode: 78, modifiers: MODIFIERS.CTRL })
-    await page.waitFor('!!document.querySelector("[contenteditable=true]")', { what: 'a fresh Teamwork session' })
+    await page.waitFor(`!${conversationShows('PRESET-BUILD-SWITCH-CHECKED')}`, { what: 'a fresh Teamwork session' })
     await chooseMode('Build', 'Teamwork')
     await page.typeInto('[contenteditable=true]', 'preset team check')
     assert.ok(await page.evaluate(clickExpr('Send message')))
@@ -663,7 +663,7 @@ test('app: Teamwork preset enables shared tasks only for that preset', { skip },
     assert.ok(names(requestFor('preset team check')).includes('team_task_create'), `Teamwork did not include task tools on its first step\n${readFileSync(join(h.home, '.local/state/dsh-linux/dsh.log'), 'utf8').slice(-4000)}`)
 
     await page.press('n', { code: 'KeyN', keyCode: 78, modifiers: MODIFIERS.CTRL })
-    await page.waitFor('!!document.querySelector("[contenteditable=true]")', { what: 'a fresh Build session' })
+    await page.waitFor(`!${conversationShows('PRESET-TEAM-CHECKED')}`, { what: 'a fresh Build session' })
     await chooseMode('Teamwork', 'Build')
     await page.typeInto('[contenteditable=true]', 'preset build check')
     assert.ok(await page.evaluate(clickExpr('Send message')))
