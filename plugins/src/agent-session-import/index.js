@@ -28,7 +28,8 @@ export function createImportRunner({ env = process.env, exec, persistence, sessi
         let resolved
         const invalid = []
         if (queued) {
-          const attempts = await Promise.allSettled(selections.map((selection) => resolveSelections({ env, selections: [selection], exec })))
+          const discovered = await discoverSessions({ env, exec })
+          const attempts = await Promise.allSettled(selections.map((selection) => resolveSelections({ env, selections: [selection], exec, discovered })))
           resolved = []
           for (const [index, attempt] of attempts.entries()) {
             if (attempt.status === 'fulfilled') resolved.push(...attempt.value)
