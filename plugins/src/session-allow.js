@@ -23,6 +23,13 @@ export function grantKey(toolName, reason, call) {
   return call && `call:${JSON.stringify([toolName, reason, call])}`
 }
 
+// A model's own call is logged as the JSON text it wrote, a nested one as the
+// value. Read the text as dsh does before it runs the tool, so both compare.
+function loggedArguments({ type, data }) {
+  if (type !== 'tool/call') return data.arguments
+  try { return data.arguments ? JSON.parse(data.arguments) : {} } catch { return data.arguments }
+}
+
 /**
  * The call behind an approval: its arguments as the Session logged them, and
  * where it runs. Undefined unless exactly one logged call has the id.
@@ -32,7 +39,7 @@ export async function pendingCall(session, callId, workingDirectory) {
   const calls = (await session.readEvents()).filter(({ type, data }) =>
     (type === 'tool/call' && data.callId === callId) || (type === 'tool/ptc-dispatch-start' && data.subCallId === callId))
   if (calls.length !== 1) return undefined
-  return { arguments: calls[0].data.arguments, cwd: workingDirectory.get(session), host: workingDirectory.host(session) }
+  return { arguments: loggedArguments(calls[0]), cwd: workingDirectory.get(session), host: workingDirectory.host(session) }
 }
 
 /**
@@ -66,6 +73,7 @@ export function createSessionAllowStore() {
       if (entry.deny.has(key)) return 'reject'
       return undefined
     },
+    has: (session) => grants.has(session),
     forget(session) {
       grants.delete(session)
     },
@@ -145,6 +153,8 @@ export function apply(ctx) {
     // "never" before dispatching this waterfall, but keep this check correct
     // on its own if the listener is ever reached another way.
     if (ctx.approval.effectivePolicy?.(session) !== 'ask') return next()
+    // Finding the call reads the whole Session log.
+    if (!store.has(session)) return next()
     const call = isMcpTool(request.toolName) ? undefined : await pendingCall(session, request.callId, ctx.workingDirectory)
     const decision = store.decisionFor(session, request.toolName, request.reason ?? '', call)
     if (decision === 'allow') return 'allowed-once'

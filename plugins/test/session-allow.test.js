@@ -10,10 +10,10 @@ const jsonRequest = (body, { method = 'POST', type = 'application/json' } = {}) 
   body: typeof body === 'string' ? body : JSON.stringify(body),
 })
 const responseJson = async (response) => ({ status: response.status, body: await response.json() })
-const call = (command, more = {}) => ({ arguments: JSON.stringify({ command, ...more }), cwd: '/proj' })
+const call = (command, more = {}) => ({ arguments: { command, ...more }, cwd: '/proj' })
 // A live Session as the plugin sees it: an id and the log its calls are recorded in.
 const sessionWith = (id, ...events) => ({ id, events, readEvents: async () => events })
-const logged = (callId, command, more) => ({ type: 'tool/call', data: { callId, name: 'bash', arguments: call(command, more).arguments } })
+const logged = (callId, command, more) => ({ type: 'tool/call', data: { callId, name: 'bash', arguments: JSON.stringify(call(command, more).arguments) } })
 const workingDirectory = { get: (session) => session.cwd ?? '/proj', host: (session) => session.host }
 
 test('grantKey: connector tools are scoped to the tool, other tools to the identical call', () => {
@@ -32,11 +32,29 @@ test('grantKey: connector tools are scoped to the tool, other tools to the ident
 test('pendingCall: finds the one logged call, native or nested, and refuses an ambiguous id', async () => {
   const nested = { type: 'tool/ptc-dispatch-start', data: { subCallId: 'p:ptc:1', name: 'bash', arguments: { command: 'id' } } }
   const session = sessionWith('s1', logged('c1', 'ls'), nested, logged('twice', 'ls'), logged('twice', 'rm -rf x'))
-  assert.deepEqual(await pendingCall(session, 'c1', workingDirectory), { arguments: '{"command":"ls"}', cwd: '/proj', host: undefined })
+  assert.deepEqual(await pendingCall(session, 'c1', workingDirectory), { arguments: { command: 'ls' }, cwd: '/proj', host: undefined })
   assert.deepEqual((await pendingCall(session, 'p:ptc:1', workingDirectory)).arguments, { command: 'id' })
   assert.equal(await pendingCall(session, 'twice', workingDirectory), undefined)
   assert.equal(await pendingCall(session, 'missing', workingDirectory), undefined)
   assert.equal(await pendingCall(session, undefined, workingDirectory), undefined)
+})
+
+test('pendingCall: a call has one key however the Session logs it, and only an identical call shares it', async () => {
+  const native = (text) => ({ type: 'tool/call', data: { callId: 'c', name: 'bash', arguments: text } })
+  const nested = (value) => ({ type: 'tool/ptc-dispatch-start', data: { subCallId: 'c', name: 'bash', arguments: value } })
+  const key = async (event) => grantKey('bash', 'why', await pendingCall(sessionWith('s', event), 'c', workingDirectory))
+  const command = 'printf "a  b\\n"\u00e9 '
+  const same = await key(nested({ command }))
+  assert.equal(await key(native(JSON.stringify({ command }))), same)
+  assert.equal(await key(native(`{ "command" : ${JSON.stringify(command).replace('\u00e9', '\\u00e9')} }`)), same, 'the same value in other JSON text')
+  for (const other of [command.trim(), command.replace('  ', ' '), command.replace('\\n', '\n')]) {
+    assert.notEqual(await key(native(JSON.stringify({ command: other }))), same, JSON.stringify(other))
+  }
+  assert.notEqual(await key(native(JSON.stringify({ command, timeoutMs: 1 }))), same)
+  assert.notEqual(await key(native(JSON.stringify({ command: [command] }))), same)
+  // Malformed text reaches the tool as text, so it is compared as text; none at all is {}.
+  assert.notEqual(await key(native('{"command":')), await key(native('{"command": ')))
+  assert.equal(await key(native('')), await key(nested({})))
 })
 
 test('store: grants are session-scoped, reversible, and support allow or reject', () => {
@@ -118,6 +136,18 @@ function mount(...live) {
   apply(ctx)
   return mounted
 }
+
+test('apply: the session log is read only once something is remembered', async () => {
+  const session = sessionWith('s1', logged('c1', 'ls'))
+  let reads = 0
+  session.readEvents = async () => { reads++; return session.events }
+  const { listener, routes } = mount(session)
+  const ask = () => listener({ agent: { session }, toolName: 'bash', reason: 'why', callId: 'c1' }, async () => 'card')
+  assert.equal(await ask(), 'card')
+  assert.equal(reads, 0)
+  await routes[0].fetch(jsonRequest({ sessionId: 's1', toolName: 'bash', reason: 'why', callId: 'c1', decision: 'allow' }))
+  assert.equal(await ask(), 'allowed-once')
+})
 
 test('apply: a remembered shell approval covers only the identical call', async () => {
   const reason = 'Auto review denied tool "bash"'
