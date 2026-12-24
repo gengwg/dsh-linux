@@ -95,7 +95,8 @@ test('app: Remember my choice applies a connector approval to the rest of the se
 test('app: Remember my choice on a shell approval covers only the identical command', { skip }, async (t) => {
   const isReview = (request) => JSON.stringify(request.messages?.[0] ?? {}).includes('REVIEW_POLICY')
   const shell = (command) => ({ tool: 'bash', args: { description: 'append to the log', command } })
-  // The reviewer gives no reason, so every ask below carries the same one.
+  // The reviewer gives no reason, so every ask below carries the same one. The
+  // third command has a second space: any change to the text is another command.
   const steps = [
     shell('echo first >> ran.log'), shell('echo first >> ran.log'),
     shell('echo first  >> ran.log'), shell('echo other >> ran.log'), { text: 'SHELL-ALLOW-DONE' },

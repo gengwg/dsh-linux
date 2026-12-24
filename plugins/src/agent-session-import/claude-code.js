@@ -27,8 +27,9 @@ async function transcriptFiles(root) {
     }
   }
   files.sort((a, b) => b.mtimeMs - a.mtimeMs || a.path.localeCompare(b.path))
-  const ids = new Set()
-  return files.filter(({ id }) => !ids.has(id) && ids.add(id))
+  const newest = new Map()
+  for (const file of files) if (!newest.has(file.id)) newest.set(file.id, file)
+  return [...newest.values()]
 }
 
 async function readTranscript(path, io = {}) {
