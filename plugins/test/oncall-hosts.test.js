@@ -81,6 +81,20 @@ const REVIEW_BYPASSES = [
   'cat -n', 'tail -f /var/log/syslog', 'kubectl --namespace get delete node x', 'kubectl --context x get delete node x', 'journalctl -f', 'kubectl get pods --kubeconfig=/tmp/x',
 ]
 
+// A kubeconfig can name an exec plugin, which kubectl then runs, so the file must
+// be one in a login's own .kube folder.
+test('kubectl reads only with a kubeconfig from a home .kube folder', () => {
+  const get = (path) => `sudo -n kubectl get pods --kubeconfig=${path}`
+  for (const p of ['~/.kube/config', '/root/.kube/config', '/home/u/.kube/configs/c.yaml']) assert.deepEqual(classify(get(p)), { read: true }, p)
+  for (const p of [
+    '/a/.kube/../../tmp/evil.yaml', '/home/u/.kube/../../../tmp/evil.yaml', '~/.kube/../evil.yaml', '~/.kube/x/..', '/home/../tmp/.kube/evil.yaml',
+    '/home/u//.kube/config', '/home/u/.kube/./config', '/tmp/.kube/evil.yaml', '/var/tmp/x/.kube/evil.yaml', '/dev/shm/.kube/evil.yaml', '~u/.kube/config',
+  ]) {
+    assert.equal(classify(get(p)).read, false, p)
+    assert.equal(classify(`kubectl --kubeconfig=${p} get pods`).read, false, p)
+  }
+})
+
 // A user service's own journal and status, as a shift session asked for them on a live host.
 test('--user reads of user services run; --user writes still ask', () => {
   for (const c of [

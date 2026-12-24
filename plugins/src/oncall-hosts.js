@@ -107,8 +107,9 @@ const any = () => true
 // Files a read may name: exact /proc entries, sysfs attributes, logs. /proc/<pid>/
 // root, cwd, fd and friends lead anywhere, so only named per-process files.
 const PROC_FILES = new Set(['meminfo', 'loadavg', 'uptime', 'cpuinfo', 'mounts', 'mdstat', 'interrupts', 'version', 'diskstats', 'vmstat', 'zoneinfo', 'buddyinfo', 'swaps', 'partitions', 'stat', 'pressure/cpu', 'pressure/memory', 'pressure/io', 'net/dev', 'net/snmp', 'net/sockstat', 'net/netstat'])
+const isPlainPath = (p) => posix.normalize(p) === p && !p.split('/').includes('..')
 function readablePath(p) {
-  if (!/^\/[A-Za-z0-9._:\/@+-]+$/.test(p) || posix.normalize(p) !== p || p.split('/').includes('..')) return false
+  if (!/^\/[A-Za-z0-9._:\/@+-]+$/.test(p) || !isPlainPath(p)) return false
   if (p.startsWith('/var/log/')) return true
   if (/^\/sys\/(?:class|devices|block|bus|module|fs\/cgroup)\//.test(p)) return true
   const proc = p.match(/^\/proc\/(.+)$/)?.[1]
@@ -196,8 +197,8 @@ const KUBECTL = { subs: Object.fromEntries(['get', 'describe', 'logs', 'top', 'e
       '-l': re(/^[A-Za-z0-9._\/=!,-]{1,200}$/), '--selector': re(/^[A-Za-z0-9._\/=!,-]{1,200}$/), '--field-selector': re(/^[A-Za-z0-9._\/=!,-]{1,200}$/),
       '--tail': re(NUM), '--since': re(/^\d{1,6}[smh]$/), '-c': re(K8S), '--container': re(K8S), '--sort-by': re(/^[A-Za-z0-9.\[\]{}]{1,100}$/),
       '--context': re(/^[A-Za-z0-9@._:-]{1,200}$/),
-      // Only an existing kubeconfig under a .kube folder; any other file could name an exec credential plugin.
-      '--kubeconfig': re(/^(?:~|\/[A-Za-z0-9._\/-]*)\/\.kube\/[A-Za-z0-9._\/-]+$/),
+      // Only a kubeconfig in a home's .kube folder: any other file, such as one in /tmp, could name an exec credential plugin.
+      '--kubeconfig': (p) => /^(?:~|\/root|\/home\/[A-Za-z0-9._-]+)\/\.kube\/[A-Za-z0-9._\/-]+$/.test(p) && isPlainPath(p),
     },
     positional: (w) => K8S.test(w) && !/secret/i.test(w), maxPos: 4,
   }])) }
