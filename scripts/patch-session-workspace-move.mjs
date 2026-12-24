@@ -15,7 +15,7 @@ const EXPECTED = {
   'lib/types/index.d.ts': { pristine: '62c10059b009ea16ea0d5adc355cb3117a0524d108581bf8cd3abf395ad4d0d7', previous: ['9cb7f36b1790822f91e31774d500b8a9480ecf873d0b47fae2f1bbb9b996e211', '2c9b27c52b2c5d46f84f56c2e3097cb46ebf0d45fee5ec55d726f2db5773b359', '035d7aef766d3781708ec7d7c51c2f6e747c526045d8474fc076869a6193dcb3'], patched: '36f2471fb7d83a8240b60f773e6daa402793ac3758fc473578319b5caaadc789' },
 }
 const CONTROLLER_EXPECTED = {
-  'package.json': { pristine: '400dcf4e3c6692f83455eff10ada3457ca1ed4fd7e10550e5b82ef9d728baafd', patched: 'cea97bee785a772156977fe35779a5ff3855ad51d4f50302ce2cdb0626673528' },
+  'package.json': { pristine: 'ff3655dfa0b529f96b3db40f3c402f169d4480afdab1201b392e3360d107c4d9', patched: '7922a333981cee1a76ccc067d8dc22b629a6e87db948edef70b5eccaa32be96c' },
   'src/index.ts': { pristine: 'faf0685e86e52f674d33fca5e40a3367db460e692e1dffbbfe6f4f8318508b75', patched: '5d200192ad6059006e477951bf9f528ebe4a223d296feb13d15e71e6e596004b' },
   'src/commands.ts': { pristine: 'b56f3d3399008929942f77860c9fa8a0b9dee12665fe7be117f44bc6c97087dd', patched: '1678baed556bbe986b2b27c6beba5a7469b62f8c0c1ce18623e1b8f03fea9585' },
   'lib/index.js': { pristine: '0170cd253078bc7f7e2be75b4bd07e188b939b8699113e78b778ad6c2cfa8387', previous: ['4f8c2c2e6d3e4f56f83dab0ac7b22db3082873d1d7ec230745801014ef13b391', '361e4d8f92252abc0c8d8c37b80f0666c523264f2c54f5b948f2b554adae61ff', '521f0dc1c55c1587939b3c8cb2a807fe9890f1ebaff9d9de21ef53d35d8c0609', '386046f3c4434c41271a398661e3d9106da817d3f2468ef827049569e3d68f68', '7a4942460b31f245968bb38d7894976dbab729c1fe49eda01026ef55f46ed4c4', '2fe778ffce30d8e266fdc830d6ff641940956883403970c178441c317fa11558', 'aabd0279404135e928ba09d6d41da2890f523283a390122aa9fff80c4fd57902', 'a1c5494fc9a62605bc7f6ad645d493b651bdd8003f16fe38709a4ba76c29a420', 'c6b800c36098d2902bfe9fe3a23276bf0a22f6fd662519dcd39d41cd901aecad', 'f17d3818817d3bff4a8b4da5bf9e296293b53f949e0d7843af021ed425cbbc85'], patched: 'd2d77e1e64b96c632396f7808411380605a5c6a09dd01b2b275bb0c901123576' },
@@ -37,6 +37,12 @@ const UI_EXPECTED = {
   'lib/types/client/rows/Rows.d.ts': { pristine: '030f62fb644370f609312b97638068575460ffaa311693512a5af87331a38c22', previous: ['11e72379c8a8910dceb6db715d31f15177efab9786fdc8d4c8b846a34e96931b'], patched: '125540371729827a2e59a81a68bc51bbdeea73fec18adfb00557c8e8cc4c277e' },
 }
 const sha256 = text => createHash('sha256').update(text).digest('hex')
+// Every release rewrites its own version throughout package.json, so hash the
+// manifest with that version masked; any other difference still counts as drift.
+const manifestVersion = text => JSON.parse(text).version
+const controllerHash = (relative, text) => sha256(relative === 'package.json'
+  ? text.replaceAll(`"${manifestVersion(text)}"`, '"<release>"')
+  : text)
 const isAlreadyPatched = (expected, hash) =>
   expected.patched !== null && (hash === expected.patched || expected.final?.includes(hash) === true)
 let writeGeneration = 0
@@ -878,13 +884,14 @@ interface SessionWorkspaceDropProps {
 }
 
 function patchControllerPackage(text, file) {
+  const version = manifestVersion(text)
   text = replaceOnce(text,
     '  "peerDependencies": {\n    "@deepseek-ai/cordis": "~4.2.1",',
-    '  "peerDependencies": {\n    "@deepseek-ai/dsh-api-session-controller": "0.3.0-rc.4",\n    "@deepseek-ai/cordis": "~4.2.1",',
+    `  "peerDependencies": {\n    "@deepseek-ai/dsh-api-session-controller": "${version}",\n    "@deepseek-ai/cordis": "~4.2.1",`,
     file, 'Session controller peer')
   return replaceOnce(text,
-    '    "@deepseek-ai/dsh-workspace": "0.3.0-rc.4"\n  },\n  "devDependencies": {',
-    '    "@deepseek-ai/dsh-workspace": "0.3.0-rc.4",\n    "@deepseek-ai/dsh-working-directory": "0.3.0-rc.4"\n  },\n  "devDependencies": {',
+    `    "@deepseek-ai/dsh-workspace": "${version}"\n  },\n  "devDependencies": {`,
+    `    "@deepseek-ai/dsh-workspace": "${version}",\n    "@deepseek-ai/dsh-working-directory": "${version}"\n  },\n  "devDependencies": {`,
     file, 'working-directory peer')
 }
 
@@ -1824,7 +1831,7 @@ function patchUpdates(runtimeRoot, packageRoot, controllerRoot, uiRoot, workingR
     const path = join(controllerRoot, relative)
     const original = readFileSync(path, 'utf8')
     const expected = CONTROLLER_EXPECTED[relative]
-    const beforeHash = sha256(original)
+    const beforeHash = controllerHash(relative, original)
     if (isAlreadyPatched(expected, beforeHash)) {
       updates.set(path, original)
       return
@@ -1833,7 +1840,7 @@ function patchUpdates(runtimeRoot, packageRoot, controllerRoot, uiRoot, workingR
       throw new Error(`${relative}: session workspace move controller content anchor is unrecognized`)
     }
     const updated = transform(original, relative)
-    if (expected.patched !== null && sha256(updated) !== expected.patched) {
+    if (expected.patched !== null && controllerHash(relative, updated) !== expected.patched) {
       throw new Error(`${relative}: session workspace move controller patched content hash mismatch`)
     }
     updates.set(path, updated)

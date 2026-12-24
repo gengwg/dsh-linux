@@ -23,6 +23,16 @@
       },
       "versions": [
         {
+          "version": "0.3.0-rc.5",
+          "publishTimestamp": 1798016211,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": "0.3.0-rc.5"
+          }
+        },
+        {
           "version": "0.3.0-rc.4",
           "publishTimestamp": 1797509985,
           "source": {
@@ -68,6 +78,16 @@
         "sortKeys": {}
       },
       "versions": [
+        {
+          "version": "0.3.0-rc.5",
+          "publishTimestamp": 1798016152,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": "0.3.0-rc.5"
+          }
+        },
         {
           "version": "0.3.0-rc.4",
           "publishTimestamp": 1797510019,
