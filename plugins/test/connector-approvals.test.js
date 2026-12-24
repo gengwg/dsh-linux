@@ -6,9 +6,10 @@ import { classify, decide, parseMcpName, preview, apply, Config } from '../src/c
 const config = { trustedServers: ['memory'], readTools: [], askTools: [], maxPreviewChars: 600 }
 
 test('classify: verbs decide, unknown names count as writes', () => {
-  for (const name of ['search_threads', 'notion-search', 'notion-fetch', 'get_issue', 'list_events', 'slack_read_channel', 'whoami']) {
+  for (const name of ['search_threads', 'notion-search', 'notion-fetch', 'get_issue', 'list_events', 'whoami']) {
     assert.equal(classify(name), 'read', name)
   }
+  assert.equal(classify('slack_read_channel', 'slack'), 'read')
   for (const name of ['send_message', 'create_draft', 'notion-update-page', 'delete_event', 'slack_send_message_draft', 'trash_thread', 'frobnicate', 'search_and_delete']) {
     assert.equal(classify(name), 'write', name)
   }
@@ -24,6 +25,23 @@ test('review cases: spoofed trusted server, hidden write verbs, truncated names'
   assert.equal(classify('get_thing_0123456789ab'), 'write', 'a hash-shortened name hides its verb')
   // Reads used constantly stay quiet.
   for (const name of ['query_prometheus', 'check_datasources_health', 'query_loki_logs', 'search_dashboards']) assert.equal(classify(name), 'read', name)
+})
+
+test('classify: a read word used as a noun does not make a write look like a read', () => {
+  for (const name of [
+    'drop_view', 'query_drop_table', 'toggle_status', 'transition_issue_status', 'purge_search_index', 'flush_query_cache',
+    'destroy_preview', 'refund_status', 'toggle_read', 'promote_read_replica', 'rotate_status_list', 'find_and_purge',
+  ]) assert.equal(classify(name), 'write', name)
+  // The leading verb decides; get and the like say "read" anywhere, read and search also at the end.
+  for (const name of ['view_file', 'status', 'count_rows', 'preview_page', 'jira_get_issue', 'ui_get', 'issue_read', 'notion-memory-search', 'retrieve_refund', 'get_issue_status']) {
+    assert.equal(classify(name), 'read', name)
+  }
+  // The server's own name in front of the verb is skipped, but it cannot hide a write verb.
+  assert.equal(classify('slack_list_channels', 'claude_ai_Slack'), 'read')
+  assert.equal(classify('slack_list_channels', 'chat'), 'write')
+  assert.equal(classify('drop_view', 'drop'), 'write')
+  assert.equal(decide({ name: 'mcp__slack__slack_search_users' }, config).action, 'pass')
+  assert.equal(decide({ name: 'mcp__db__drop_view' }, config).action, 'ask')
 })
 
 test('parseMcpName handles server names with single underscores', () => {

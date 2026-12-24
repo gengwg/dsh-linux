@@ -364,6 +364,12 @@ const READ_VERBS = new Set([
   'get', 'list', 'search', 'read', 'fetch', 'find', 'describe', 'view', 'show', 'lookup',
   'retrieve', 'count', 'whoami', 'status', 'browse', 'inspect', 'preview', 'query', 'check',
 ])
+// Most read words are nouns or adjectives too (drop_view, purge_search_index,
+// promote_read_replica), so they count only as the leading verb. These are
+// verbs wherever they stand (jira_get_issue), and these two also end a name
+// (issue_read, memory_search).
+const PLAIN_READ_VERBS = new Set(['get', 'fetch', 'find', 'describe', 'retrieve'])
+const TRAILING_READ_VERBS = new Set(['read', 'search'])
 const WRITE_VERBS = new Set([
   'create', 'update', 'delete', 'remove', 'send', 'post', 'write', 'edit', 'add', 'set', 'put',
   'patch', 'apply', 'share', 'move', 'rename', 'label', 'unlabel', 'trash', 'untrash', 'archive',
@@ -375,6 +381,7 @@ const WRITE_VERBS = new Set([
   'exec', 'call', 'invoke', 'modify', 'change', 'pin', 'unpin', 'star', 'follow', 'subscribe',
   'sync', 'acknowledge', 'ack', 'accept', 'reject', 'dismiss', 'open', 'notify', 'silence', 'mute', 'unmute',
   'snooze', 'escalate', 'link', 'unlink', 'attach', 'detach', 'tag', 'untag', 'vote', 'block', 'unblock', 'join', 'leave',
+  'drop', 'purge', 'flush', 'destroy', 'wipe', 'truncate', 'erase', 'toggle',
 ])
 // dsh shortens public tool names over 64 characters and appends a 12-hex hash;
 // the dropped tail may have held the verb, so such a name says nothing.
@@ -396,12 +403,20 @@ export function matchesServer(toolName, server) {
   return toolName.startsWith(prefix) && !toolName.slice(prefix.length).includes('__')
 }
 
-/** 'read' only when the name has a read verb and no write verb; anything else is 'write'. */
-export function classify(toolName) {
+const wordsOf = (name) => name.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
+
+/**
+ * 'read' only when the name has a read verb and no write verb; anything else is
+ * 'write'. Tools often repeat their server's name before the verb
+ * (slack_list_channels), so those words are skipped when looking for it.
+ */
+export function classify(toolName, server = '') {
   if (TRUNCATED.test(toolName)) return 'write'
-  const words = toolName.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
+  const words = wordsOf(toolName)
   if (words.some((w) => WRITE_VERBS.has(w))) return 'write'
-  if (words.some((w) => READ_VERBS.has(w))) return 'read'
+  const prefix = wordsOf(server)
+  const verb = words.find((w) => !prefix.includes(w))
+  if (READ_VERBS.has(verb) || TRAILING_READ_VERBS.has(words.at(-1)) || words.some((w) => PLAIN_READ_VERBS.has(w))) return 'read'
   return 'write'
 }
 
@@ -524,7 +539,7 @@ export function decide(exec, config) {
   // glab prefixes every command with glab_, so a later "get", "list" or
   // "read" is not proof of safety. Only the reviewed full names above pass.
   if (parsed.tool.startsWith('glab_')) return { action: 'ask', parsed }
-  return classify(parsed.tool) === 'read' ? { action: 'pass' } : { action: 'ask', parsed }
+  return classify(parsed.tool, parsed.server) === 'read' ? { action: 'pass' } : { action: 'ask', parsed }
 }
 
 export function preview(args, max) {
