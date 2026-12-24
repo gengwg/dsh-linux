@@ -31,14 +31,20 @@ test('classify: a read word used as a noun does not make a write look like a rea
   for (const name of [
     'drop_view', 'query_drop_table', 'toggle_status', 'transition_issue_status', 'purge_search_index', 'flush_query_cache',
     'destroy_preview', 'refund_status', 'toggle_read', 'promote_read_replica', 'rotate_status_list', 'find_and_purge',
+    'reorder_list', 'rebuild_search', 'abort_search', 'rotate_and_fetch', 'fetch_and_rollback', 'get_and_ban', 'list_and_reboot', 'get_or_provision', 'find_and_upsert',
   ]) assert.equal(classify(name), 'write', name)
-  // The leading verb decides; get and the like say "read" anywhere, read and search also at the end.
+  // Everyday reads of common servers that put the noun first.
+  for (const name of [
+    'notion-calendar-list-events', 'notion-calendar-list-calendars', 'pods_list', 'pods_list_in_namespace', 'events_list',
+    'resources_list', 'helm_list', 'channels_list', 'actions_list',
+  ]) assert.equal(classify(name), 'read', name)
+  // The leading verb decides; get, list and the like say "read" anywhere, read and search also at the end.
   for (const name of ['view_file', 'status', 'count_rows', 'preview_page', 'jira_get_issue', 'ui_get', 'issue_read', 'notion-memory-search', 'retrieve_refund', 'get_issue_status']) {
     assert.equal(classify(name), 'read', name)
   }
   // The server's own name in front of the verb is skipped, but it cannot hide a write verb.
-  assert.equal(classify('slack_list_channels', 'claude_ai_Slack'), 'read')
-  assert.equal(classify('slack_list_channels', 'chat'), 'write')
+  assert.equal(classify('slack_search_channels', 'claude_ai_Slack'), 'read')
+  assert.equal(classify('slack_search_channels', 'chat'), 'write')
   assert.equal(classify('drop_view', 'drop'), 'write')
   assert.equal(decide({ name: 'mcp__slack__slack_search_users' }, config).action, 'pass')
   assert.equal(decide({ name: 'mcp__db__drop_view' }, config).action, 'ask')

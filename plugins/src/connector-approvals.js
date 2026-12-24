@@ -366,9 +366,10 @@ const READ_VERBS = new Set([
 ])
 // Most read words are nouns or adjectives too (drop_view, purge_search_index,
 // promote_read_replica), so they count only as the leading verb. These are
-// verbs wherever they stand (jira_get_issue), and these two also end a name
-// (issue_read, memory_search).
-const PLAIN_READ_VERBS = new Set(['get', 'fetch', 'find', 'describe', 'retrieve'])
+// verbs wherever they stand (jira_get_issue, pods_list), and these two also end
+// a name (issue_read, memory_search). list can be a noun, but too many servers
+// put the noun first to ask on every one, so its writes rely on WRITE_VERBS.
+const PLAIN_READ_VERBS = new Set(['get', 'list', 'fetch', 'find', 'describe', 'retrieve'])
 const TRAILING_READ_VERBS = new Set(['read', 'search'])
 const WRITE_VERBS = new Set([
   'create', 'update', 'delete', 'remove', 'send', 'post', 'write', 'edit', 'add', 'set', 'put',
@@ -382,6 +383,7 @@ const WRITE_VERBS = new Set([
   'sync', 'acknowledge', 'ack', 'accept', 'reject', 'dismiss', 'open', 'notify', 'silence', 'mute', 'unmute',
   'snooze', 'escalate', 'link', 'unlink', 'attach', 'detach', 'tag', 'untag', 'vote', 'block', 'unblock', 'join', 'leave',
   'drop', 'purge', 'flush', 'destroy', 'wipe', 'truncate', 'erase', 'toggle',
+  'rotate', 'rebuild', 'reindex', 'reorder', 'abort', 'rollback', 'ban', 'pause', 'promote', 'provision', 'reboot', 'upsert',
 ])
 // dsh shortens public tool names over 64 characters and appends a 12-hex hash;
 // the dropped tail may have held the verb, so such a name says nothing.
