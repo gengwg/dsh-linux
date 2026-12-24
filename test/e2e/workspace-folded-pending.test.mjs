@@ -99,7 +99,8 @@ test('app: a folded parent Workspace summarizes a waiting Session in a nested Wo
   writeFileSync(chooser, `${join(h.home, 'proj/child')}\n`)
   await page.evaluate(`${composer}.focus()`)
   await page.press('o', { code: 'KeyO', keyCode: 79, modifiers: MODIFIERS.CTRL })
-  await page.waitFor(`!document.body.innerText.includes('Choose workspace') && !!(${workspaceRow('child')})`, { what: 'the nested child Workspace' })
+  // The child row appears before the composer leaves the parent Workspace.
+  await page.waitFor(`document.querySelector('button[aria-label="Choose workspace"]')?.innerText.trim() === 'child' && !!(${workspaceRow('child')})`, { what: 'the composer in the nested child Workspace' })
   await page.typeInto('[contenteditable=true]', 'please ask from the child workspace')
   assert.ok(await page.evaluate(clickExpr('Send message')))
   await page.waitFor('!!document.querySelector("[data-approval-key]")', { what: 'the approval card' })
