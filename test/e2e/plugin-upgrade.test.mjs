@@ -53,8 +53,9 @@ test('app: official plugins from the previous dsh release are updated and load w
   t.after(async () => { await app?.kill(); await llm.close(); h.cleanup() })
   writeFileSync(join(h.dir, 'cordis.patch.yml'), mockProviderPatch(llm.url))
   // pnpm itself, because `dsh plugin add` refuses what this dsh cannot run.
-  const seeded = spawnSync('pnpm', ['add', '--save-exact', ...plugins.map((name) => `${name}@${old}`)], { cwd: h.dir, env, encoding: 'utf8' })
-  assert.equal(seeded.status, 0, seeded.stdout + seeded.stderr)
+  // h.env() has the bundled pnpm on PATH; `env` leaves that to the app.
+  const seeded = spawnSync('pnpm', ['add', '--save-exact', ...plugins.map((name) => `${name}@${old}`)], { cwd: h.dir, env: h.env(), encoding: 'utf8' })
+  assert.equal(seeded.status, 0, `${seeded.error ?? ''}${seeded.stdout}${seeded.stderr}`)
 
   app = await launchApp({ env, command: appCommand })
   const page = await app.attach((url) => url.startsWith('http://127.0.0.1'))
