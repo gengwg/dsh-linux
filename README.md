@@ -226,5 +226,5 @@ To stop using the index, open Discover, pick **Manage index sources…** from th
 
 Not shipped with the app. To install one that is not in DSH Linux Curated, clone it and add the directory from the app's **Plugins** page (**Add plugin**); the deb has no `dsh` command for the CLI steps in a plugin's README.
 
-- [dsh-agent-router](https://github.com/gengwg/dsh-agent-router): picks a subagent's model when it is started, from keyword rules you write, so routine delegated work can run on a cheaper model while your session keeps its own. It routes nothing until you add rules, and never changes the model of your own prompts. Listed in DSH Linux Curated as Agent Router for dsh 0.3; its manifest does not yet accept dsh 0.4.
+- [dsh-agent-router](https://github.com/gengwg/dsh-agent-router): picks a subagent's model when it is started, from keyword rules you write, so routine delegated work can run on a cheaper model while your session keeps its own. It routes nothing until you add rules, and never changes the model of your own prompts. Listed in DSH Linux Curated as Agent Router, so you can install it from Discover.
 - [dsh-message-links](https://github.com/gengwg/dsh-message-links): turns web addresses in the messages you send into links. Masked secrets stay masked. Not in the index: its manifest does not yet accept dsh 0.3.

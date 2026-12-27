@@ -156,6 +156,18 @@
       },
       "versions": [
         {
+          "version": "0.1.1",
+          "publishTimestamp": 1798346651,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/gengwg/dsh-agent-router",
+            "commit": "6ea49e48f9d22faab45db806c241d0ad21e01e99"
+          },
+          "engines": {
+            "dsh": ">=0.2.2-rc.5 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0 || >=0.4.0-rc.1 <0.5.0-0"
+          }
+        },
+        {
           "version": "0.1.0",
           "publishTimestamp": 1797188240,
           "source": {

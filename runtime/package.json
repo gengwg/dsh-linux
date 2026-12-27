@@ -8,16 +8,13 @@
     "dsh-history-nav": "file:../history-nav",
     "dsh-linux-bundle": "file:../bundle",
     "dsh-linux-plugins": "file:../plugins",
-    "dsh-noca": "0.1.0",
+    "dsh-noca": "0.1.3",
     "dsh-session-nav": "file:../session-nav",
     "yaml": "2.9.1"
   },
   "overrides": {
     "@modelcontextprotocol/client": "2.6.0",
     "@modelcontextprotocol/server": "2.6.0",
-    "fflate": "0.8.4",
-    "dsh-noca": {
-      "@deepseek-ai/dsh-tools": "0.4.0-rc.1"
-    }
+    "fflate": "0.8.4"
   }
 }

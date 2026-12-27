@@ -5,20 +5,20 @@
     { "package": "@deepseek-ai/dsh-linear", "version": "match-dsh", "kind": "connector", "publisher": "DeepSeek", "license": "MIT", "required": false, "why": "Linear's hosted MCP server with OAuth sign-in." },
     {
       "package": "dsh-agent-router",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "kind": "bundle",
       "publisher": "gengwg (https://github.com/gengwg)",
       "license": "MIT",
       "required": false,
       "why": "Deterministic, inspectable delegation-time model routing for DSH subagents. Reviewed package in the gengwg/dsh-agent-router repository; the unscoped npm package named dsh-agent-router belongs to a different publisher and is never used.",
-      "source": { "url": "https://github.com/gengwg/dsh-agent-router", "commit": "17351ce7e629f3c44b6034c9a6a24adaa9ebad82" },
+      "source": { "url": "https://github.com/gengwg/dsh-agent-router", "commit": "6ea49e48f9d22faab45db806c241d0ad21e01e99" },
       "title": "Agent Router",
       "description": "Deterministic, inspectable delegation-time model routing for DSH subagents: keyword rules pick the child's provider/model once, when it is spawned.",
       "author": "gengwg (https://github.com/gengwg)",
       "homepage": "https://github.com/gengwg/dsh-agent-router#readme",
       "repository": "https://github.com/gengwg/dsh-agent-router",
-      "engines": { "dsh": ">=0.2.2-rc.5 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0" },
-      "publishTimestamp": 1797188240
+      "engines": { "dsh": ">=0.2.2-rc.5 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0 || >=0.4.0-rc.1 <0.5.0-0" },
+      "publishTimestamp": 1798346651
     },
     {
       "package": "@xmanrui/dsh-im",
