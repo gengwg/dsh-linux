@@ -41,25 +41,29 @@ function dropRetired(YAML, node) {
   return changed
 }
 
+/** Copy each store once; returns the failures, so one cannot stop the rest of the migration. */
 function keepStores(dshHome) {
+  const failures = []
   for (const name of STORES) {
     const path = join(dshHome, 'storages', name)
     if (!existsSync(path)) continue
     try { copyFileSync(path, `${path}${BACKUP_SUFFIX}`, constants.COPYFILE_EXCL) } catch (error) {
-      if (error?.code !== 'EEXIST') throw error
+      if (error?.code !== 'EEXIST') failures.push(error)
     }
   }
+  return failures
 }
 
 /**
  * Prepare a home last used with dsh 0.3 for 0.4. Runs before the Host starts.
  * @returns whether the profile's patch layer changed.
+ * @throws after migrating, when a store could not be copied.
  */
 export function migrateToDsh040({ dshHome, runtimeDir }) {
   const profileDir = join(dshHome, 'profiles', PROFILE)
   const markerPath = join(profileDir, MARKER)
   if (existsSync(markerPath)) return false
-  keepStores(dshHome)
+  const failures = keepStores(dshHome)
   let changed = false
   const patchPath = join(profileDir, 'cordis.patch.yml')
   const stat = lstatSync(patchPath, { throwIfNoEntry: false })
@@ -74,6 +78,9 @@ export function migrateToDsh040({ dshHome, runtimeDir }) {
       changed = true
     }
   }
+  // Marked even after a failed copy: by the next launch 0.4 has rewritten the
+  // store, and a copy taken then would pass for the 0.3 one.
   if (existsSync(profileDir)) markMigrated(markerPath, 'dsh 0.4.0 migration handled\n')
+  if (failures.length > 0) throw new Error(`no downgrade copy was kept: ${failures.map((error) => error.message).join('; ')}`)
   return changed
 }

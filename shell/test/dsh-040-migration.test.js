@@ -111,6 +111,18 @@ test('the stores 0.4.0 rewrites are copied once, before the first start', (t) =>
   assert.ok(!existsSync(join(h.dshHome, 'storages/schedule.json.pre-0.4.0.bak')))
 })
 
+test('a store that cannot be copied does not stop the cleanup, and is not copied after 0.4 rewrote it', (t) => {
+  const h = home(t, SAVED_MODE)
+  const store = join(h.dshHome, 'storages/workspace.json')
+  mkdirSync(store)
+  assert.throws(h.run, /no downgrade copy was kept/)
+  assert.equal(readFileSync(h.patchPath, 'utf8'), MIGRATED_MODE)
+  rmSync(store, { recursive: true })
+  writeFileSync(store, '{"version":3}')
+  assert.equal(h.run(), false)
+  assert.ok(!existsSync(`${store}.pre-0.4.0.bak`))
+})
+
 test('a malformed or symlinked patch layer is not rewritten', (t) => {
   const malformed = home(t, '- id: [\n')
   assert.equal(malformed.run(), false)

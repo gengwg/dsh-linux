@@ -172,10 +172,11 @@ test('same-Session moves run one after the other', async (t) => {
   const f = commandFixture()
   await Promise.all([
     insertSessionIntoWorkspace(f.ctx, f.target, request),
-    insertSessionIntoWorkspace(f.ctx, f.target, request).catch(() => {}),
+    insertSessionIntoWorkspace(f.ctx, f.target, request),
   ])
-  const steps = f.calls.map(call => call[0])
-  assert.ok(steps.indexOf('dispose') < steps.lastIndexOf('on'), 'the second move must wait for the first')
+  const steps = f.calls.map(call => call[0]).filter(step => step === 'on' || step === 'dispose')
+  assert.deepEqual(steps, ['on', 'dispose', 'on', 'dispose'], 'the second move must wait for the first')
+  assert.deepEqual([f.source.sessionIds, f.target.sessionIds], [['anchor'], ['session', 'first', 'second']])
 })
 
 test('the shipped controller routes inserts through the move and declares its services', (t) => {
