@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -90,6 +90,27 @@ test('a token split across output chunks never reaches the log; stop kills the w
     const log = readFileSync(logFile, 'utf8')
     assert.ok(!log.includes(TOKEN.slice(20)) && !log.includes(TOKEN.slice(0, 20)), log)
     assert.match(log, /token=\[redacted\]/)
+  } finally {
+    await stopHost(started, 1000)
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('the compile cache reaches dsh and is filled when the host stops', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'host-'))
+  let started
+  try {
+    const fake = join(dir, 'cached.mjs')
+    writeFileSync(fake, `
+      process.on('SIGTERM', () => process.exit(0))
+      process.stdout.write('dsh web: http://127.0.0.1:4567/?token=${TOKEN}\\n')
+      setInterval(() => {}, 1000)
+    `)
+    const compileCache = join(dir, 'cache')
+    const { child } = await startHost({ node: process.execPath, dshBin: fake, profile: 'x', env: process.env, cwd: dir, logFile: join(dir, 'state/dsh.log'), timeoutMs: 10_000, compileCache })
+    started = child
+    await stopHost(child, 3000)
+    assert.ok(readdirSync(compileCache, { recursive: true, withFileTypes: true }).some((entry) => entry.isFile()), 'no compiled modules were saved')
   } finally {
     await stopHost(started, 1000)
     rmSync(dir, { recursive: true, force: true })

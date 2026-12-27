@@ -94,6 +94,23 @@ test('supervisor starts DSH with system CA support', async (t) => {
   await host.done
 })
 
+test('supervisor gives DSH a compile cache without passing it to the commands DSH runs', async (t) => {
+  const f = fixture(t)
+  const compileCache = join(f.dir, 'compile cache')
+  const seen = join(f.dir, 'seen.json')
+  appendFileSync(f.fake, `
+    import { writeFileSync } from 'node:fs'
+    import { getCompileCacheDir } from 'node:module'
+    writeFileSync(${JSON.stringify(seen)}, JSON.stringify({ dir: getCompileCacheDir() ?? null, env: process.env.NODE_COMPILE_CACHE ?? null }))
+  `)
+  const host = start(t, f, undefined, { compileCache })
+  const { dir, env } = await waitFor(() => JSON.parse(readFileSync(seen, 'utf8')), 'DSH compile cache')
+  assert.ok(dir?.startsWith(compileCache), String(dir))
+  assert.equal(env, null)
+  try { process.kill(-host.child.pid, 'SIGTERM') } catch {}
+  await host.done
+})
+
 test('a second supervisor cannot claim a live lifetime lock or start another DSH', async (t) => {
   const f = fixture(t)
   const first = start(t, f)

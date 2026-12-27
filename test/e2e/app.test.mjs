@@ -44,6 +44,11 @@ test('app: chat in a workspace, sandboxed command runs, connector write waits fo
   delete env.DISPLAY
   let app = await launchApp({ env, command: appCommand, inspect: !appCommand, persistentDisplay: !!appCommand })
   try {
+    if (!appCommand) {
+      const inspector = await app.attachInspector()
+      await inspector.waitFor(`require('electron').BrowserWindow.getAllWindows().some((w) => w.isVisible() && w.webContents.getURL().endsWith('/ui/starting.html'))`, { what: 'a visible window while the host starts', timeoutMs: 20_000 })
+      inspector.close()
+    }
     let page = await app.attach((u) => u.startsWith('http://127.0.0.1'))
     await openWorkspace(page)
     if (appCommand) {
@@ -157,6 +162,30 @@ test('app: chat in a workspace, sandboxed command runs, connector write waits fo
     await llm.close()
     h.cleanup()
     rmSync(join(llmLog, '..'), { recursive: true, force: true })
+  }
+})
+
+test('app: Quit while the host is starting quits without asking about running tasks', { skip: skip || (appCommand && 'needs the inspector') }, async () => {
+  const h = makeHome({ bundles: BUNDLES })
+  mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
+  writeFileSync(join(h.home, '.config/dsh-linux/settings.json'), JSON.stringify({ setupDone: true }))
+  const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+  delete env.DISPLAY
+  const app = await launchApp({ env, inspect: true })
+  try {
+    const inspector = await app.attachInspector()
+    await inspector.waitFor(`require('electron').BrowserWindow.getAllWindows().some((w) => w.isVisible() && w.webContents.getURL().endsWith('/ui/starting.html'))`, { what: 'the starting window', timeoutMs: 20_000 })
+    // Deferred, so the reply arrives before the app goes away.
+    await inspector.evaluate(`(() => {
+      const quit = require('electron').Menu.getApplicationMenu().getMenuItemById('quit')
+      setTimeout(() => quit.click(), 50)
+      return true
+    })()`)
+    inspector.close()
+    await app.exited(15_000)
+  } finally {
+    await app.kill()
+    h.cleanup()
   }
 })
 
