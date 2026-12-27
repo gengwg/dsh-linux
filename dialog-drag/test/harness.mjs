@@ -164,7 +164,6 @@ export function loadClient(window, extras = {}) {
     window,
     document: extras.document,
     console,
-    setTimeout,
     getComputedStyle: extras.getComputedStyle ?? ((element) => element.computedStyle ?? { overflowX: 'visible', overflowY: 'visible' }),
     ...(extras.globals ?? {}),
   })
@@ -237,13 +236,6 @@ export function setup({ width = 1440, height = 920 } = {}) {
     document.fire('pointermove', pointerEvent(target, 'pointermove', { x, y }))
   }
 
-  // Returns whether the page would have seen the click.
-  function click() {
-    let stopped = false
-    window.fire('click', { type: 'click', preventDefault() {}, stopPropagation() { stopped = true } })
-    return !stopped
-  }
-
   function down(target, { x, y, ...options } = {}) {
     const event = pointerEvent(target, 'pointerdown', { x, y, ...options })
     document.fire('pointerdown', event)
@@ -279,5 +271,5 @@ export function setup({ width = 1440, height = 920 } = {}) {
     while (disposers.length > 0) disposers.pop()()
   }
 
-  return { id, exports, window, document, addDialog, addSettings, hover, click, down, over, move, up, cancel, resize, dispose }
+  return { id, exports, window, document, addDialog, addSettings, hover, down, over, move, up, cancel, resize, dispose }
 }

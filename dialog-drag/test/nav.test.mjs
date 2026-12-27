@@ -371,16 +371,15 @@ test('Settings keeps its size when reopened, centered again, until the plugin is
   }
 })
 
-test('releasing a resize over the mask does not click it, but a later click still does', async () => {
+test('resizing only the width leaves the height to upstream', () => {
   const s = setup()
   try {
     const { mask } = s.addSettings()
     pointer(s, mask, 1135, 400)
-    s.move({ x: 1100, y: 400 })
+    s.move({ x: 1235, y: 400 })
     s.up()
-    assert.equal(s.click(), false)
-    await new Promise((resolve) => setTimeout(resolve, 5))
-    assert.equal(s.click(), true)
+    assert.match(s.document.styles[0].textContent, /[{ ]width: 924px;/)
+    assert.doesNotMatch(s.document.styles[0].textContent, /height:/)
   } finally {
     s.dispose()
   }

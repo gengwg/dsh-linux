@@ -129,10 +129,17 @@ test('app: modal dialogs can be dragged by their header and stay inside the wind
     // Resize Settings from just outside its right edge, over the mask: the left
     // edge stays put, the content widens, and the release does not close it.
     await openSettings()
-    const contentWidth = () => page.evaluate(`document.querySelector(${JSON.stringify(SELECTORS.settings)}).querySelector('nav').nextElementSibling.getBoundingClientRect().width`)
+    const contentWidth = async () => {
+      const width = await page.evaluate(`document.querySelector(${JSON.stringify(SELECTORS.settings)})?.querySelector('nav')?.nextElementSibling?.getBoundingClientRect().width ?? null`)
+      assert.notEqual(width, null, 'the Settings options column should follow its nav')
+      return width
+    }
     const before = await rectOf(SELECTORS.settings)
     const contentBefore = await contentWidth()
     const middle = before.top + before.height / 2
+    // Pressing the grip without moving lands on the mask but must not close Settings.
+    await drag({ x: before.right + 3, y: middle }, { x: before.right + 3, y: middle })
+    assert.deepEqual(await rectOf(SELECTORS.settings), before)
     await drag({ x: before.right + 3, y: middle }, { x: before.right + 3 + RESIZE_DX, y: middle })
     await page.waitFor(`Math.abs(document.querySelector(${JSON.stringify(SELECTORS.settings)})?.getBoundingClientRect().width - ${before.width + RESIZE_DX}) <= 1`, { what: 'Settings to widen', timeoutMs: WAIT_MS })
     const wide = await rectOf(SELECTORS.settings)
@@ -147,7 +154,9 @@ test('app: modal dialogs can be dragged by their header and stay inside the wind
     assert.ok(Math.abs(sized.left - wide.left) <= 1 && Math.abs(sized.top - wide.top) <= 1, 'the opposite corner should stay put')
 
     // A plain mask click still closes it, and reopening keeps the size, centered.
-    await drag({ x: 20, y: sized.innerHeight - 20 }, { x: 20, y: sized.innerHeight - 20 })
+    const maskPoint = { x: sized.left / 2, y: middle }
+    assert.ok(sized.left > 40, `no room for a mask click beside Settings: ${JSON.stringify(sized)}`)
+    await drag(maskPoint, maskPoint)
     await page.waitFor(`document.querySelector(${JSON.stringify(SELECTORS.settings)}) === null`, { what: 'a mask click to close Settings', timeoutMs: WAIT_MS })
     await openSettings()
     const kept = await rectOf(SELECTORS.settings)

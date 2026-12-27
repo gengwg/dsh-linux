@@ -40,6 +40,10 @@ window.__ModuleLoader__.load({
     const CORNER_GRIP = 14
     const MIN_WIDTH = 600
     const MIN_HEIGHT = 400
+    const RESIZE_CURSORS = {
+      '-1,0': 'ew-resize', '1,0': 'ew-resize', '0,-1': 'ns-resize', '0,1': 'ns-resize',
+      '-1,-1': 'nwse-resize', '1,1': 'nwse-resize', '1,-1': 'nesw-resize', '-1,1': 'nesw-resize',
+    }
     // Below this width upstream makes Settings fill the window.
     const RESIZE_MIN_VIEWPORT = 768
 
@@ -56,6 +60,8 @@ window.__ModuleLoader__.load({
       let active = null
       const hovered = new Set()
       const sizeRule = document.createElement('style')
+      // Only the sides the user has dragged; upstream keeps sizing the other.
+      const size = {}
       let rootCursorBeforeEdge
 
       function stateFor(dialog) {
@@ -141,11 +147,12 @@ window.__ModuleLoader__.load({
         const nearestY = Math.min(fromTop, fromBottom)
         if (Math.min(nearestX, nearestY) < -EDGE_GRIP) return null
         const corner = nearestX < CORNER_GRIP && nearestY < CORNER_GRIP
-        const x = corner || nearestX < 0 ? (fromLeft < fromRight ? -1 : 1) : 0
-        const y = corner || nearestY < 0 ? (fromTop < fromBottom ? -1 : 1) : 0
+        const sideX = fromLeft < fromRight ? -1 : 1
+        const sideY = fromTop < fromBottom ? -1 : 1
+        const x = corner || nearestX < 0 ? sideX : 0
+        const y = corner || nearestY < 0 ? sideY : 0
         if (x === 0 && y === 0) return null
-        const cursor = x === 0 ? 'ns-resize' : y === 0 ? 'ew-resize' : x === y ? 'nwse-resize' : 'nesw-resize'
-        return { dialog, x, y, cursor }
+        return { dialog, x, y, cursor: RESIZE_CURSORS[`${x},${y}`] }
       }
 
       // The grip is over the mask, which inherits its cursor from the root.
@@ -216,12 +223,12 @@ window.__ModuleLoader__.load({
         return { start, size: end - start }
       }
 
-      function setSettingsSize(width, height) {
-        sizeRule.textContent = `@media (min-width: ${RESIZE_MIN_VIEWPORT}px) { ${RESIZABLE} {
-          width: ${width}px;
-          height: min(${height}px, calc(100vh - ${VIEWPORT_MARGIN * 2}px));
-          max-width: calc(100vw - ${VIEWPORT_MARGIN * 2}px);
-        } }`
+      function applySize() {
+        const width = size.width === undefined ? ''
+          : `width: ${size.width}px; max-width: calc(100vw - ${VIEWPORT_MARGIN * 2}px);`
+        const height = size.height === undefined ? ''
+          : `height: min(${size.height}px, calc(100vh - ${VIEWPORT_MARGIN * 2}px));`
+        sizeRule.textContent = `@media (min-width: ${RESIZE_MIN_VIEWPORT}px) { ${RESIZABLE} { ${width} ${height} } }`
         document.head.append(sizeRule)
       }
 
@@ -232,26 +239,18 @@ window.__ModuleLoader__.load({
         startGesture(dialog, event, cursor, (moveX, moveY) => {
           const horizontal = resizeAxis(from.left, from.right, x, moveX, MIN_WIDTH, window.innerWidth)
           const vertical = resizeAxis(from.top, from.bottom, y, moveY, MIN_HEIGHT, window.innerHeight)
-          setSettingsSize(horizontal.size, vertical.size)
+          if (x !== 0) size.width = horizontal.size
+          if (y !== 0) size.height = vertical.size
+          applySize()
           // The overlay recenters the panel at its new size; offset that away.
           const base = baseRect(dialog, state)
           state.dx = horizontal.start - base.left
           state.dy = vertical.start - base.top
           applyOffset(dialog, state)
-        }, swallowNextClick)
+        })
       }
 
-      // A resize can start and end on the mask, where a click closes Settings.
-      function swallowNextClick() {
-        const swallow = event => {
-          event.preventDefault()
-          event.stopPropagation()
-        }
-        window.addEventListener('click', swallow, true)
-        setTimeout(() => window.removeEventListener('click', swallow, true), 0)
-      }
-
-      function startGesture(dialog, event, cursor, onDelta, onRelease) {
+      function startGesture(dialog, event, cursor, onDelta) {
         const pointerId = event.pointerId
         const startX = event.clientX
         const startY = event.clientY
@@ -309,7 +308,6 @@ window.__ModuleLoader__.load({
             }
           }
           restoreDragStyles()
-          if (endEvent?.type === 'pointerup') onRelease?.()
           if (!dialog.isConnected) {
             dialog.style.translate = ''
             tracked.delete(dialog)
