@@ -1,6 +1,6 @@
 // The NOCA approval gate loads as an npm package. Pin the reviewed files so a
 // tarball change cannot silently change the allow/ask decisions. These hashes
-// are from dsh-noca v0.1.0, published from commit 0837380.
+// are from dsh-noca v0.1.3, published from commit 514f8a0.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
@@ -8,14 +8,14 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { createRequire } from 'node:module'
 
-const REVIEWED_VERSION = '0.1.0'
-const REVIEWED_COMMIT = '0837380b75766964481f49a48edd13f638d79c95'
+const REVIEWED_VERSION = '0.1.3'
+const REVIEWED_COMMIT = '514f8a0a2edd4065f21ab46f4be650f29c311a2a'
 const EXPECTED = {
   'LICENSE': '2e287fa529ef1dc09b83bcc108a557b385a755e7592bf81290ab4ec3f0ac3259',
-  'README.md': 'b3e1b76453701c6a628bed3edb915e3367739fa590b049651665b40b6715da9f',
+  'README.md': '07e51f81983e33790dfcfa932e109428fe17373075356e6ed25c52c17d0a6896',
   'cordis.patch.yml': '67c5ca3cf7a1fc6f9b579ce8045b8dfbd7547fe541b17e122597cc71acaee893',
-  'package.json': 'e2169618d8f6dba4b5b7f0cce99dcfaaff430410c2f94761cd2c4409ac69f2d1',
-  'src/index.js': '1409496a2ec1e2934260b9619e16094fa68c3891fcc86f99d2f6689cce1a5ae1',
+  'package.json': '76c9aeba9aeef5faef624da394e483f979eb73db1735666df01c0ae0ad17c934',
+  'src/index.js': '1fc3dea0e280657d5c962d38dd76308ab3f8e60c30b74ebcb616801d883a8e72',
 }
 
 function sha256(path) {
