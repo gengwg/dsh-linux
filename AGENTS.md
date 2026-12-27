@@ -2,6 +2,7 @@
 
 - Changes reach `main` only through pull requests. Never push to `main`.
 - Run `PATH="$PWD/vendor/$(node -p process.arch)/node/bin:$PATH" npm test` before opening a pull request and report the result. DSH requires Node 24; a host Node 22 fails on the `using` syntax in `plugins/src/recap.js`, and `scripts/setup.sh` fetches the matching vendor Node.
+  For a change only to `.gitignore` or documentation, skip the local run, say so in the pull request and rely on CI.
 - In a new checkout or worktree, run `scripts/setup.sh` before `npm test`.
   Without it `vendor/` and `plugins/node_modules` are missing, and the
   resulting failures look like code failures. If a test still fails, run it

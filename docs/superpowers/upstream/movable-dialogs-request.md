@@ -1,7 +1,7 @@
-# Upstream DSH request: movable modal dialogs
+# Upstream DSH request: movable modal dialogs and resizable Settings
 
 **Destination:** https://github.com/deepseek-ai/deepseek-harness/discussions
-**Status:** Submitted as [Discussion #16259](https://github.com/deepseek-ai/deepseek-harness/discussions/16259) on 2026-12-21; no matching request found in searches.
+**Status:** Submitted as [Discussion #16259](https://github.com/deepseek-ai/deepseek-harness/discussions/16259) on 2026-12-21; no matching request found in searches. Resizable Settings was [added in a comment](https://github.com/deepseek-ai/deepseek-harness/discussions/16259#discussioncomment-20805112) on 2026-12-27.
 
 ## Title
 
@@ -35,6 +35,10 @@ layout option.
   modal stack or let clicks fall through the mask.
 - Reset or clamp a remembered position on the next open so a dialog can never
   reopen offscreen.
+- Let Settings be resized from its edges and corners, with the opposite side
+  staying in place, between a minimum size and the window. Keep the size when
+  it is reopened. The edge grip belongs just outside the panel, because the
+  options scrollbar runs flush with its right edge.
 
 ## Local workaround
 
@@ -42,8 +46,10 @@ layout option.
 `dialog-drag`) that delegates pointer drags on the top 64px of any
 `role="dialog" aria-modal="true"` element to inline CSS `translate`, clamps
 the offset to the viewport and restores the cursor/user-select styles when the
-pointer is released. It uses ARIA semantics and geometry only, never upstream
-CSS-module class names, and adds no DOM nodes.
+pointer is released. It resizes Settings with one style rule on its
+`data-shortcut-modal="settings"` attribute. It never uses upstream CSS-module
+class names.
 
-It is documented to be removed when upstream ships equivalent movable dialogs;
+It is documented to be removed when upstream ships equivalent movable dialogs
+and a resizable Settings;
 see `dialog-drag/README.md`.
