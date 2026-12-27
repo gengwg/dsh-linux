@@ -355,7 +355,7 @@ test('generation drops a pinned explicit version from history when it is under t
   } finally { cleanup() }
 })
 
-test('generation keeps a refused version for older dsh when its range excludes the candidate', async () => {
+test('generation keeps a refused version for older dsh when its range excludes the candidate, only at the reviewed commit', async () => {
   for (const [commit, expected] of [[AGENT_ROUTER_COMMIT, ['0.1.0']], ['b'.repeat(40), undefined]]) {
     const w = makeWork(); runtimeDir(w)
     writeJson('packaging/curated.json', { plugins: [router] })
