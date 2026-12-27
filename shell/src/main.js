@@ -23,6 +23,7 @@ import { claudeChromeHostEnv } from './claude-chrome.js'
 import { openAgentAccounts } from './agent-accounts.js'
 import { importSessionsMenuItem, openSessionImport } from './session-import.js'
 import { lockDownSession } from './permissions.js'
+import { prepareCompileCache } from './compile-cache.js'
 
 const here = import.meta.dirname
 const arch = process.arch === 'arm64' ? 'arm64' : 'x64'
@@ -60,6 +61,7 @@ let host
 let hostClient
 let hostMonitor
 let mainWindow
+let startingPage
 let tray
 let quitting = false
 let recoveryNeeded = false
@@ -92,13 +94,15 @@ async function showMain() {
       if (outcome === 'restarted') return
     }
   }
-  mainWindow?.show()
-  mainWindow?.focus()
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  mainWindow.show()
+  mainWindow.focus()
 }
 
 // Main-process activity checks work without a healthy or compatible page.
 async function queryRunningSessions() {
-  if (!host) return []
+  // A host this shell is still starting has not run anything yet.
+  if (!host || host.starting) return []
   if (!hostClient) throw new Error('the host has no launch URL')
   return withTimeout(hostClient.listRunning(), 10_000)
 }
@@ -339,10 +343,11 @@ async function launchHost(useKeyring) {
     stateDir,
     identity,
     userData: app.getPath('userData'),
+    compileCache: prepareCompileCache({ env, home, version: `${app.getVersion()}-${dshVersion}` }),
     timeoutMs: startupTimeoutMs,
     beforeStart: prepareProfile,
     remoteAccessSetting: settings.remoteAccess,
-    onChild: (child) => { pending = host = { child, stateDir } },
+    onChild: (child) => { pending = host = { child, stateDir, starting: true } },
   }).catch((error) => {
     if (host === pending) host = undefined
     throw error
@@ -375,29 +380,39 @@ function handleHostExit(started, code) {
   })
 }
 
+function ensureMainWindow() {
+  if (mainWindow && !mainWindow.isDestroyed()) return
+  const ses = session.fromPartition('persist:dsh-linux')
+  lockDownSession(ses, () => appOrigin)
+  mainWindow = new BrowserWindow({
+    width: 1440, height: 920, minWidth: 720, minHeight: 520, title: 'DSH for Linux', backgroundColor: '#151517', show: false,
+    icon: existsSync(paths.icon) ? paths.icon : undefined,
+    webPreferences: { session: ses, sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false, spellcheck: true },
+  })
+  hardenWebContents(mainWindow.webContents, () => appOrigin)
+  // Keep our own name in the title bar: this is a community client, and the
+  // page's "DeepSeek Harness" title would read as the official app.
+  mainWindow.on('page-title-updated', (event) => event.preventDefault())
+  mainWindow.webContents.on('dom-ready', () => mainWindow.webContents.executeJavaScript(`window.__dshLinuxTypeToFocus = ${typeToFocus};${installPageKeysScript}`).catch(() => {}))
+  mainWindow.once('ready-to-show', () => mainWindow.show())
+  mainWindow.on('close', (event) => {
+    // Keep agents running when the window closes if a tray icon can bring it back.
+    if (!quitting && tray) { event.preventDefault(); mainWindow.hide() }
+  })
+  // The host takes seconds to start, so show something at once.
+  startingPage = mainWindow.loadFile(join(here, '../ui/starting.html')).catch(() => {})
+}
+
 async function openMain(useKeyring) {
+  ensureMainWindow()
   const started = await launchHost(useKeyring)
   const page = hostPage(started, join(here, '../ui/host-waiting.html'))
   appOrigin = page.kind === 'host' ? new URL(page.url).origin : undefined
-  if (!mainWindow || mainWindow.isDestroyed()) {
-    const ses = session.fromPartition('persist:dsh-linux')
-    lockDownSession(ses, () => appOrigin)
-    mainWindow = new BrowserWindow({
-      width: 1440, height: 920, minWidth: 720, minHeight: 520, title: 'DSH for Linux', backgroundColor: '#151517', show: false,
-      icon: existsSync(paths.icon) ? paths.icon : undefined,
-      webPreferences: { session: ses, sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false, spellcheck: true },
-    })
-    hardenWebContents(mainWindow.webContents, () => appOrigin)
-    // Keep our own name in the title bar: this is a community client, and the
-    // page's "DeepSeek Harness" title would read as the official app.
-    mainWindow.on('page-title-updated', (event) => event.preventDefault())
-    mainWindow.webContents.on('dom-ready', () => mainWindow.webContents.executeJavaScript(`window.__dshLinuxTypeToFocus = ${typeToFocus};${installPageKeysScript}`).catch(() => {}))
-    mainWindow.once('ready-to-show', () => mainWindow.show())
-    mainWindow.on('close', (event) => {
-      // Keep agents running when the window closes if a tray icon can bring it back.
-      if (!quitting && tray) { event.preventDefault(); mainWindow.hide() }
-    })
-  }
+  if (quitting) return false
+  // It can be closed for good while the host starts when there is no tray.
+  ensureMainWindow()
+  // Replacing a page that is still loading can also reject the new page's load.
+  await startingPage
   if (page.kind === 'waiting') {
     recoveryNeeded = true
     updateRestartPending()
