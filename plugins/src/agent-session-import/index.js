@@ -4,16 +4,16 @@ import { finishQueuedImports, importLedger, queueImports, readImportStore, recor
 import { HttpError, IMPORT_LIMITS_PATH, IMPORT_PATH, json, readJsonBody } from './protocol.js'
 
 export const name = 'dsh-linux-agent-session-import'
-export const inject = ['sessionPersistence', 'sessionData', 'agents']
+export const inject = ['sessionPersistence', 'agents']
 
 const errorText = (error) => error instanceof Error ? error.message : String(error)
 const busy = () => new HttpError(409, 'another session import is running')
 
-export function createImportRunner({ env = process.env, exec, persistence, sessionData, agents, workspaceRegistry, load, logger } = {}) {
+export function createImportRunner({ env = process.env, exec, persistence, agents, workspaceRegistry, load, logger } = {}) {
   const shutdown = new AbortController()
   const ledger = importLedger(env)
   const dependencies = {
-    env, persistence, sessionData, agents, workspaceRegistry, ledger,
+    env, persistence, agents, workspaceRegistry, ledger,
     loadConversation: load ?? ((selection) => loadConversation({ env, selection, exec })),
   }
   let active
@@ -120,7 +120,6 @@ export function apply(ctx) {
   const runner = createImportRunner({
     persistence: ctx.sessionPersistence,
     workspaceRegistry: ctx.get('workspaceRegistry'),
-    sessionData: ctx.sessionData,
     agents: ctx.agents,
     logger: ctx.logger,
   })

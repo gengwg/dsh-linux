@@ -57,8 +57,8 @@ test('app: Ctrl+N starts a new session, also from the message box', { skip }, as
 
 // dsh's own strings, in English and in Chinese: the keys must work in both.
 const KEY_UI = {
-  en: { env: { LANG: 'en_US.UTF-8', LANGUAGE: 'en_US' }, search: 'Search session names', settings: 'Settings', newSession: 'New session' },
-  zh: { env: { LANG: 'zh_CN.UTF-8', LANGUAGE: 'zh_CN' }, search: '搜索会话名称', settings: '设置', newSession: '新建会话' },
+  en: { env: { LANG: 'en_US.UTF-8', LANGUAGE: 'en_US' }, search: 'Search sessions', settings: 'Settings', newSession: 'New session' },
+  zh: { env: { LANG: 'zh_CN.UTF-8', LANGUAGE: 'zh_CN' }, search: '搜索会话', settings: '设置', newSession: '新建会话' },
 }
 
 // Intentionally unreachable: these shortcut tests never send a message.
@@ -434,7 +434,7 @@ test('app: typing while nothing has focus goes into the message box', { skip }, 
     await page.waitFor(`${composerText} === 'draftabc9z'`, { what: 'typing from a button to reach the message box' })
     // Typing in another field stays there.
     await page.evaluate(`document.querySelector('button[aria-label="Search sessions"]').click()`)
-    await page.waitFor(`document.activeElement?.getAttribute('placeholder') === 'Search session names'`, { what: 'session search' })
+    await page.waitFor(`document.activeElement?.getAttribute('placeholder') === 'Search sessions'`, { what: 'session search' })
     await page.typeKeys('qq')
     assert.equal(await page.evaluate('document.activeElement.value'), 'qq')
     assert.equal(await page.evaluate(composerText), 'draftabc9z')

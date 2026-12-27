@@ -104,19 +104,18 @@ function harness({ existing = [], ledgered = [], loadConversation } = {}) {
       return workspace
     },
   }
-  // dsh's session layer: restoring an agent on stored data and disposing it
+  // dsh's session layer: resuming an agent on a stored session and disposing it
   // writes the session list's title row.
-  const sessionData = { async open(id) { return { id, events: stored.get(id).events.length } } }
   const agents = {
-    async createFromData(data, { mode }) {
-      assert.equal(mode, 'restore')
-      return { async dispose() { operations.push(`index:${data.id}:${data.events}`) } }
+    async resume({ resumeSessionId: id }) {
+      const events = stored.get(id).events.length
+      return { async dispose() { operations.push(`index:${id}:${events}`) } }
     },
   }
   return {
     stored, workspaces, operations,
     deps: {
-      env: {}, persistence, sessionData, agents, workspaceRegistry,
+      env: {}, persistence, agents, workspaceRegistry,
       loadConversation: loadConversation ?? (async ({ source, id }) => ({ ...conversation, source, id, cwd: `/tmp/${id}`, turns: [conversation.turns[0]] })),
       ledger: {
         async has(source, id) { return ledger.has(key(source, id)) },
@@ -157,7 +156,7 @@ test('cold writes flush and close before attachment and ledger, and failures do 
 test('an abort while indexing the title stops the import before the ledger, keeping the stored history for recovery', async () => {
   const h = harness()
   const controller = new AbortController()
-  h.deps.agents.createFromData = async () => { controller.abort(new Error('app quitting')); throw new Error('aborted') }
+  h.deps.agents.resume = async () => { controller.abort(new Error('app quitting')); throw new Error('aborted') }
   await assert.rejects(importConversations(h.deps, [{ source: 'claude-code', id: 'quit' }], { signal: controller.signal }), /app quitting/)
   const id = importedSessionId('claude-code', 'quit')
   assert.equal(h.stored.get(id).flushed, true)
@@ -166,7 +165,7 @@ test('an abort while indexing the title stops the import before the ledger, keep
 
 test('a failed title index still imports the stored history, with a warning', async () => {
   const h = harness()
-  h.deps.agents.createFromData = async () => { throw new Error('no agent factory') }
+  h.deps.agents.resume = async () => { throw new Error('no agent factory') }
   const result = await importConversations(h.deps, [{ source: 'claude-code', id: 'untitled' }])
   const id = importedSessionId('claude-code', 'untitled')
   assert.deepEqual(result.imported, [{ source: 'claude-code', id: 'untitled', sessionId: id }])

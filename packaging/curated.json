@@ -68,7 +68,7 @@
       "author": "gengwg (https://github.com/gengwg)",
       "homepage": "https://github.com/gengwg/dsh-kubectl-guard#readme",
       "repository": "https://github.com/gengwg/dsh-kubectl-guard",
-      "engines": { "dsh": ">=0.3.0-rc.1 <0.4.0-0" },
+      "engines": { "dsh": ">=0.3.0-rc.1 <0.5.0-0" },
       "publishTimestamp": 1797908328
     },
     {

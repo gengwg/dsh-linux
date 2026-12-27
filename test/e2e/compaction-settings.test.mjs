@@ -16,6 +16,8 @@ const switchButton = querySelector(`[role=switch][aria-label=${JSON.stringify(CO
 const isCompactionRequest = (request) => request.messages.some((message) => message.role === 'user' && JSON.stringify(message.content).includes('You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff summary for another LLM that will resume the task.'))
 const hasUserPrompt = (request, prompt) => Array.isArray(request.tools) && request.messages.some((message) => message.role === 'user' && JSON.stringify(message.content).includes(prompt))
 const pressurePrompt = `first compaction settings message\n${'x'.repeat(30000)}`
+// Fills the retained tail, so the summary can end at the answer before it.
+const tailPrompt = `retained tail message\n${'y'.repeat(8000)}`
 
 async function setInput(page, label, value) {
   const expression = `(() => {
@@ -158,6 +160,7 @@ test('app: automatic compaction fires under configured pressure', { skip }, asyn
   const llm = await startMockLlm({ log, rules: [
     { when: 'CONTEXT CHECKPOINT COMPACTION', reply: { text: 'E2E-COMPACTION-SUMMARY' } },
     { when: 'first compaction settings message', reply: { text: 'E2E-FIRST-REPLY' } },
+    { when: 'retained tail message', reply: { text: 'E2E-TAIL-REPLY' } },
     { when: 'second automatic-compaction message', reply: { text: 'E2E-SECOND-REPLY' } },
   ] })
   mkdirSync(join(h.home, '.config/dsh-linux'), { recursive: true })
@@ -169,6 +172,7 @@ test('app: automatic compaction fires under configured pressure', { skip }, asyn
       const page = await app.attach((url) => url.startsWith('http://127.0.0.1'))
       await openWorkspace(page)
       await send(page, pressurePrompt, 'E2E-FIRST-REPLY')
+      await send(page, tailPrompt, 'E2E-TAIL-REPLY')
       await send(page, 'second automatic-compaction message', 'E2E-SECOND-REPLY')
       assert.ok((await readHostHandle(h.home)).supervisor.pid, 'Host lock must record an owner')
       const all = await waitForRequests(log, (requests) => requests.some(isCompactionRequest))

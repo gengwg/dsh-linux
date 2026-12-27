@@ -8,11 +8,11 @@ const PACKAGE = 'node_modules/@deepseek-ai/dsh-client-ui-workspace'
 // patches (activity ordering, then Session moves). patched is this patch's
 // final state, so rerunning any earlier patch or this one stays idempotent.
 const EXPECTED = {
-  'src/client/tree.ts': { before: 'd5fa35596a761939a543ee2a0cf4945466818497a0dcf1dd860bbab52aa25876', patched: '469ebfff8d918c7083cc988c923babe76da82befa50387a50711be1feb93aa15' },
-  'src/client/rows/WorkspaceBrowser.tsx': { before: 'ed871ce3a325a0a56adac96fe6e33157a2c6b8b87a15221fd529fd5192dc15f6', patched: 'c3ab34a7b4952c8f25e03782fbce6a16b065e7f8d85e36aef0e9ae7e9c509e25' },
-  'src/client/rows/Rows.tsx': { before: 'b1e4ffa8d1f3680a4fc517a0d39c3ecdace67e6458ab2df6769d7b0f15f1cae5', patched: 'd0f7d3ffbc3dae70165bfc7e3f53cc23fcc8893331fed0ae598e6c5566c7972f' },
-  'lib/client.js': { before: '8ba40cd6d77c23b374e8bfd04a4f941aeba01c9a0e946ed3f19688a0cde42f15', patched: 'c37f44f0741045f1450b44ed3b466d92b9f242b0ca12c460858214b929016b46' },
-  'lib/types/client/tree.d.ts': { before: 'd07a92d23ac3f5b6b71d30f90be22cc0bd38ed81cb40c8cb61e32f2cddfbf89e', patched: 'a27535bbabc654b0f3ae6247fcd451285db4fcb29e6e28784e76aa0798bc0015' },
+  'src/client/tree.ts': { before: '9a47b8eb06c8d8d54c2189ba304498553ce5a3d0e26d7c2177cef878e976a95a', patched: '090c624dba52a73704a92ee48d57a7e38e189ad2a853a60a5783c81270a5b4b0' },
+  'src/client/rows/WorkspaceBrowser.tsx': { before: '49998a6501452f97f3c14889aeba6cf66d43e843f643866b8a30d7a1210547cf', patched: '18bc90bb4e0e4375d5ac01d075fc1eb1a98a1ff6e8a92b551a6ba8e058328adb' },
+  'src/client/rows/Rows.tsx': { before: 'b53b649e8dc000c266eec56b277f6cb7c2cfa476542f9ce9a3141db7f9535021', patched: '921138d6a09e70bcf0c191263bad07c0165623e762151c5ff0c8a52dc98c7272' },
+  'lib/client.js': { before: '2ae5407fef980563c157356801f582946a771c7c4e5a20a56956383fac32d5c6', patched: 'e4c9461469c06e293d4f9b51f61892e159c7ea9c64be2d6c6f3b143a073b8b7a' },
+  'lib/types/client/tree.d.ts': { before: '8f6e6885852e6d2f842bedbfc5211fa480f4c431f045d7ca53bd6fde1aff583a', patched: '6e81a610d14f19ba1d1f3ecb7faf4cc561eec313a927bb0bc1df44ec4721a186' },
 }
 const sha256 = text => createHash('sha256').update(text).digest('hex')
 
@@ -158,8 +158,8 @@ function patchBrowserSource(text, file) {
 
 function patchRowsSource(text, file) {
   text = replaceOnce(text,
-    `import type { GroupNode, SearchResultNode, SessionNode } from '../tree.ts'`,
-    `import type { GroupNode, SearchResultNode, SessionPendingInteractionStatus, SessionNode } from '../tree.ts'`,
+    `import type { GroupNode, SessionNode } from '../tree.ts'`,
+    `import type { GroupNode, SessionPendingInteractionStatus, SessionNode } from '../tree.ts'`,
     file, 'pending type import')
   text = replaceOnce(text,
     `  const active = containsCurrentDescendant || (group.expanded && group.containsCurrent)
@@ -198,7 +198,7 @@ function patchRowsSource(text, file) {
  * Session status presentation; pending interaction is primary and live activity
  * outranks completion reminders.
  */
-function sessionStatuses(
+export function sessionStatuses(
   node: Pick<SessionNode, 'pendingInteraction' | 'running' | 'runningSubagentCount' | 'completed' | 'failed'>,
   t: RowTranslate,
 ): readonly [SessionStatus, ...SessionStatus[]] {
@@ -278,7 +278,7 @@ function pendingStatus(kind: SessionPendingInteractionStatus, t: RowTranslate): 
  * Session status presentation; pending interaction is primary and live activity
  * outranks completion reminders.
  */
-function sessionStatuses(
+export function sessionStatuses(
   node: Pick<SessionNode, 'pendingInteraction' | 'running' | 'runningSubagentCount' | 'completed' | 'failed'>,
   t: RowTranslate,
 ): readonly [SessionStatus, ...SessionStatus[]] {

@@ -7,6 +7,7 @@ import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { hostEnv, processIdentity, selectEngram, startHost, stopHost, userPath } from './host.js'
 import { ensureProfile, dshHome, PROFILE } from './profile.js'
+import { migrateToDsh040 } from './dsh-040-migration.js'
 import { migrateImportedModelList } from './model-migration.js'
 import { applySetup, keyringAvailable, loadSettingsModule, setupState } from './setup.js'
 import { watchInstall } from './install-watch.js'
@@ -326,6 +327,13 @@ async function launchHost(useKeyring) {
       }
     } catch (error) {
       shellLog(`could not migrate the legacy OpenRouter model list: ${error.message}`)
+    }
+    try {
+      if (migrateToDsh040({ dshHome: dshHome(env), runtimeDir: paths.runtime })) {
+        shellLog('removed tools dsh 0.4.0 no longer has from the saved modes')
+      }
+    } catch (error) {
+      shellLog(`could not prepare the profile for dsh 0.4.0: ${error.message}`)
     }
   }
   const started = await startHost({

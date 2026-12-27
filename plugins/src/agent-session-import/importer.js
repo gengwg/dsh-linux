@@ -37,8 +37,7 @@ async function validateExistingSession(deps, snapshot, signal) {
 // elsewhere) only leaves it untitled until it is first opened.
 async function indexTitle(deps, selection, sessionId, result, signal) {
   try {
-    const data = await deps.sessionData.open(sessionId, { mode: 'write', signal })
-    await (await deps.agents.createFromData(data, { mode: 'restore', signal })).dispose()
+    await (await deps.agents.resume({ resumeSessionId: sessionId, signal })).dispose()
   } catch (error) {
     signal?.throwIfAborted()
     result.warnings.push({ source: selection.source, id: selection.id, warning: `listed without a title until first opened: ${errorText(error)}` })

@@ -355,6 +355,23 @@ test('generation drops a pinned explicit version from history when it is under t
   } finally { cleanup() }
 })
 
+test('generation keeps a refused version for older dsh when its range excludes the candidate', async () => {
+  for (const [commit, expected] of [[AGENT_ROUTER_COMMIT, ['0.1.0']], ['b'.repeat(40), undefined]]) {
+    const w = makeWork(); runtimeDir(w)
+    writeJson('packaging/curated.json', { plugins: [router] })
+    writeJson('packaging/plugin-index.json', {
+      format: 1, title: 'DSH Linux Curated',
+      plugins: [{ name: 'dsh-agent-router', title: 'Agent Router', versions: [
+        { version: '0.1.0', publishTimestamp: AGENT_ROUTER_PUBLISH, source: { type: 'git', url: AGENT_ROUTER_URL, commit }, engines: { dsh: AGENT_ROUTER_ENGINES } },
+      ] }],
+    })
+    try {
+      const { plugins } = await generatePluginIndex({ work: w, candidate: '0.4.0-rc.1', offered: [], npm: npmView })
+      assert.deepEqual(plugins[0]?.versions.map((v) => v.version), expected, 'only the reviewed commit is kept')
+    } finally { cleanup() }
+  }
+})
+
 test('generation removes a package no longer admitted by the curated list', async () => {
   const w = makeWork(); runtimeDir(w)
   writeJson('packaging/curated.json', { plugins: [notion] })

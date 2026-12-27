@@ -37,6 +37,10 @@ const DEFAULT_REQUEST = {
 async function generate(runtime, raw, request = DEFAULT_REQUEST, sent = {}, maxInputBytes = MAX_INPUT_BYTES) {
   let provider
   const ctx = {
+    // No auxiliary-model service: the title slot follows the session's own model.
+    fiber: {},
+    get() {},
+    inject() {},
     sessionTitle: { register(value) { provider = value } },
     llm: {
       async prepareCall(_route, _signal, select) {

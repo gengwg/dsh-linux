@@ -370,9 +370,11 @@ test('app: the Change requests panel looks up the session branch\'s GitHub pull 
     `#!${process.execPath}`,
     "const fs = require('node:fs')",
     'const args = process.argv.slice(2)',
-    `fs.appendFileSync(${JSON.stringify(ghLog)}, JSON.stringify(args) + '\\n')`,
+    // GraphQL requests arrive as { query, variables } on standard input.
+    "const request = args.includes('--input') ? JSON.parse(fs.readFileSync(0, 'utf8')) : {}",
+    `fs.appendFileSync(${JSON.stringify(ghLog)}, JSON.stringify({ args, ...request }) + '\\n')`,
     "if (args[0] === 'auth') process.exit(0)",
-    "if (args[0] === 'api' && args[1] === 'graphql' && args.some((a) => a.includes('pullRequests(headRefName:'))) {",
+    "if (args[0] === 'api' && args[1] === 'graphql' && request.query?.includes('pullRequests(headRefName:')) {",
     "  process.stdout.write(JSON.stringify({ data: { repository: { defaultBranchRef: { name: 'main' }, pullRequests: { nodes: [] } } } }))",
     '  process.exit(0)',
     '}',
@@ -392,12 +394,13 @@ test('app: the Change requests panel looks up the session branch\'s GitHub pull 
     await page.waitFor(clickExpr('Change requests'), { what: 'the Change requests tab' })
     // A line the fake is still appending does not parse yet; read it next time.
     const lookups = () => (existsSync(ghLog) ? readFileSync(ghLog, 'utf8') : '').split('\n').flatMap((l) => { try { return [JSON.parse(l)] } catch { return [] } })
-      .filter((a) => a[0] === 'api' && a.some((x) => x.includes('pullRequests(headRefName:')))
+      .filter((call) => call.args[0] === 'api' && call.query?.includes('pullRequests(headRefName:'))
     for (let i = 0; i < 300 && !lookups().length; i++) await new Promise((r) => setTimeout(r, 100))
     const calls = existsSync(ghLog) ? readFileSync(ghLog, 'utf8') : ''
     assert.ok(lookups().length, `the panel never asked gh for the session branch's pull request\ngh calls: ${calls.slice(0, 1200) || 'none'}`)
     const [lookup] = lookups()
-    for (const want of ['github.com', 'owner=octo', 'name=demo', 'branch=fix-login']) assert.ok(lookup.includes(want), `head lookup lacks ${want}: ${JSON.stringify(lookup).slice(0, 400)}`)
+    assert.ok(lookup.args.includes('github.com'), `head lookup lacks the host: ${JSON.stringify(lookup.args)}`)
+    assert.deepEqual(lookup.variables, { owner: 'octo', name: 'demo', branch: 'fix-login' })
   } finally {
     await app.kill()
     await llm.close()
@@ -448,7 +451,7 @@ test('app: in Build mode, two subagents each work in their own worktree; agent t
     for (let i = 0; i < 300 && !(existsSync(log) && requests().some(isFirst)); i++) await new Promise((r) => setTimeout(r, 100))
     const first = requests().find(isFirst)
     assert.ok(first, 'the model never got the first turn')
-    for (const tool of ['subagent', 'subagent_fork', 'workflow', 'wait_agent', 'send_message', 'list_agents', 'enter_worktree']) {
+    for (const tool of ['subagent', 'subagent_fork', 'wait_agent', 'send_message', 'list_agents', 'enter_worktree']) {
       assert.ok(toolNames(first).includes(tool), `Build mode did not offer ${tool}`)
     }
     // Agent teamwork costs more tokens; upstream leaves it off until the user turns it on.

@@ -11,11 +11,11 @@ import { fakeZenity, dismissNotice } from '../support/app-ui.mjs'
 
 const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux-bundle']
 const PRODUCTION_INDEX = 'DSH Linux Curated'
-const ROUTER_SPEC = 'github:gengwg/dsh-agent-router#17351ce7e629f3c44b6034c9a6a24adaa9ebad82'
+const GUARD_SPEC = 'github:gengwg/dsh-kubectl-guard#6aa1c248f9b6e85d121d399b07bb8a6b65a3a9b0'
 const PINNED_DSH_VERSION = JSON.parse(readFileSync(join(runtimeDir, 'package.json'), 'utf8')).dependencies['@deepseek-ai/dsh']
 const PLUGINS = [
   { name: '@deepseek-ai/dsh-notion', title: '@deepseek-ai/dsh-notion', installedTitle: 'Notion', version: PINNED_DSH_VERSION, defaultRegistry: true, dependency: PINNED_DSH_VERSION, directory: '@deepseek-ai/dsh-notion' },
-  { name: 'dsh-agent-router', title: 'Agent Router', installedTitle: 'dsh-agent-router', version: '0.1.0', source: 'https://github.com/gengwg/dsh-agent-router', dependency: ROUTER_SPEC, directory: 'dsh-agent-router' },
+  { name: 'dsh-kubectl-guard', title: 'Kubectl Guard', installedTitle: 'dsh-kubectl-guard', version: '0.4.2', source: 'https://github.com/gengwg/dsh-kubectl-guard', dependency: GUARD_SPEC, directory: 'dsh-kubectl-guard' },
 ]
 const appCommand = process.env.DSH_LINUX_APP ? [process.env.DSH_LINUX_APP] : undefined
 const have = (binary) => spawnSync('sh', ['-c', `command -v ${binary}`]).status === 0
@@ -26,10 +26,13 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const clickExact = (label) => `(() => { const b = [...document.querySelectorAll('button,[role=tab],[role=menuitem],[role=option]')].find((b) => b.getAttribute('aria-label') === ${JSON.stringify(label)} || b.innerText.trim() === ${JSON.stringify(label)}); if (!b) return false; b.click(); return true })()`
 const dialog = (title) => `[...document.querySelectorAll('[role=dialog]')].find((d) => d.innerText.includes(${JSON.stringify(title)}))`
 const viewInstalled = (title) => `document.querySelectorAll(${JSON.stringify(`[aria-label="View ${title} in Installed"]`)}).length`
-const viewDetails = (title) => `document.querySelectorAll(${JSON.stringify(`[aria-label="View ${title}"]`)}).length`
+const viewDetails = (title) => `document.querySelectorAll(${JSON.stringify(`button[aria-label="${title}"]`)}).length`
+
+// The sidebar has a "More" button too; only the plugin page's follows the plugin's heading.
+const clickPluginMenu = `(() => { const b = [...document.querySelectorAll('button[aria-label="More"][aria-haspopup="menu"]')].at(-1); if (!b) return false; if (b.getAttribute('aria-expanded') !== 'true') b.click(); return true })()`
 
 // This test is deliberately opt-in: it downloads the real published packages.
-test('app: Discover really installs Notion and Agent Router, preserves them on restart, and removes them', { skip: live ? false : 'set DSH_LINUX_REAL_PLUGIN_INSTALL=1 for the live package smoke' }, async () => {
+test('app: Discover really installs Notion and Kubectl Guard, preserves them on restart, and removes them', { skip: live ? false : 'set DSH_LINUX_REAL_PLUGIN_INSTALL=1 for the live package smoke' }, async () => {
   assert.ok(canRun, unavailable || 'live install smoke requires its desktop prerequisites')
   let h
   let app
@@ -70,7 +73,7 @@ test('app: Discover really installs Notion and Agent Router, preserves them on r
       const installedPackage = JSON.parse(readFileSync(join(packagePath(plugin), 'package.json'), 'utf8'))
       assert.equal(installedPackage.name, plugin.name)
       assert.equal(installedPackage.version, plugin.version)
-      const count = tab === 'Installed' ? viewDetails(plugin.installedTitle) : viewInstalled(plugin.title)
+      const count = tab === 'My plugins' ? viewDetails(plugin.installedTitle) : viewInstalled(plugin.title)
       await page.waitFor(`${count} === 1`, { what: `${plugin.title} shown exactly once as installed` })
       await sleep(500)
       assert.equal(await page.evaluate(count), 1, `${plugin.title} remains listed exactly once`)
@@ -91,8 +94,9 @@ test('app: Discover really installs Notion and Agent Router, preserves them on r
       await page.waitFor(`${viewInstalled(plugin.title)} === 1`, { what: `${plugin.title} installed in Discover before restart` })
     }
     const uninstall = async (plugin) => {
-      await page.waitFor(clickExact(`View ${plugin.installedTitle}`), { what: `details for ${plugin.installedTitle}` })
-      await page.waitFor(clickExact(`Uninstall ${plugin.installedTitle}`), { what: `Uninstall action for ${plugin.installedTitle}` })
+      await page.waitFor(clickExact(plugin.installedTitle), { what: `details for ${plugin.installedTitle}` })
+      await page.waitFor(clickPluginMenu, { what: `the actions menu of ${plugin.installedTitle}` })
+      await page.waitFor(clickExact('Uninstall'), { what: `Uninstall action for ${plugin.installedTitle}` })
       const title = `Uninstall "${plugin.installedTitle}"?`
       await page.waitFor(`!!${dialog(title)}`, { what: `uninstall confirmation for ${plugin.title}` })
       assert.ok(await page.evaluate(`(() => { const b = [...${dialog(title)}.querySelectorAll('button')].find((b) => b.innerText.trim() === 'Uninstall'); if (!b) return false; b.click(); return true })()`))
@@ -111,16 +115,16 @@ test('app: Discover really installs Notion and Agent Router, preserves them on r
     }
 
     for (const [index, plugin] of PLUGINS.entries()) {
-      await launch('Installed')
-      await assertInstalled(plugin, 'Installed')
+      await launch('My plugins')
+      await assertInstalled(plugin, 'My plugins')
       await uninstall(plugin)
       await app.kill()
-      await launch('Installed')
+      await launch('My plugins')
       const remaining = PLUGINS[index + 1]
       if (remaining) {
         await page.waitFor(`${viewDetails(remaining.installedTitle)} > 0`, { what: `${remaining.installedTitle} still present as the positive removal anchor` })
       } else {
-        await page.waitFor(`document.body.innerText.includes('Built-in plugin settings')`, { what: 'the settled Installed page after the last removal' })
+        await page.waitFor(`[...document.querySelectorAll('h2')].some((h) => h.innerText.trim() === 'Built-in')`, { what: 'the settled My plugins page after the last removal' })
       }
       await sleep(500)
       assert.ok(!Object.hasOwn(dependencies(), plugin.name), `${plugin.name} dependency stays removed`)

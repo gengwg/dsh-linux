@@ -1,6 +1,6 @@
 // Per-repository default base branch for new worktrees, read from
 // ~/.config/dsh-linux/settings.json (`worktreeBase`: repository path ->
-// branch). The forge panel Host asks this service when a worktree request
+// branch). The worktree service asks this one when a worktree request
 // names HEAD or the checked-out branch; an explicit other base is left alone.
 // Remove this plugin and scripts/patch-worktree-base.mjs when upstream dsh
 // lets a repository store its default worktree base.
@@ -87,7 +87,7 @@ async function refExists(root, ref) {
 }
 
 /**
- * Build the service the forge panel Host reads.
+ * Build the service the patched worktree service reads.
  * @param env - environment for settings lookup.
  * @param logger - logger for warnings, defaulting to the console.
  * @returns `{ refFor(root) }`, resolving to a configured existing base ref or null.

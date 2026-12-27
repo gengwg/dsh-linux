@@ -44,13 +44,12 @@ function persistence() {
     },
   }
 }
-// dsh's session layer: an agent restored on stored data indexes its title on dispose.
+// dsh's session layer: an agent resumed on a stored session indexes its title on dispose.
 function layer(store) {
   const indexed = []
   return {
     persistence: store,
-    sessionData: { async open(id) { return { id } } },
-    agents: { async createFromData(data) { return { async dispose() { indexed.push(data.id) } } } },
+    agents: { async resume({ resumeSessionId }) { return { async dispose() { indexed.push(resumeSessionId) } } } },
     indexed,
   }
 }

@@ -23,6 +23,16 @@
       },
       "versions": [
         {
+          "version": "0.4.0-rc.1",
+          "publishTimestamp": 1798303080,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": "0.4.0-rc.1"
+          }
+        },
+        {
           "version": "0.3.0-rc.5",
           "publishTimestamp": 1798016211,
           "source": {
@@ -78,6 +88,16 @@
         "sortKeys": {}
       },
       "versions": [
+        {
+          "version": "0.4.0-rc.1",
+          "publishTimestamp": 1798302930,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": "0.4.0-rc.1"
+          }
+        },
         {
           "version": "0.3.0-rc.5",
           "publishTimestamp": 1798016152,
@@ -243,7 +263,7 @@
             "commit": "6aa1c248f9b6e85d121d399b07bb8a6b65a3a9b0"
           },
           "engines": {
-            "dsh": ">=0.3.0-rc.1 <0.4.0-0"
+            "dsh": ">=0.3.0-rc.1 <0.5.0-0"
           }
         },
         {

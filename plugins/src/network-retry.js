@@ -85,7 +85,10 @@ export async function apply(ctx, config, internals = {}) {
     const decision = await next()
     if (decision?.kind === 'retry') return decision
 
-    const { agent, turn, step, provider, failure, retryPolicy, signal } = payload
+    const { agent, turn, step, config: { provider }, reason, retryPolicy, signal } = payload
+    // The hook also runs after successful requests; retrying those would loop.
+    if (reason.kind !== 'error' && reason.kind !== 'aborted') return decision
+    const { failure } = reason
     if (signal.aborted || lifetime.signal.aborted || ctx.fiber.uid === null) return
     if (config.maxRetries === 0 || config.maxElapsedMs === 0) return
     if (config.excludedProviders.includes(provider) || !NETWORK_CODES.has(failure.code)) return
@@ -111,7 +114,7 @@ export async function apply(ctx, config, internals = {}) {
     return { kind: 'retry' }
   }
 
-  const disposeListener = ctx.on('agent/request-error', (payload, next) => track(recover(payload, next)))
+  const disposeListener = ctx.on('agent/request-finish', (payload, next) => track(recover(payload, next)))
   ctx.effect(() => async () => {
     disposeListener()
     lifetime.abort(new Error('network retry plugin disposed'))

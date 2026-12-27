@@ -99,13 +99,10 @@ function hasAttemptOutput(live: AssistantStreamAttempt): boolean {
     },
     {
       name: 'fallback recovery',
-      before: `          signal.throwIfAborted()
-          if (action?.kind !== 'retry') {
-            throw LlmError.fromFailure(finish.failure)
-          }
-          continue`,
-      after: `          signal.throwIfAborted()
-          if (action?.kind === 'retry') continue
+      before: `        const finish = live.finish
+        if (finish.kind === 'error' || finish.kind === 'aborted') throw LlmError.fromFailure(finish.failure)`,
+      after: `        const finish = live.finish
+        if (finish.kind === 'error' || finish.kind === 'aborted') {
           const retryPolicy = preparedCall?.retryPolicy
           const candidates = finish.kind === 'error'
             && retryPolicy?.mode === 'normal'
@@ -118,7 +115,8 @@ function hasAttemptOutput(live: AssistantStreamAttempt): boolean {
           this.model.select(fallback)
           decision.selection = { ...fallback }
           attemptedRoutes.add(JSON.stringify([fallback.provider, fallback.model]))
-          continue`,
+          continue
+        }`,
     },
   ],
   'lib/index.js': [
@@ -180,11 +178,10 @@ const profileConfig = z.object({
     },
     {
       name: 'fallback recovery',
-      before: `					signal.throwIfAborted();
-					if (action?.kind !== "retry") throw LlmError.fromFailure(finish.failure);
-					continue;`,
-      after: `					signal.throwIfAborted();
-					if (action?.kind === "retry") continue;
+      before: `				const finish = live.finish;
+				if (finish.kind === "error" || finish.kind === "aborted") throw LlmError.fromFailure(finish.failure);`,
+      after: `				const finish = live.finish;
+				if (finish.kind === "error" || finish.kind === "aborted") {
 					const retryPolicy = preparedCall?.retryPolicy;
 					const candidates = finish.kind === "error" && retryPolicy?.mode === "normal" && retryPolicy.retryableCodes.includes(finish.failure.code) && !hasAttemptOutput(live) ? (this.loopCtx.agentLoop.config.modelFallbacks[decision.selection.provider] ?? []) : [];
 					const fallback = candidates.find((candidate) => !attemptedRoutes.has(JSON.stringify([candidate.provider, candidate.model])));
@@ -192,14 +189,16 @@ const profileConfig = z.object({
 					this.model.select(fallback);
 					decision.selection = { ...fallback };
 					attemptedRoutes.add(JSON.stringify([fallback.provider, fallback.model]));
-					continue;`,
+					continue;
+				}`,
     },
   ],
   'lib/types/index.d.ts': [
     {
       name: 'model selection type import',
-      before: `import type { Agent, AgentOptions } from '@deepseek-ai/dsh-agent';`,
-      after: `import type { Agent, AgentOptions, ModelSelection } from '@deepseek-ai/dsh-agent';`,
+      before: `import { Context, Service } from '@deepseek-ai/cordis';`,
+      after: `import type { ModelSelection } from '@deepseek-ai/dsh-agent';
+import { Context, Service } from '@deepseek-ai/cordis';`,
     },
     {
       name: 'configuration interface',
@@ -225,20 +224,20 @@ const profileConfig = z.object({
 
 const EXPECTED = {
   'src/index.ts': {
-    pristine: 'e3b6cac8c83e6d801266d3128e47bfbb4ad02b16bb260530603048d60d4e53b6',
-    patched: '0c6c19617e190ef0b78ff742ced1bbdd3fd71c83f4cfc6f927bfc0786b5b566b',
+    pristine: '8d10e0f32a3973e4a39925cc517762d976854c2b5c42dd939c8217edc213cd62',
+    patched: '4b9bd3e7c9b2799d50ff0e2a3e78c40dd1a95099cb50d7952aed10ba89aa492e',
   },
   'src/agent.ts': {
-    pristine: '6e898110ede40ecd996d4a2fdc3441a8b4318b5a89ce8f90af521de4b93d3ae2',
-    patched: 'd54146dfa50d2cbcc11486dbb2d730bbc8d35b96badeeef10762904ca13d3df8',
+    pristine: '9726f8daac5ff070463be954c975f3c6d488d424642a55811065507bc6ae87cf',
+    patched: '7903e2b6a6a8258e7783bcda8e368b25a9a95905a4c6909c92363673807c9cad',
   },
   'lib/index.js': {
-    pristine: '0fd3fdba8bc06c1b88e364495b93ee19809f6ea55eb9d00ab52268b2dc3c14d0',
-    patched: 'de73fc42122eed3535e587e33ded3508241fef62f922c8739bd49981c882d8c5',
+    pristine: 'cdaa75fcde86dc1e6b7380862b8d38257114bef24338096434b9c570e4058b6c',
+    patched: '8279828528a1eea19c79615be053d3da928d07b82ce46cb70991864dd0c13f5a',
   },
   'lib/types/index.d.ts': {
-    pristine: 'bb2636e24f13f9daa6f327eb085b68509b8431bb41e9614033e03792ada4c91f',
-    patched: 'c721563e4bfd2060cee24512f747d68955b38d8dd06c7befd4f75226f9d25982',
+    pristine: '8a43ce089f6552e38a4d8bb85da396e1ff48480647c07cd8eee0617fc7e6a178',
+    patched: 'a4150ee12a35b68171627e3cfac11e3efcce5f8e0d1a8ea1850a2d2856066c09',
   },
 }
 
