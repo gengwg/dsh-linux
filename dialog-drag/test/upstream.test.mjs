@@ -75,6 +75,20 @@ test('the Settings shell still renders a fixed centered aria-modal panel', () =>
   assert.match(overlayRule, /justify-content:\s*center/)
 })
 
+test('Settings can still be resized: panel beside its mask, sized by one class, full-window below 768px', () => {
+  const rootTsx = read('dsh-client-ui-settings-general/src/client/SettingsRoot.tsx')
+  assert.match(rootTsx, /<div className=\{css\.overlay\}[^>]*>\s*<div className=\{css\.mask\}[^>]*onClick=\{onClose\} \/>\s*<div [^>]*data-shortcut-modal="settings"/)
+  const css = read('dsh-client-ui-settings-general/src/client/SettingsRoot.module.css')
+  const panelRule = ruleOf(css, 'panel')
+  assert.match(panelRule, /(^|\n)\s*width:\s*\d+px;/)
+  assert.match(panelRule, /(^|\n)\s*height:\s*[^;!]+;/)
+  assert.doesNotMatch(panelRule, /min-width|min-height|max-height/)
+  assert.match(css, /@media \(max-width: 767px\)/)
+  // The corner grip reaches 14px into the panel and must miss the close button.
+  const [top, right] = ruleOf(css, 'header').match(/padding:\s*(\d+)px\s+(\d+)px/).slice(1).map(Number)
+  assert.ok(Math.max(top, right) >= 14, 'Settings close button moved under the corner resize grip')
+})
+
 test('the Shortcuts reference still uses the headless Modal with a header title', () => {
   const reference = read('dsh-client-ui-shortcuts/src/client/Reference.tsx')
   assert.match(reference, /shortcutModal="shortcuts"/)

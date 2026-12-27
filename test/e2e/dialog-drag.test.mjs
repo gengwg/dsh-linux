@@ -1,4 +1,4 @@
-// Drag Settings and Shortcuts dialogs aside through the real desktop app.
+// Drag Settings and Shortcuts dialogs aside, and resize Settings, through the real desktop app.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -18,6 +18,9 @@ const HEADER_BAND = clientConstant('HEADER_HEIGHT')
 const VIEWPORT_MARGIN = clientConstant('VIEWPORT_MARGIN')
 const VERTICAL_DRAG = 20
 const DRAG_DX = 120
+const RESIZE_DX = 90
+const SHRINK_DX = 40
+const SHRINK_DY = 100
 const PIXEL_TOLERANCE = 2
 const SELECTORS = Object.freeze({
   settings: '[data-shortcut-modal="settings"]',
@@ -124,6 +127,51 @@ test('app: modal dialogs can be dragged by their header and stay inside the wind
     )
     await page.press('Escape', { code: 'Escape', keyCode: 27 })
     await page.waitFor(`document.querySelector(${JSON.stringify(SELECTORS.settings)}) === null`, { what: 'Settings to close', timeoutMs: WAIT_MS })
+
+    // Resize Settings from just outside its right edge, over the mask: the left
+    // edge stays put, the content widens, and the release does not close it.
+    await openSettings()
+    const contentWidth = async () => {
+      const width = await page.evaluate(`document.querySelector(${JSON.stringify(SELECTORS.settings)})?.querySelector('nav')?.nextElementSibling?.getBoundingClientRect().width ?? null`)
+      assert.notEqual(width, null, 'the Settings options column should follow its nav')
+      return width
+    }
+    const before = await rectOf(SELECTORS.settings)
+    const contentBefore = await contentWidth()
+    const middle = before.top + before.height / 2
+    // Pressing the grip without moving lands on the mask but must not close Settings.
+    await drag({ x: before.right + 3, y: middle }, { x: before.right + 3, y: middle })
+    assert.deepEqual(await rectOf(SELECTORS.settings), before)
+    await drag({ x: before.right + 3, y: middle }, { x: before.right + 3 + RESIZE_DX, y: middle })
+    await page.waitFor(`Math.abs(document.querySelector(${JSON.stringify(SELECTORS.settings)})?.getBoundingClientRect().width - ${before.width + RESIZE_DX}) <= 1`, { what: 'Settings to widen', timeoutMs: WAIT_MS })
+    const wide = await rectOf(SELECTORS.settings)
+    assert.ok(Math.abs(wide.left - before.left) <= 1, `left edge moved: ${before.left} to ${wide.left}`)
+    assert.ok(Math.abs(await contentWidth() - contentBefore - RESIZE_DX) <= 1, 'the options column should take the extra width')
+
+    // Shrink both ways from the bottom-right corner.
+    await drag({ x: wide.right + 2, y: wide.bottom + 2 }, { x: wide.right + 2 - SHRINK_DX, y: wide.bottom + 2 - SHRINK_DY })
+    await page.waitFor(`Math.abs(document.querySelector(${JSON.stringify(SELECTORS.settings)})?.getBoundingClientRect().height - ${wide.height - SHRINK_DY}) <= 1`, { what: 'Settings to get shorter', timeoutMs: WAIT_MS })
+    const sized = await rectOf(SELECTORS.settings)
+    assert.ok(Math.abs(sized.width - (wide.width - SHRINK_DX)) <= 1, `width after corner resize: ${sized.width}`)
+    assert.ok(Math.abs(sized.left - wide.left) <= 1 && Math.abs(sized.top - wide.top) <= 1, 'the opposite corner should stay put')
+
+    // A plain mask click still closes it, and reopening keeps the size, centered.
+    const maskPoint = { x: sized.left / 2, y: middle }
+    assert.ok(sized.left > 40, `no room for a mask click beside Settings: ${JSON.stringify(sized)}`)
+    await drag(maskPoint, maskPoint)
+    await page.waitFor(`document.querySelector(${JSON.stringify(SELECTORS.settings)}) === null`, { what: 'a mask click to close Settings', timeoutMs: WAIT_MS })
+    await openSettings()
+    const kept = await rectOf(SELECTORS.settings)
+    assert.ok(Math.abs(kept.width - sized.width) <= 1 && Math.abs(kept.height - sized.height) <= 1, `size not kept: ${JSON.stringify(kept)}`)
+    assert.ok(Math.abs(kept.left - (kept.innerWidth - kept.width) / 2) <= PIXEL_TOLERANCE, 'reopened Settings should be centered')
+
+    // Closing it with the pointer on the grip gives the page its cursor back.
+    const rootCursor = 'document.documentElement.style.cursor'
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: kept.right + 3, y: kept.top + kept.height / 2 })
+    await page.waitFor(`${rootCursor} === 'ew-resize'`, { what: 'the resize cursor', timeoutMs: WAIT_MS })
+    await page.press('Escape', { code: 'Escape', keyCode: 27 })
+    await page.waitFor(`document.querySelector(${JSON.stringify(SELECTORS.settings)}) === null`, { what: 'Settings to close', timeoutMs: WAIT_MS })
+    await page.waitFor(`${rootCursor} === ''`, { what: 'the page cursor to return', timeoutMs: 5000 })
 
     // Shortcuts: the same header drag works on the headless Modal.
     await openShortcuts()

@@ -112,6 +112,21 @@ export class FakeDocument {
     this.listeners = new Map()
     this.dialogs = []
     this.documentElement = { style: { cursor: '', userSelect: '' } }
+    this.styles = []
+    this.head = { append: (style) => { this.styles.push(style) } }
+  }
+
+  createElement(tagName) {
+    if (tagName !== 'style') throw new Error(`unexpected element: ${tagName}`)
+    const style = {
+      textContent: '',
+      remove: () => { this.styles = this.styles.filter((entry) => entry !== style) },
+    }
+    return style
+  }
+
+  querySelector(selector) {
+    return this.dialogs.find((dialog) => dialog.isConnected && dialog.matches(selector)) ?? null
   }
 
   addEventListener(type, listener, capture = false) {
@@ -197,6 +212,30 @@ export function setup({ width = 1440, height = 920 } = {}) {
     return dialog
   }
 
+  // Settings the way DSH lays it out: centered in its overlay, sized by CSS.
+  // The plugin's own style rule wins over the 824x800 default while it exists.
+  function addSettings() {
+    const overlay = new FakeElement({ width: window.innerWidth, height: window.innerHeight })
+    const mask = new FakeElement({ parent: overlay, width: window.innerWidth, height: window.innerHeight })
+    const dialog = addDialog({ width: 824, height: 800, attributes: { 'data-shortcut-modal': 'settings' } })
+    dialog.parentElement = overlay
+    const size = (property, fallback) => {
+      const css = document.styles.map((style) => style.textContent).join('')
+      return Number(new RegExp(`[{;]\\s*${property}:[^;]*?(\\d+(?:\\.\\d+)?)px`).exec(css)?.[1] ?? fallback)
+    }
+    Object.defineProperties(dialog, {
+      width: { get: () => Math.min(size('width', 824), window.innerWidth - 16) },
+      height: { get: () => Math.min(size('height', 800), window.innerHeight - 16) },
+      left: { get: () => (window.innerWidth - dialog.width) / 2 },
+      top: { get: () => (window.innerHeight - dialog.height) / 2 },
+    })
+    return { dialog, mask, overlay }
+  }
+
+  function hover(target, { x, y } = {}) {
+    document.fire('pointermove', pointerEvent(target, 'pointermove', { x, y }))
+  }
+
   function down(target, { x, y, ...options } = {}) {
     const event = pointerEvent(target, 'pointerdown', { x, y, ...options })
     document.fire('pointerdown', event)
@@ -232,5 +271,5 @@ export function setup({ width = 1440, height = 920 } = {}) {
     while (disposers.length > 0) disposers.pop()()
   }
 
-  return { id, exports, window, document, addDialog, down, over, move, up, cancel, resize, dispose }
+  return { id, exports, window, document, addDialog, addSettings, hover, down, over, move, up, cancel, resize, dispose }
 }
