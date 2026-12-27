@@ -911,6 +911,8 @@ test('app: keeps a running turn in the background across Quit and a fresh launch
     await page.typeInto('[contenteditable=true]', 'hold the turn')
     assert.ok(await page.evaluate(clickExpr('Send message')))
     await page.waitFor(`${runningSessionsScript}.then((j) => JSON.parse(j).length === 1)`, { what: 'the background session', timeoutMs: 10_000 })
+    // A session counts as running before its first model request, which the log below must hold.
+    for (let i = 0; i < 100 && !existsSync(llmLog); i++) await new Promise((r) => setTimeout(r, 100))
     hostHandle = JSON.parse(readFileSync(statePath, 'utf8'))
     const origin = new URL(hostHandle.url).origin
     const inspector = await first.attachInspector()
