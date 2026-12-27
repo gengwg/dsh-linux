@@ -299,3 +299,143 @@ test('a dialog removed mid-drag still releases the drag on pointerup', () => {
     s.dispose()
   }
 })
+
+const edges = (dialog) => {
+  const { left, top, right, bottom } = dialog.getBoundingClientRect()
+  return { left, top, right, bottom }
+}
+
+test('dragging just outside an edge of Settings resizes it and leaves the opposite edge in place', () => {
+  const s = setup()
+  try {
+    const { dialog, mask } = s.addSettings()
+    assert.deepEqual(edges(dialog), { left: 308, top: 60, right: 1132, bottom: 860 })
+
+    assert.equal(pointer(s, mask, 1135, 400).defaultPrevented, true)
+    s.move({ x: 1236, y: 500 })
+    assert.equal(s.document.documentElement.style.cursor, 'ew-resize')
+    s.up()
+    assert.deepEqual(edges(dialog), { left: 308, top: 60, right: 1233, bottom: 860 })
+
+    pointer(s, mask, 305, 400)
+    s.move({ x: 205, y: 400 })
+    s.up()
+    assert.deepEqual(edges(dialog), { left: 208, top: 60, right: 1233, bottom: 860 })
+
+    pointer(s, mask, 700, 863)
+    s.move({ x: 700, y: 763 })
+    s.up()
+    assert.deepEqual(edges(dialog), { left: 208, top: 60, right: 1233, bottom: 760 })
+
+    pointer(s, mask, 700, 57)
+    s.move({ x: 700, y: 157 })
+    s.up()
+    assert.deepEqual(edges(dialog), { left: 208, top: 160, right: 1233, bottom: 760 })
+  } finally {
+    s.dispose()
+  }
+})
+
+test('a corner resizes both ways, between the minimum size and the viewport margin', () => {
+  const s = setup()
+  try {
+    const { dialog } = s.addSettings()
+    const body = new FakeElement({ parent: dialog })
+    pointer(s, body, 1130, 858)
+    s.move({ x: 5000, y: 5000 })
+    assert.deepEqual(edges(dialog), { left: 308, top: 60, right: 1432, bottom: 912 })
+    s.move({ x: -5000, y: -5000 })
+    s.up()
+    const { MIN_WIDTH, MIN_HEIGHT } = s.exports.constants
+    assert.deepEqual(edges(dialog), { left: 308, top: 60, right: 308 + MIN_WIDTH, bottom: 60 + MIN_HEIGHT })
+  } finally {
+    s.dispose()
+  }
+})
+
+test('Settings keeps its size when reopened, centered again, until the plugin is disposed', () => {
+  const s = setup()
+  try {
+    const { dialog, mask } = s.addSettings()
+    pointer(s, mask, 1135, 400)
+    s.move({ x: 1235, y: 400 })
+    s.up()
+    dialog.isConnected = false
+    const { dialog: reopened } = s.addSettings()
+    assert.deepEqual(edges(reopened), { left: 258, top: 60, right: 1182, bottom: 860 })
+    s.dispose()
+    assert.equal(s.document.styles.length, 0)
+    assert.equal(s.document.listenerCount('pointermove'), 0)
+  } finally {
+    s.dispose()
+  }
+})
+
+test('releasing a resize over the mask does not click it, but a later click still does', async () => {
+  const s = setup()
+  try {
+    const { mask } = s.addSettings()
+    pointer(s, mask, 1135, 400)
+    s.move({ x: 1100, y: 400 })
+    s.up()
+    assert.equal(s.click(), false)
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    assert.equal(s.click(), true)
+  } finally {
+    s.dispose()
+  }
+})
+
+test('the scrollbar edge, controls, the rest of the mask, other dialogs and narrow windows do not resize', () => {
+  const s = setup()
+  try {
+    const { dialog, mask } = s.addSettings()
+    const options = new FakeElement({ parent: dialog, overflowY: 'auto', height: 700, scrollHeight: 2000 })
+    const button = new FakeElement({ tagName: 'button', parent: dialog })
+    assert.equal(pointer(s, options, 1130, 400).defaultPrevented, false)
+    assert.equal(pointer(s, button, 1130, 858).defaultPrevented, false)
+    assert.equal(pointer(s, mask, 1145, 400).defaultPrevented, false)
+    assert.equal(pointer(s, mask, 1135, 400, { button: 2 }).defaultPrevented, false)
+
+    // Shortcuts opened over Settings: its own mask covers the Settings edge.
+    const shortcuts = s.addDialog({ attributes: { 'data-shortcut-modal': 'shortcuts' } })
+    const otherMask = new FakeElement({ parent: new FakeElement() })
+    assert.equal(pointer(s, otherMask, 1135, 400).defaultPrevented, false)
+    assert.equal(pointer(s, new FakeElement({ parent: shortcuts }), 1135, 400).defaultPrevented, false)
+
+    s.resize(767, 920)
+    const { right, bottom } = edges(dialog)
+    assert.equal(pointer(s, new FakeElement({ parent: dialog }), right - 2, bottom - 2).defaultPrevented, false)
+    assert.equal(s.document.styles.length, 0)
+  } finally {
+    s.dispose()
+  }
+})
+
+test('hovering a resize edge shows the matching cursor and restores the page cursor after', () => {
+  const s = setup()
+  try {
+    const { dialog, mask } = s.addSettings()
+    const root = s.document.documentElement.style
+    root.cursor = 'wait'
+    for (const [x, y, cursor] of [
+      [1135, 400, 'ew-resize'], [305, 400, 'ew-resize'], [700, 57, 'ns-resize'], [700, 863, 'ns-resize'],
+      [1135, 863, 'nwse-resize'], [305, 57, 'nwse-resize'], [1135, 57, 'nesw-resize'], [305, 863, 'nesw-resize'],
+    ]) {
+      s.hover(mask, { x, y })
+      assert.equal(root.cursor, cursor, `${x},${y}`)
+    }
+    s.hover(mask, { x: 50, y: 50 })
+    assert.equal(root.cursor, 'wait')
+    // Moving within one header element switches between the corner and the grab band.
+    const title = new FakeElement({ parent: dialog })
+    s.hover(title, { x: 312, y: 64 })
+    assert.equal(root.cursor, 'nwse-resize')
+    assert.equal(dialog.style.cursor, 'nwse-resize')
+    s.hover(title, { x: 400, y: 80 })
+    assert.equal(root.cursor, 'wait')
+    assert.equal(dialog.style.cursor, 'grab')
+  } finally {
+    s.dispose()
+  }
+})

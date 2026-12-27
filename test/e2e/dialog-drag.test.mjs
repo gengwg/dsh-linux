@@ -1,4 +1,4 @@
-// Drag Settings and Shortcuts dialogs aside through the real desktop app.
+// Drag Settings and Shortcuts dialogs aside, and resize Settings, through the real desktop app.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -18,6 +18,7 @@ const HEADER_BAND = clientConstant('HEADER_HEIGHT')
 const VIEWPORT_MARGIN = clientConstant('VIEWPORT_MARGIN')
 const VERTICAL_DRAG = 20
 const DRAG_DX = 120
+const RESIZE_DX = 90
 const PIXEL_TOLERANCE = 2
 const SELECTORS = Object.freeze({
   settings: '[data-shortcut-modal="settings"]',
@@ -122,6 +123,36 @@ test('app: modal dialogs can be dragged by their header and stay inside the wind
       Math.abs(reopened.left - settings.left) <= PIXEL_TOLERANCE && Math.abs(reopened.top - settings.top) <= PIXEL_TOLERANCE,
       `reopened Settings should be centered: ${JSON.stringify(reopened)} vs ${JSON.stringify(settings)}`,
     )
+    await page.press('Escape', { code: 'Escape', keyCode: 27 })
+    await page.waitFor(`document.querySelector(${JSON.stringify(SELECTORS.settings)}) === null`, { what: 'Settings to close', timeoutMs: WAIT_MS })
+
+    // Resize Settings from just outside its right edge, over the mask: the left
+    // edge stays put, the content widens, and the release does not close it.
+    await openSettings()
+    const contentWidth = () => page.evaluate(`document.querySelector(${JSON.stringify(SELECTORS.settings)}).querySelector('nav').nextElementSibling.getBoundingClientRect().width`)
+    const before = await rectOf(SELECTORS.settings)
+    const contentBefore = await contentWidth()
+    const middle = before.top + before.height / 2
+    await drag({ x: before.right + 3, y: middle }, { x: before.right + 3 + RESIZE_DX, y: middle })
+    await page.waitFor(`Math.abs(document.querySelector(${JSON.stringify(SELECTORS.settings)})?.getBoundingClientRect().width - ${before.width + RESIZE_DX}) <= 1`, { what: 'Settings to widen', timeoutMs: WAIT_MS })
+    const wide = await rectOf(SELECTORS.settings)
+    assert.ok(Math.abs(wide.left - before.left) <= 1, `left edge moved: ${before.left} to ${wide.left}`)
+    assert.ok(Math.abs(await contentWidth() - contentBefore - RESIZE_DX) <= 1, 'the options column should take the extra width')
+
+    // Shrink both ways from the bottom-right corner.
+    await drag({ x: wide.right + 2, y: wide.bottom + 2 }, { x: wide.right - 38, y: wide.bottom - 98 })
+    await page.waitFor(`Math.abs(document.querySelector(${JSON.stringify(SELECTORS.settings)})?.getBoundingClientRect().height - ${wide.height - 100}) <= 1`, { what: 'Settings to get shorter', timeoutMs: WAIT_MS })
+    const sized = await rectOf(SELECTORS.settings)
+    assert.ok(Math.abs(sized.width - (wide.width - 40)) <= 1, `width after corner resize: ${sized.width}`)
+    assert.ok(Math.abs(sized.left - wide.left) <= 1 && Math.abs(sized.top - wide.top) <= 1, 'the opposite corner should stay put')
+
+    // A plain mask click still closes it, and reopening keeps the size, centered.
+    await drag({ x: 20, y: sized.innerHeight - 20 }, { x: 20, y: sized.innerHeight - 20 })
+    await page.waitFor(`document.querySelector(${JSON.stringify(SELECTORS.settings)}) === null`, { what: 'a mask click to close Settings', timeoutMs: WAIT_MS })
+    await openSettings()
+    const kept = await rectOf(SELECTORS.settings)
+    assert.ok(Math.abs(kept.width - sized.width) <= 1 && Math.abs(kept.height - sized.height) <= 1, `size not kept: ${JSON.stringify(kept)}`)
+    assert.ok(Math.abs(kept.left - (kept.innerWidth - kept.width) / 2) <= PIXEL_TOLERANCE, 'reopened Settings should be centered')
     await page.press('Escape', { code: 'Escape', keyCode: 27 })
     await page.waitFor(`document.querySelector(${JSON.stringify(SELECTORS.settings)}) === null`, { what: 'Settings to close', timeoutMs: WAIT_MS })
 

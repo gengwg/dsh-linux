@@ -17,9 +17,14 @@ dialog's top header band out of the way instead of closing and reopening it.
 - The dialog stays inside the viewport with an 8px margin and is clamped back
   inside when the window resizes. Each open dialog has its own position; closing
   and reopening starts centered again.
-- The pointer cursor changes to `grab` over the draggable header. The plugin
-  changes only inline `translate`/cursor styles and adds no DOM nodes or
-  upstream CSS-module selectors, so it survives upstream style hashes.
+- Settings can also be resized: drag any edge from just outside the panel, or a
+  corner. The opposite side stays in place, and the size is kept when Settings
+  is reopened, until the app restarts. Below 768px Settings fills the window and
+  cannot be resized.
+- The pointer cursor changes to `grab` over the draggable header and to a resize
+  arrow over the Settings edges. The plugin changes only inline
+  `translate`/cursor styles and one style rule for the Settings size, and uses
+  no upstream CSS-module selectors, so it survives upstream style hashes.
 
 Package tests under `test/` cover the client behavior and upstream source
 contracts; the upgrade pipeline runs those contract guards against each
@@ -29,7 +34,7 @@ wider than one exact version. The real desktop end-to-end test is
 root `npm run test:e2e` suite.
 
 Remove this package, its bundle dependency and row, its tests, and its README
-paragraph when upstream DSH ships movable dialogs. The draft upstream request is
+paragraph when upstream DSH ships movable and resizable dialogs. The draft upstream request is
 in [`docs/superpowers/upstream/movable-dialogs-request.md`](../docs/superpowers/upstream/movable-dialogs-request.md).
 
 License: [MIT + NO CLAUDE](LICENSE).
