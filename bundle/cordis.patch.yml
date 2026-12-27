@@ -49,7 +49,7 @@
       name: dsh-linux-plugins/official-plugins
 
     # Per-repository default worktree base branch (settings.worktreeBase).
-    # scripts/patch-worktree-base.mjs makes the forge panel Host read this
+    # scripts/patch-worktree-base.mjs makes the worktree service read this
     # service when a worktree starts from HEAD or the checked-out branch.
     - id: dsh-linux-worktree-base
       name: dsh-linux-plugins/worktree-base
@@ -236,6 +236,23 @@
   config:
     provider: !!js "process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/settings.cjs').defaultModel().provider"
     model: !!js "process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/settings.cjs').defaultModel().model"
+
+# Upstream sends session titles, Timeline reports and translations to DeepSeek
+# Flash whenever a DeepSeek login or key exists, whatever model the session
+# uses. Keep them with the session's own model and provider; Settings can move a
+# task to another model.
+- id: auxiliary-model-session-title
+  name: '@deepseek-ai/dsh-auxiliary-model/slot'
+  config:
+    model: primary
+- id: auxiliary-model-timeline-report
+  name: '@deepseek-ai/dsh-auxiliary-model/slot'
+  config:
+    model: primary
+- id: auxiliary-model-translation
+  name: '@deepseek-ai/dsh-auxiliary-model/slot'
+  config:
+    model: primary
 
 - id: llm-pi-ai
   name: '@deepseek-ai/dsh-llm-pi-ai'

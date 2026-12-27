@@ -22,7 +22,7 @@ const localized = {
   'Iniciado sesión en DeepSeek': 'Cuenta de DeepSeek',
   'Connecté à DeepSeek': 'Compte DeepSeek',
   'Angemeldet bei DeepSeek': 'DeepSeek-Konto',
-  'Вошёл в DeepSeek': 'Аккаунт DeepSeek',
+  'Выполнен вход в DeepSeek': 'Аккаунт DeepSeek',
   'Conectado em DeepSeek': 'Conta DeepSeek',
 }
 
@@ -69,7 +69,7 @@ function stage(t, primitiveSuffix = '') {
     'src/client/locales.ts': `const en={loginDescription:'Use your DeepSeek account or add a key',signedIn:'Signed in to DeepSeek'};\n`
       + Object.keys(localized).slice(1).map(value => `const locale={signedIn:'${value}'};`).join('\n'),
     'lib/client.js': pristineBundle(primitiveSuffix),
-    'lib/types/client/locales.d.ts': 'readonly loginDescription: "Use your DeepSeek account or add a key";\nreadonly signedIn: "Signed in to DeepSeek";',
+    'lib/types/client/locales.d.ts': 'readonly loginDescription: "Use your DeepSeek account or add a key";\nreadonly signedIn: \'Signed in to DeepSeek\';',
   }
   for (const [file, contents] of Object.entries(fixtures)) {
     const destination = join(target, file)
@@ -110,7 +110,7 @@ for (const suffix of ['', '_client']) {
     }
     const declarations = read(target, 'lib/types/client/locales.d.ts')
     assert.ok(!declarations.includes('Signed in to DeepSeek'))
-    assert.ok(declarations.includes('readonly signedIn: "DeepSeek account";'))
+    assert.ok(declarations.includes('readonly signedIn: \'DeepSeek account\';'))
 
     const bundle = read(target, 'lib/client.js')
     assert.ok(bundle.includes(`_deepseek_ai_dsh_client_ui_primitives${suffix}.IconChevronRightOutlineMedium`))

@@ -75,6 +75,40 @@ test('every generated preset reads the shared compaction policy and preserves co
   }
 })
 
+test('saved compaction settings keep their meaning on dsh 0.4.0', () => {
+  const h = makeHome()
+  const previousEnv = process.env
+  try {
+    for (const headroomTokens of [65536, 21845, 8192, 100]) {
+      writeCompactionSettings({ auto: true, thresholdRatio: 0.9, headroomTokens, retainRatio: 0.1 }, h.env())
+      process.env = h.env()
+      const config = evaluateValue(compactionRows(byId('standard').config).basic.config)
+      process.env = previousEnv
+      assert.equal(config.retainTail, true, 'recent messages stay verbatim, as the setting says')
+      // Upstream caps a summary at the free room less a quarter of it (at most 32768) and
+      // skips automatic compaction when that leaves less than minSummaryTokens.
+      const cap = Math.min(headroomTokens, Math.floor(headroomTokens - Math.min(32768, headroomTokens / 4)))
+      assert.ok(config.minSummaryTokens <= cap, `headroom ${headroomTokens} must not switch compaction off`)
+    }
+  } finally {
+    process.env = previousEnv
+    h.cleanup()
+  }
+})
+
+test('side requests stay on the model the session uses', async () => {
+  const h = makeHome({ bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux-bundle'] })
+  try {
+    const result = await runDsh(h, ['--dump-config'])
+    assert.equal(result.code, 0, result.stderr.slice(-1000))
+    const composed = YAML.parse(result.stdout, yamlOptions)
+    // A task upstream adds later must be decided here, not inherit DeepSeek Flash unnoticed.
+    const tasks = composed.filter((row) => row.id?.startsWith('auxiliary-model-') && row.id !== 'auxiliary-model-auto-review')
+    assert.deepEqual(tasks.map((row) => row.id).sort(), ['auxiliary-model-session-title', 'auxiliary-model-timeline-report', 'auxiliary-model-translation'])
+    for (const row of tasks) assert.equal(row.config?.model, 'primary', row.id)
+  } finally { h.cleanup() }
+})
+
 test('the composed profile evaluates the saved compaction policy', async () => {
   const h = makeHome({ bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux-bundle'] })
   const previousEnv = process.env

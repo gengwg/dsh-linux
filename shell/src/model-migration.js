@@ -58,16 +58,16 @@ function readLegacyModels(YAML, path) {
   return { models: Array.isArray(models) && models.length > 0 ? models : undefined }
 }
 
-function backupOnce(path, text) {
+export function backupOnce(path, text, suffix = '.bak') {
   // The first copy before migration is the recovery point; later runs never replace it.
   try {
-    writeFileSync(`${path}.bak`, text, { mode: 0o600, flag: 'wx' })
+    writeFileSync(`${path}${suffix}`, text, { mode: 0o600, flag: 'wx' })
   } catch (error) {
     if (error?.code !== 'EEXIST') throw error
   }
 }
 
-function writeAtomic(path, text, mode) {
+export function writeAtomic(path, text, mode) {
   const tmp = `${path}.${process.pid}.${randomUUID()}.tmp`
   let fd
   try {
@@ -87,9 +87,9 @@ function writeAtomic(path, text, mode) {
   }
 }
 
-function markMigrated(markerPath) {
+export function markMigrated(markerPath, note = 'legacy openrouter models migration handled\n') {
   try {
-    writeFileSync(markerPath, 'legacy openrouter models migration handled\n', { mode: 0o600, flag: 'wx' })
+    writeFileSync(markerPath, note, { mode: 0o600, flag: 'wx' })
   } catch (error) {
     if (error?.code !== 'EEXIST') throw error
   }

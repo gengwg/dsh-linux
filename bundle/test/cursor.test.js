@@ -46,8 +46,7 @@ test('Build, Review and Debug expose Cursor delegation; On-call does not', () =>
   for (const id of ['standard', 'review', 'debug']) {
     const preset = presetRows.find((row) => row.config?.id === id)
     assert.ok(preset, `missing ${id} preset`)
-    const delegation = preset.config.plugins.find((row) => row.id === 'delegation')
-    const rows = delegation.config.filter((row) => row.id === 'tool-subagent-cursor')
+    const rows = preset.config.plugins.filter((row) => row.id === 'tool-subagent-cursor')
     assert.equal(rows.length, 1, `${id} should have one Cursor delegation tool`)
     assert.equal(rows[0].name, '@deepseek-ai/dsh-tool-subagent')
     assert.equal(rows[0].config.provider, 'cursor')
@@ -57,6 +56,5 @@ test('Build, Review and Debug expose Cursor delegation; On-call does not', () =>
     assert.ok(!('modelDiscovery' in rows[0].config))
   }
   const oncall = presetRows.find((row) => row.config?.id === 'oncall')
-  const delegation = oncall.config.plugins.find((row) => row.id === 'delegation')
-  assert.equal(delegation.config.filter((row) => row.id === 'tool-subagent-cursor').length, 0)
+  assert.equal(oncall.config.plugins.filter((row) => row.id === 'tool-subagent-cursor').length, 0)
 })

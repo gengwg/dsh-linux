@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path'
 
 const repo = resolve(import.meta.dirname, '../..')
 
-test('development and upgrade installs patch the forge worktree base before E2E', () => {
+test('development and upgrade installs patch the worktree base before E2E', () => {
   const installer = readFileSync(join(repo, 'scripts/dev-install.sh'), 'utf8')
   const modelsInstall = installer.indexOf('node scripts/patch-openrouter-models.mjs runtime')
   const worktreeInstall = installer.indexOf('node scripts/patch-worktree-base.mjs runtime')

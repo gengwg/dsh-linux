@@ -139,6 +139,7 @@ export async function generatePluginIndex({ work, candidate, offered, npm, curat
   const upstreamPath = join(work, 'runtime/node_modules/@deepseek-ai/dsh-plugin-market-index/lib/index.js')
   if (!existsSync(upstreamPath)) throw new Error(`upstream validator not found under ${upstreamPath}`)
   const { parseMarketIndex, marketInstallTarget } = await import(pathToFileURL(upstreamPath).href)
+  const { default: semver } = await import(pathToFileURL(join(work, 'runtime/node_modules/semver/index.js')).href)
   const previous = previousIndex(work)
 
   const plugins = []
@@ -149,9 +150,14 @@ export async function generatePluginIndex({ work, candidate, offered, npm, curat
 
     // Retain admitted history: keep versions whose source channel still matches
     // the curated entry, dropping any historical copy of the version under test
-    // (its inclusion is decided by `offered`, never by history).
+    // (its inclusion is decided by `offered`, never by history). The exception
+    // is a refused version whose range already excludes this candidate: installed
+    // apps on older dsh read this same file, and newer ones refuse the range.
     const previousPlugin = previous?.plugins?.find((p) => p.name === entry.package)
-    const versions = (previousPlugin?.versions ?? []).filter((v) => channelOf(v.source) === resolved.channel && v.version !== resolved.version)
+    const olderDshOnly = (v) => !isCurrent && v.source.commit === resolved.source.commit
+      && typeof v.engines?.dsh === 'string' && !semver.satisfies(candidate, v.engines.dsh, { includePrerelease: true })
+    const versions = (previousPlugin?.versions ?? []).filter((v) => channelOf(v.source) === resolved.channel
+      && (v.version !== resolved.version || olderDshOnly(v)))
 
     const display = isCurrent
       ? { ...currentMetadata(entry, resolved, npm), title: entry.source && typeof entry.title === 'string' ? entry.title : undefined }

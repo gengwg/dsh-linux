@@ -74,20 +74,21 @@ const SETTINGS = `${BASE_REQUIRE}('dsh-linux-plugins/settings.cjs')`
 // Map policy to same-named compaction-basic options: auto enables automatic
 // pressure/overflow compaction, thresholdRatio sets the nominal window trigger,
 // headroomTokens adds pressure headroom, and retainRatio keeps a fraction of
-// W - O. retainTokens is a different retention model and needs migration.
+// W - O when retainTail is on; retainTokens is a different retention model and
+// needs migration. minSummaryTokens follows the headroom: upstream's fixed 16384
+// would switch automatic compaction off for a saved headroom below 21846.
 const COMPACTION = `${SETTINGS}.compactionSettings()`
 
 function adapt(config, { id, name, description, order, persona, extra = [], cursor = false }) {
   const out = rebase(clone(config))
   Object.assign(out, { id, name, description, order })
   if (cursor) {
-    withRow(out.plugins, 'delegation', (row) => {
-      row.config ??= []
-      row.config.push({
-        id: 'tool-subagent-cursor',
-        name: '@deepseek-ai/dsh-tool-subagent',
-        config: { provider: 'cursor', toolName: 'subagent_cursor', maxDepth: 'provider-managed' },
-      })
+    const fork = out.plugins.findIndex((row) => row.id === 'tool-subagent-fork')
+    if (fork === -1) throw new Error(`upstream preset no longer has a "tool-subagent-fork" row; review gen-presets.mjs against @deepseek-ai/dsh-web-app@${webAppVersion}`)
+    out.plugins.splice(fork + 1, 0, {
+      id: 'tool-subagent-cursor',
+      name: '@deepseek-ai/dsh-tool-subagent',
+      config: { provider: 'cursor', toolName: 'subagent_cursor', maxDepth: 'provider-managed' },
     })
   }
   withRow(out.plugins, 'compaction', (row) => {
@@ -97,7 +98,7 @@ function adapt(config, { id, name, description, order, persona, extra = [], curs
       }
       const existing = basic.config ?? {}
       const spread = Object.keys(existing).length ? `...${jsLiteral(existing)}, ` : ''
-      basic.config = new Js(`((policy) => ({ ${spread}auto: policy.auto, thresholdRatio: policy.thresholdRatio, headroomTokens: policy.headroomTokens, retainRatio: policy.retainRatio }))(${COMPACTION})`)
+      basic.config = new Js(`((policy) => ({ ${spread}auto: policy.auto, thresholdRatio: policy.thresholdRatio, headroomTokens: policy.headroomTokens, retainTail: true, retainRatio: policy.retainRatio, minSummaryTokens: Math.max(1, Math.min(16384, Math.floor(policy.headroomTokens * 0.75))) }))(${COMPACTION})`)
     })
   })
   withRow(out.plugins, 'skill-filesystem', (row) => {

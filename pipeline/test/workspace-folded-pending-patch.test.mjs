@@ -1,14 +1,14 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
+import { stagePristine } from './support/pristine.mjs'
 import { patchWorkspaceActivityOrder } from '../../scripts/patch-workspace-activity-order.mjs'
 import { patchSessionWorkspaceMove } from '../../scripts/patch-session-workspace-move.mjs'
 import { patchWorkspaceFoldedPending } from '../../scripts/patch-workspace-folded-pending.mjs'
 
 const repo = resolve(import.meta.dirname, '../..')
-const PINNED_DSH = JSON.parse(readFileSync(join(repo, 'runtime/package.json'), 'utf8')).dependencies['@deepseek-ai/dsh']
 const UI_PACKAGE = 'node_modules/@deepseek-ai/dsh-client-ui-workspace'
 const UI_FILES = [
   'src/client/tree.ts',
@@ -17,37 +17,12 @@ const UI_FILES = [
   'lib/client.js',
   'lib/types/client/tree.d.ts',
 ]
-let pristineRoot
-
-const removePristine = () => {
-  if (pristineRoot !== undefined) rmSync(pristineRoot, { recursive: true, force: true })
-}
-process.on('exit', removePristine)
-
-function preparePristine() {
-  if (pristineRoot !== undefined) return pristineRoot
-  mkdirSync(join(repo, '.superpowers/sdd'), { recursive: true })
-  pristineRoot = mkdtempSync(join(repo, '.superpowers/sdd/pristine-folded-'))
-  const result = spawnSync('npm', ['pack', `@deepseek-ai/dsh-client-ui-workspace@${PINNED_DSH}`, '--pack-destination', pristineRoot], { encoding: 'utf8' })
-  assert.equal(result.status, 0, `pristine pack: ${result.stderr}`)
-  const filename = result.stdout.trim().split('\n').at(-1)
-  const unpacked = join(pristineRoot, 'unpacked')
-  mkdirSync(unpacked, { recursive: true })
-  const extract = spawnSync('tar', ['-xzf', join(pristineRoot, filename), '-C', unpacked], { encoding: 'utf8' })
-  assert.equal(extract.status, 0, extract.stderr)
-  return pristineRoot
-}
 
 function stage(t) {
   const runtime = mkdtempSync(join(repo, 'runtime', '.folded-pending-'))
   t.after(() => { rmSync(runtime, { recursive: true, force: true }) })
-  const pristine = preparePristine()
-  const scope = join(runtime, 'node_modules/@deepseek-ai')
-  mkdirSync(scope, { recursive: true })
-  cpSync(join(pristine, 'unpacked/package'), join(runtime, UI_PACKAGE), { recursive: true })
-  for (const dependency of ['dsh-workspace', 'dsh-api-workspace-controller', 'dsh-working-directory']) {
-    cpSync(join(repo, 'runtime/node_modules/@deepseek-ai', dependency), join(scope, dependency), { recursive: true })
-  }
+  stagePristine(runtime, 'dsh-api-workspace-controller')
+  stagePristine(runtime, 'dsh-client-ui-workspace')
   return runtime
 }
 

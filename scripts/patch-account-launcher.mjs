@@ -11,7 +11,7 @@ const localizedAccount = new Map([
   ['Iniciado sesión en DeepSeek', 'Cuenta de DeepSeek'],
   ['Connecté à DeepSeek', 'Compte DeepSeek'],
   ['Angemeldet bei DeepSeek', 'DeepSeek-Konto'],
-  ['Вошёл в DeepSeek', 'Аккаунт DeepSeek'],
+  ['Выполнен вход в DeepSeek', 'Аккаунт DeepSeek'],
   ['Conectado em DeepSeek', 'Conta DeepSeek'],
 ])
 
@@ -111,7 +111,7 @@ export function patchAccountLauncher(runtimeRoot) {
     return text
   })
   edit('lib/types/client/locales.d.ts', (text, file) =>
-    replace(text, '"Signed in to DeepSeek"', '"DeepSeek account"', file, 'locale Signed in to DeepSeek'))
+    replace(text, "signedIn: 'Signed in to DeepSeek'", "signedIn: 'DeepSeek account'", file, 'locale Signed in to DeepSeek'))
 
   commitRuntimeUpdates(updates)
 }

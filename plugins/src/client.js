@@ -279,20 +279,22 @@ window.__ModuleLoader__.load({
     function sessionFileOf(address) {
       const prefix = 'dsh-resource://file/session/'
       if (!address.startsWith(prefix)) throw new Error('Markdown copy requires a Session file')
-      const remainder = address.slice(prefix.length)
+      const [remainder, query = ''] = address.slice(prefix.length).split('?')
       const separator = remainder.indexOf('/')
       if (separator <= 0 || separator === remainder.length - 1) throw new Error('Markdown copy requires a Session file')
+      const host = /(?:^|&)host=([^&#]+)/.exec(query)?.[1]
       return {
         sessionId: decodeURIComponent(remainder.slice(0, separator)),
         path: decodeURIComponent(remainder.slice(separator + 1)),
+        ...host === undefined ? {} : { hostId: decodeURIComponent(host) },
       }
     }
 
     function createDocumentSourceReader(remote) {
       return async (address, signal) => {
-        const file = sessionFileOf(address)
+        const { sessionId, ...location } = sessionFileOf(address)
         signal.throwIfAborted()
-        const result = await remote.workspaceFiles.readBytes(file.sessionId, file.path, {}, signal)
+        const result = await remote.workspaceFiles.readBytes(sessionId, location, {}, signal)
         signal.throwIfAborted()
         if (!result.ok) throw new Error(result.error.message)
         return new TextDecoder('utf-8', { fatal: true }).decode(result.value.data)
@@ -1672,7 +1674,7 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['slots', 'locale', 'sessions', 'remote', 'remote.workspaceFiles'],
+      inject: ['slots', 'locale', 'sessions', 'remote', 'remote:workspaceFiles'],
       apply(ctx) {
         const api = createImportApi(ctx)
         const compactionApi = createCompactionApi()

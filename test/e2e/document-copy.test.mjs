@@ -96,7 +96,7 @@ test('app: rendered Markdown copies exact source without changing other viewers'
     await page.waitFor(`document.querySelector('[data-document-preview]')?.getAttribute('data-document-preview') === '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/text'`, { what: 'the Plain text viewer' })
     assert.equal(await page.evaluate(`!!document.querySelector('button[aria-label="Copy Markdown source"]')`), false)
     await chooseViewer('Code')
-    await page.waitFor(`!!document.querySelector('[data-code-preview]')`, { what: 'the Code viewer' })
+    await page.waitFor(`!!document.querySelector('[data-code-viewer]')`, { what: 'the Code viewer' })
     assert.ok(await page.evaluate(`[...document.querySelectorAll('button')].some((button) => button.getAttribute('aria-label') === 'Copy')`))
     assert.equal(await page.evaluate(`!!document.querySelector('button[aria-label="Copy Markdown source"]')`), false)
 

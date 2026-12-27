@@ -140,13 +140,15 @@ function fitMessages(messages, currentTitle, maxInputBytes) {
 const GENERATE_TS = [
   `      const messageSeqs = request.messages.map(message => message.seq)
       const anchor = request.currentTitle?.source.kind === 'provider' ? request.currentTitle.title : undefined
-      const response = await executeSessionTitleLlm(ctx, resolved, request, titleProvider, {
+      const response = await executeSessionTitleLlm(ctx, resolved, request, name, {
+        slot,
         system: systemPrompt(resolved, anchor !== undefined),
         input: frameMessages(request.messages, anchor),`,
   `      const anchor = request.currentTitle?.source.kind === 'provider' ? request.currentTitle.title : undefined
       const messages = fitMessages(request.messages, anchor, resolved.maxInputBytes)
       const messageSeqs = messages.map(message => message.seq)
-      const response = await executeSessionTitleLlm(ctx, resolved, request, titleProvider, {
+      const response = await executeSessionTitleLlm(ctx, resolved, request, name, {
+        slot,
         system: systemPrompt(resolved, anchor !== undefined),
         input: frameMessages(messages, anchor),`,
 ]
@@ -154,13 +156,15 @@ const GENERATE_TS = [
 const GENERATE_JS = [
   `\t\t\tconst messageSeqs = request.messages.map((message) => message.seq);
 \t\t\tconst anchor = request.currentTitle?.source.kind === "provider" ? request.currentTitle.title : void 0;
-\t\t\tconst response = await executeSessionTitleLlm(ctx, resolved, request, titleProvider, {
+\t\t\tconst response = await executeSessionTitleLlm(ctx, resolved, request, name, {
+\t\t\t\tslot,
 \t\t\t\tsystem: systemPrompt(resolved, anchor !== void 0),
 \t\t\t\tinput: frameMessages(request.messages, anchor),`,
   `\t\t\tconst anchor = request.currentTitle?.source.kind === "provider" ? request.currentTitle.title : void 0;
 \t\t\tconst messages = fitMessages(request.messages, anchor, resolved.maxInputBytes);
 \t\t\tconst messageSeqs = messages.map((message) => message.seq);
-\t\t\tconst response = await executeSessionTitleLlm(ctx, resolved, request, titleProvider, {
+\t\t\tconst response = await executeSessionTitleLlm(ctx, resolved, request, name, {
+\t\t\t\tslot,
 \t\t\t\tsystem: systemPrompt(resolved, anchor !== void 0),
 \t\t\t\tinput: frameMessages(messages, anchor),`,
 ]

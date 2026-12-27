@@ -13,6 +13,7 @@
 // release (`--candidate <pin> --force`) and regenerates the checked-in index
 // without moving any pin; a new release reaches the checkout only through a run
 // that also passed the end-to-end checks.
+import { createRequire } from 'node:module'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { dropFollowed } from './lock.mjs'
@@ -118,7 +119,7 @@ function check(name, fn) {
 }
 
 // Last lines of a test runner's output, enough to see what failed.
-const tail = (r) => `${r.stdout ?? ''}${r.stderr ?? ''}`.trim().split('\n').filter((l) => /✖|not ok|Error|fail/i.test(l)).slice(0, 6).join(' | ')
+const tail = (r) => `${r.stdout ?? ''}${r.stderr ?? ''}`.trim().split('\n').filter((l) => !/^\s*✔/.test(l) && /✖|not ok|Error|fail/i.test(l)).slice(0, 6).join(' | ')
 
 // Without end-to-end checks a compat-only run must never move the pins.
 if (opt['only-compat'] && opt.apply && candidate !== current) {
@@ -261,6 +262,17 @@ check('upstream packages resolve to the versions dsh uses', () => {
     if (existsSync(nested) && readJson(nested).version !== topV) wrong.push(`${name} top ${topV} vs dsh ${readJson(nested).version}`)
   }
   return { ok: wrong.length === 0, detail: wrong.length ? wrong.join('; ') : `${used.size} packages` }
+})
+
+// dsh skips a plugin whose engines.dsh excludes it with only a log line, so the
+// app would start without that feature.
+check('bundled plugins accept the candidate', () => {
+  const rt = join(work, 'runtime/node_modules')
+  const semver = createRequire(join(work, 'runtime/package.json'))('semver')
+  const refused = Object.keys(readJson(join(work, 'runtime/package.json')).dependencies)
+    .map((name) => ({ name, range: readJson(join(rt, name, 'package.json')).engines?.dsh }))
+    .filter(({ range }) => range !== undefined && !semver.satisfies(candidate, range, { includePrerelease: true }))
+  return { ok: refused.length === 0, detail: refused.map(({ name, range }) => `${name} needs dsh ${range}`).join('; ') || undefined }
 })
 
 // Upstream records each breaking change as an upgrade guide; list the ones

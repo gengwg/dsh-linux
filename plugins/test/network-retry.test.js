@@ -44,7 +44,7 @@ async function createHarness({ config = baseConfig, policy = basePolicy, provide
       },
     },
     on(event, listener) {
-      assert.equal(event, 'agent/request-error')
+      assert.equal(event, 'agent/request-finish')
       listeners.push(listener)
       return () => listeners.splice(listeners.indexOf(listener), 1)
     },
@@ -56,8 +56,8 @@ async function createHarness({ config = baseConfig, policy = basePolicy, provide
   await plugin.apply(ctx, config, { random: () => 0.5, now })
   const dispatch = async (code) => {
     const payload = {
-      agent: { session }, turn: 1, step: 1, provider,
-      failure: { code, message: code }, retryPolicy: policy, signal: abort.signal,
+      agent: { session }, turn: 1, step: 1, config: { provider },
+      reason: code === undefined ? { kind: 'end-turn' } : { kind: 'error', failure: { code, message: code } }, retryPolicy: policy, signal: abort.signal,
     }
     const run = (index) => index === listeners.length
       ? Promise.resolve(undefined)
@@ -91,6 +91,14 @@ test('network failures continue into a separately bounded extension', async () =
     assert.equal(h.retries().length, 4)
     assert.equal(h.extensionRetries().length, 2)
     assert.equal(h.events.filter((event) => event.type === 'llm/retry-started').length, 4)
+  } finally { await h.close() }
+})
+
+test('a successful request is never sent again', async () => {
+  const h = await createHarness()
+  try {
+    assert.equal(await h.dispatch(undefined), undefined)
+    assert.equal(h.retries().length, 0)
   } finally { await h.close() }
 })
 

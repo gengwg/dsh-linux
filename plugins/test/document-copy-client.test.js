@@ -103,11 +103,14 @@ test('document source reader decodes complete bytes from the addressed Session f
     return { ok: true, value: { data } }
   } } }
   const read = module._createDocumentSourceReader(remote)
-  const address = sessionFileAddress('session A', 'docs/README.md')
+  const address = sessionFileAddress('session A', '/work/docs/a file.md')
   assert.equal(await read(address, signal), source)
   assert.equal(calls.length, 1)
   assert.equal(calls[0][0], 'session A')
-  assert.equal(calls[0][1], 'docs/README.md')
+  assert.deepEqual({ ...calls[0][1] }, { path: '/work/docs/a file.md' })
   assert.equal(Object.keys(calls[0][2]).length, 0)
   assert.equal(calls[0][3], signal)
+
+  await read(sessionFileAddress('session A', '/work/README.md', 'build host'), signal)
+  assert.deepEqual({ ...calls[1][1] }, { path: '/work/README.md', hostId: 'build host' })
 })

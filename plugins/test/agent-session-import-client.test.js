@@ -37,7 +37,7 @@ test('browser artifact registers the sidebar action and locale without a second 
     sessions: { async refresh() {} },
   }
   await module.apply(ctx)
-  assert.deepEqual([...module.inject], ['slots', 'locale', 'sessions', 'remote', 'remote.workspaceFiles'])
+  assert.deepEqual([...module.inject], ['slots', 'locale', 'sessions', 'remote', 'remote:workspaceFiles'])
   const registration = registrations.find(({ config }) => config.id === 'dsh-linux-agent-session-import')
   assert.ok(registration)
   assert.equal(registration.config.name, 'sidebar.session.action')

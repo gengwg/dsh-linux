@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url'
 import { WORKTREE_BASE_EDITS, patchWorktreeBase } from '../../scripts/patch-worktree-base.mjs'
 
 const repo = resolve(import.meta.dirname, '../..')
-const PACKAGE = 'node_modules/@deepseek-ai/dsh-experimental-client-ui-forge'
+const PACKAGE = 'node_modules/@deepseek-ai/dsh-experimental-worktree'
 const files = Object.keys(WORKTREE_BASE_EDITS)
 
 function restorePristine(runtime) {
@@ -33,18 +33,18 @@ function snapshot(runtime) {
   return Object.fromEntries(files.map((file) => [file, readFileSync(join(runtime, PACKAGE, file), 'utf8')]))
 }
 
-test('patched forge host rewrites HEAD and the checked-out branch to the configured base', async (t) => {
+test('patched worktree service rewrites HEAD and the checked-out branch to the configured base', async (t) => {
   const runtime = stage(t)
   patchWorktreeBase(runtime)
   const source = readFileSync(join(runtime, PACKAGE, 'src/index.ts'), 'utf8')
   const bundle = readFileSync(join(runtime, PACKAGE, 'lib/index.js'), 'utf8')
   assert.match(source, /export function defaultWorktreeBase/)
-  assert.match(source, /from = await this\.applyDefaultWorktreeBase\(session, from, signal\)/)
-  assert.match(bundle, /ForgePanelController as default, defaultWorktreeBase/)
-  assert.match(bundle, /from = await this\.applyDefaultWorktreeBase\(session, from, signal\);/)
-  assert.match(bundle, /worktree base lookup failed; keeping the requested base/)
+  assert.match(source, /from = await this\.applyDefaultWorktreeBase\(session, from, control\)\n\s+this\.changeable\(session\)/)
+  assert.match(bundle, /WorktreeService as default, defaultWorktreeBase/)
+  assert.match(bundle, /from = await this\.applyDefaultWorktreeBase\(session, from, control\);\n\s+this\.changeable\(session\);/)
+  assert.match(bundle, /default base lookup failed; keeping the requested base/)
 
-  const { defaultWorktreeBase, ForgePanelController } = await import(pathToFileURL(join(runtime, PACKAGE, 'lib/index.js')).href)
+  const { defaultWorktreeBase, WorktreeService } = await import(pathToFileURL(join(runtime, PACKAGE, 'lib/index.js')).href)
   assert.equal(defaultWorktreeBase(null, 'feature', 'refs/heads/main'), 'refs/heads/main')
   assert.equal(defaultWorktreeBase('refs/heads/feature', 'feature', 'refs/heads/main'), 'refs/heads/main')
   assert.equal(defaultWorktreeBase(null, null, 'refs/heads/main'), 'refs/heads/main')
@@ -53,59 +53,59 @@ test('patched forge host rewrites HEAD and the checked-out branch to the configu
   assert.equal(defaultWorktreeBase('refs/heads/feature', 'feature', null), 'refs/heads/feature')
   assert.equal(defaultWorktreeBase('refs/heads/feature', 'feature', 'refs/heads/feature'), 'refs/heads/feature')
 
-  const controller = Object.create(ForgePanelController.prototype)
+  const service = Object.create(WorktreeService.prototype)
   const signal = new AbortController().signal
   let inspections = 0
   let inspected = null
   const warnings = []
-  let tree = { checkout: { root: '/repo', branch: 'feature' } }
+  let tree = { root: '/repo', branch: 'feature' }
   let failure = null
-  controller.home = {
+  service.ctx = {
     get: (key) => key === 'dshLinuxWorktreeBase' ? { refFor: async () => 'refs/heads/main' } : undefined,
     logger: { warn: (message) => warnings.push(message) },
   }
-  controller.checkoutOf = async (...args) => {
+  service.checkoutOf = async (...args) => {
     inspections += 1
     inspected = args
     if (failure !== null) throw failure
     return tree
   }
   const session = { id: 'session-1' }
-  assert.equal(await controller.applyDefaultWorktreeBase(session, 'refs/heads/feature', signal), 'refs/heads/main')
+  assert.equal(await service.applyDefaultWorktreeBase(session, 'refs/heads/feature', signal), 'refs/heads/main')
   assert.equal(inspections, 1)
   assert.deepEqual(inspected, [session, signal])
 
-  tree = { checkout: { root: '/repo', branch: null } }
-  assert.equal(await controller.applyDefaultWorktreeBase(session, null, signal), 'refs/heads/main')
+  tree = { root: '/repo', branch: null }
+  assert.equal(await service.applyDefaultWorktreeBase(session, null, signal), 'refs/heads/main')
 
-  assert.equal(await controller.applyDefaultWorktreeBase(session, 'refs/heads/release', signal), 'refs/heads/release')
-  assert.equal(await controller.applyDefaultWorktreeBase(session, 'refs/remotes/origin/dev', signal), 'refs/remotes/origin/dev')
+  assert.equal(await service.applyDefaultWorktreeBase(session, 'refs/heads/release', signal), 'refs/heads/release')
+  assert.equal(await service.applyDefaultWorktreeBase(session, 'refs/remotes/origin/dev', signal), 'refs/remotes/origin/dev')
 
   inspections = 0
-  controller.home = { get: () => undefined }
-  assert.equal(await controller.applyDefaultWorktreeBase(session, 'refs/heads/feature', signal), 'refs/heads/feature')
+  service.ctx = { get: () => undefined }
+  assert.equal(await service.applyDefaultWorktreeBase(session, 'refs/heads/feature', signal), 'refs/heads/feature')
   assert.equal(inspections, 0)
 
-  controller.home = { get: () => ({}) }
-  assert.equal(await controller.applyDefaultWorktreeBase(session, 'refs/heads/feature', signal), 'refs/heads/feature')
+  service.ctx = { get: () => ({}) }
+  assert.equal(await service.applyDefaultWorktreeBase(session, 'refs/heads/feature', signal), 'refs/heads/feature')
   assert.equal(inspections, 0)
 
-  controller.home = {
+  service.ctx = {
     get: () => ({ refFor: async () => null }),
     logger: { warn: (message) => warnings.push(message) },
   }
   failure = null
-  assert.equal(await controller.applyDefaultWorktreeBase(session, 'refs/heads/feature', signal), 'refs/heads/feature')
+  assert.equal(await service.applyDefaultWorktreeBase(session, 'refs/heads/feature', signal), 'refs/heads/feature')
 
   failure = new Error('not a checkout')
-  assert.equal(await controller.applyDefaultWorktreeBase(session, 'refs/heads/feature', signal), 'refs/heads/feature')
+  assert.equal(await service.applyDefaultWorktreeBase(session, 'refs/heads/feature', signal), 'refs/heads/feature')
   assert.equal(warnings.length, 1)
-  assert.match(warnings[0], /worktree base lookup failed; keeping the requested base: not a checkout/)
+  assert.match(warnings[0], /default base lookup failed; keeping the requested base: not a checkout/)
 
   const aborted = new AbortController()
   aborted.abort(new Error('aborted'))
   failure = aborted.signal.reason
-  await assert.rejects(() => controller.applyDefaultWorktreeBase(session, 'refs/heads/feature', aborted.signal), /aborted/)
+  await assert.rejects(() => service.applyDefaultWorktreeBase(session, 'refs/heads/feature', aborted.signal), /aborted/)
   assert.equal(warnings.length, 1)
 })
 
@@ -147,7 +147,7 @@ test('worktree base patch rejects duplicated patched text', (t) => {
 test('worktree base patch rejects upstream drift without partial writes', (t) => {
   const runtime = stage(t)
   const changed = join(runtime, PACKAGE, 'src/index.ts')
-  writeFileSync(changed, readFileSync(changed, 'utf8').replace('  private editableWorktree(session: Session): ForgeWorktreeState {', '  private changedEditableWorktree(session: Session): ForgeWorktreeState {'))
+  writeFileSync(changed, readFileSync(changed, 'utf8').replace('  private async checkoutOf(session: Session, signal: AbortSignal): Promise<SourceCheckout> {', '  private async changedCheckoutOf(session: Session, signal: AbortSignal): Promise<SourceCheckout> {'))
   const before = snapshot(runtime)
   assert.throws(() => patchWorktreeBase(runtime), /default worktree base method anchor not found/)
   const version = JSON.parse(readFileSync(join(runtime, PACKAGE, 'package.json'), 'utf8')).version
