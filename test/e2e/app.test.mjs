@@ -189,6 +189,28 @@ test('app: Quit while the host is starting quits without asking about running ta
   }
 })
 
+test('app: a first run shows a window while the host starts, and closing it quits', { skip: skip || (appCommand && 'needs the inspector') }, async () => {
+  const h = makeHome({ bundles: BUNDLES })
+  const env = { ...h.env(), PATH: fakeZenity(h), DSH_LINUX_CREDENTIALS_OVERRIDE: 'file' }
+  delete env.DISPLAY
+  const app = await launchApp({ env, inspect: true })
+  try {
+    const inspector = await app.attachInspector()
+    await inspector.waitFor(`require('electron').BrowserWindow.getAllWindows().some((w) => w.isVisible() && w.webContents.getURL().endsWith('/ui/starting.html'))`, { what: 'the starting window', timeoutMs: 20_000 })
+    await inspector.evaluate(`(() => {
+      const [win] = require('electron').BrowserWindow.getAllWindows()
+      setTimeout(() => win.close(), 50)
+      return true
+    })()`)
+    inspector.close()
+    await app.exited(15_000)
+    assert.ok(!existsSync(join(h.home, '.local/state/dsh-linux/host/lock')), 'the host was stopped')
+  } finally {
+    await app.kill()
+    h.cleanup()
+  }
+})
+
 test('app: a new session finds an earlier session of the workspace through session search', { skip }, async () => {
   const llmLog = join(mkdtempSync(join(tmpdir(), 'dsh-search-llm-')), 'llm.jsonl')
   const llm = await startMockLlm({ log: llmLog, rules: [

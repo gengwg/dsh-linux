@@ -246,8 +246,10 @@ function hardenWebContents(contents, originOf) {
   contents.on('will-attach-webview', (event) => event.preventDefault())
 }
 
+// hostStarting: the first run opens this window before its host is up. The setup
+// page asks the host for projects, so it loads only once that has settled.
 let setupWindow
-async function runSetup(useKeyring) {
+async function runSetup(useKeyring, hostStarting) {
   if (setupWindow && !setupWindow.isDestroyed()) { setupWindow.focus(); throw new Error('setup already open') }
   const ctx = { runtimeDir: paths.runtime, env, useKeyring, dshHome: dshHome(env), projectDirs: createProjectDirCache(() => hostClient?.listProjectDirs() ?? []) }
   const win = setupWindow = new BrowserWindow({
@@ -281,7 +283,11 @@ async function runSetup(useKeyring) {
       else reject(new Error('setup closed'))
     })
     win.once('ready-to-show', () => win.show())
-    win.loadFile(join(here, '../ui/setup.html'))
+    const loadSetup = () => { if (!win.isDestroyed()) win.loadFile(join(here, '../ui/setup.html')) }
+    if (!hostStarting) return loadSetup()
+    const starting = win.loadFile(join(here, '../ui/starting.html')).catch(() => {})
+    // Closing on a failed start rejects; the caller reports the start error.
+    Promise.all([hostStarting, starting]).then(loadSetup, () => { if (!win.isDestroyed()) win.close() })
   })
 }
 
@@ -619,11 +625,14 @@ if (!hasSingleInstanceLock) {
     currentKeyring = useKeyring
     const needsSetup = !settings.readSettings(env).setupDone
     if (needsSetup) {
-      const setupHost = await launchHost(useKeyring)
-      try { await runSetup(useKeyring) } catch {
+      let startError
+      const hostStarting = launchHost(useKeyring)
+      hostStarting.catch((error) => { startError = error })
+      try { await runSetup(useKeyring, hostStarting) } catch {
+        if (startError) throw startError
         if (setupWindow && !setupWindow.isDestroyed()) return
         // A pre-existing host is not ours to stop; a host this shell launched is stopped by will-quit cleanup.
-        if (setupHost.attached) shellLifecycle.exit('preserve')
+        if (host?.attached) shellLifecycle.exit('preserve')
         else app.quit()
         return
       }
