@@ -84,6 +84,12 @@ function retireLock(hostDir, nonce) {
   } catch {}
 }
 
+// An import rather than NODE_COMPILE_CACHE, which every node the agents run would inherit.
+function compileCacheArgs(dir) {
+  const source = `import { enableCompileCache } from 'node:module'; enableCompileCache(${JSON.stringify(dir)})`
+  return ['--import', `data:text/javascript,${encodeURIComponent(source)}`]
+}
+
 export async function runSupervisor(config) {
   const { node, dshBin, profile, env = process.env, cwd, stateDir, logFile, identity, userData, remote, compileCache } = config
   const hostDir = join(stateDir, 'host')
@@ -139,9 +145,7 @@ export async function runSupervisor(config) {
       log.end()
       return 0
     }
-    // An import rather than NODE_COMPILE_CACHE, which every node the agents run would inherit.
-    const cache = compileCache ? ['--import', `data:text/javascript,${encodeURIComponent(`import { enableCompileCache } from 'node:module'; enableCompileCache(${JSON.stringify(compileCache)})`)}`] : []
-    const args = ['--use-system-ca', ...cache, dshBin, '--profile', profile, '--no-open', ...remote?.args ?? ['--port', '0']]
+    const args = ['--use-system-ca', ...compileCache ? compileCacheArgs(compileCache) : [], dshBin, '--profile', profile, '--no-open', ...remote?.args ?? ['--port', '0']]
     child = spawn(node, args, { env: { ...env, DSH_LINUX_HOST_OWNER: nonce }, cwd, stdio: ['ignore', 'pipe', 'pipe'] })
     record = { ...record, dsh: processIdentity(child.pid) }
     writeJsonAtomic(join(lock, 'owner.json'), record)
