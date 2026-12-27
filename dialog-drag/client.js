@@ -229,13 +229,13 @@ window.__ModuleLoader__.load({
         const height = size.height === undefined ? ''
           : `height: min(${size.height}px, calc(100vh - ${VIEWPORT_MARGIN * 2}px));`
         sizeRule.textContent = `@media (min-width: ${RESIZE_MIN_VIEWPORT}px) { ${RESIZABLE} { ${width} ${height} } }`
-        document.head.append(sizeRule)
       }
 
       function startResize({ dialog, x, y, cursor }, event) {
         pruneDetached()
         const state = stateFor(dialog)
         const from = dialog.getBoundingClientRect()
+        document.head.append(sizeRule)
         startGesture(dialog, event, cursor, (moveX, moveY) => {
           const horizontal = resizeAxis(from.left, from.right, x, moveX, MIN_WIDTH, window.innerWidth)
           const vertical = resizeAxis(from.top, from.bottom, y, moveY, MIN_HEIGHT, window.innerHeight)

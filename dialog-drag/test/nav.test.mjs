@@ -353,6 +353,21 @@ test('a corner resizes both ways, between the minimum size and the viewport marg
   }
 })
 
+test('Settings already below the minimum in a short window can grow but not shrink', () => {
+  const s = setup({ width: 1440, height: 360 })
+  try {
+    const { dialog, mask } = s.addSettings()
+    const before = edges(dialog)
+    assert.ok(before.bottom - before.top < s.exports.constants.MIN_HEIGHT)
+    pointer(s, mask, 700, before.bottom + 3)
+    s.move({ x: 700, y: 100 })
+    assert.deepEqual(edges(dialog), before)
+    s.up()
+  } finally {
+    s.dispose()
+  }
+})
+
 test('Settings keeps its size when reopened, centered again, until the plugin is disposed', () => {
   const s = setup()
   try {

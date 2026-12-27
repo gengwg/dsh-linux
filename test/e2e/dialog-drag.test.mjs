@@ -19,6 +19,8 @@ const VIEWPORT_MARGIN = clientConstant('VIEWPORT_MARGIN')
 const VERTICAL_DRAG = 20
 const DRAG_DX = 120
 const RESIZE_DX = 90
+const SHRINK_DX = 40
+const SHRINK_DY = 100
 const PIXEL_TOLERANCE = 2
 const SELECTORS = Object.freeze({
   settings: '[data-shortcut-modal="settings"]',
@@ -147,10 +149,10 @@ test('app: modal dialogs can be dragged by their header and stay inside the wind
     assert.ok(Math.abs(await contentWidth() - contentBefore - RESIZE_DX) <= 1, 'the options column should take the extra width')
 
     // Shrink both ways from the bottom-right corner.
-    await drag({ x: wide.right + 2, y: wide.bottom + 2 }, { x: wide.right - 38, y: wide.bottom - 98 })
-    await page.waitFor(`Math.abs(document.querySelector(${JSON.stringify(SELECTORS.settings)})?.getBoundingClientRect().height - ${wide.height - 100}) <= 1`, { what: 'Settings to get shorter', timeoutMs: WAIT_MS })
+    await drag({ x: wide.right + 2, y: wide.bottom + 2 }, { x: wide.right + 2 - SHRINK_DX, y: wide.bottom + 2 - SHRINK_DY })
+    await page.waitFor(`Math.abs(document.querySelector(${JSON.stringify(SELECTORS.settings)})?.getBoundingClientRect().height - ${wide.height - SHRINK_DY}) <= 1`, { what: 'Settings to get shorter', timeoutMs: WAIT_MS })
     const sized = await rectOf(SELECTORS.settings)
-    assert.ok(Math.abs(sized.width - (wide.width - 40)) <= 1, `width after corner resize: ${sized.width}`)
+    assert.ok(Math.abs(sized.width - (wide.width - SHRINK_DX)) <= 1, `width after corner resize: ${sized.width}`)
     assert.ok(Math.abs(sized.left - wide.left) <= 1 && Math.abs(sized.top - wide.top) <= 1, 'the opposite corner should stay put')
 
     // A plain mask click still closes it, and reopening keeps the size, centered.
@@ -162,8 +164,14 @@ test('app: modal dialogs can be dragged by their header and stay inside the wind
     const kept = await rectOf(SELECTORS.settings)
     assert.ok(Math.abs(kept.width - sized.width) <= 1 && Math.abs(kept.height - sized.height) <= 1, `size not kept: ${JSON.stringify(kept)}`)
     assert.ok(Math.abs(kept.left - (kept.innerWidth - kept.width) / 2) <= PIXEL_TOLERANCE, 'reopened Settings should be centered')
+
+    // Closing it with the pointer on the grip gives the page its cursor back.
+    const rootCursor = 'document.documentElement.style.cursor'
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: kept.right + 3, y: kept.top + kept.height / 2 })
+    await page.waitFor(`${rootCursor} === 'ew-resize'`, { what: 'the resize cursor', timeoutMs: WAIT_MS })
     await page.press('Escape', { code: 'Escape', keyCode: 27 })
     await page.waitFor(`document.querySelector(${JSON.stringify(SELECTORS.settings)}) === null`, { what: 'Settings to close', timeoutMs: WAIT_MS })
+    await page.waitFor(`${rootCursor} === ''`, { what: 'the page cursor to return', timeoutMs: 5000 })
 
     // Shortcuts: the same header drag works on the headless Modal.
     await openShortcuts()
