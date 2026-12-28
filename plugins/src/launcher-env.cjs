@@ -18,6 +18,9 @@ function find(name, env) {
   }) ?? ''
 }
 
+// The launcher's own probe (shell/src/setup.js): the search finds nothing, and
+// succeeds only when a Secret Service answers. Waiting is fine, as it is there:
+// the host cannot load credentials before it knows which store to use.
 const keyringAnswers = (env) => spawnSync('secret-tool', ['search', 'app', 'dsh-linux-probe'], { env, timeout: 5000, stdio: 'ignore' }).status === 0
 
 /** Fill in what no launcher set. An empty value was set, and means off. */
@@ -35,4 +38,6 @@ function adoptLauncherEnv(env = process.env, { electron = process.versions.elect
   return env
 }
 
+// Done once, on load: the bundle's `!!js` rows need the answer before any plugin
+// runs, and the official app has no entry point of ours to call this from.
 module.exports = { adoptLauncherEnv, env: adoptLauncherEnv() }

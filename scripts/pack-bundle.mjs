@@ -36,7 +36,10 @@ try {
     copy(from, join(stage, 'node_modules', name))
     const inner = read(from)
     dependencies[name] = inner.version
-    Object.assign(dependencies, inner.dependencies)
+    for (const [dep, version] of Object.entries(inner.dependencies ?? {})) {
+      if ((dependencies[dep] ?? version) !== version) throw new Error(`${name} needs ${dep} ${version}, but ${dependencies[dep]} is already in the pack`)
+      dependencies[dep] = version
+    }
     bundleDependencies.push(name)
   }
   // The presets are generated from this dsh, so a later minor release needs a new pack.
