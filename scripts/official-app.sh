@@ -10,6 +10,9 @@
 # unpacks it into /opt, where only root can change it, allows user namespaces for
 # that one program with an AppArmor profile, and starts it directly. An unpacked
 # app does not update itself: run install again.
+#
+# The download is checked against the checksum in DeepSeek's own update feed. That
+# catches a damaged file, not a compromised feed: there is no signature to check.
 set -euo pipefail
 
 FEED=https://download.deepseek.com/dsh-desk/feeds/linux-x64/stable-linux.yml
@@ -38,8 +41,7 @@ lock() {
 }
 
 # The feed the app itself updates from: version, url and sha512 on lines of their
-# own, the longer ones folded onto the next line. It vouches for the checksum too,
-# as it does for the app's own updates: DeepSeek publishes no signature.
+# own, the longer ones folded onto the next line.
 read_feed() {
   local feed
   feed=$(curl -fsS --proto '=https' --max-time 30 "$FEED" | sed -z 's/: >-\n */: /g')
@@ -112,8 +114,9 @@ EOF
     [ ! -e "$ROOT$APP.old" ] || as_root mv "$ROOT$APP.old" "$ROOT$APP"
     die "could not put the new version in place; the old one is back"
   fi
-  as_root install -m 644 "$WORK/profile" "$ROOT$PROFILE"
-  [ -n "$ROOT" ] || as_root apparmor_parser -r "$PROFILE"
+  # Without the profile the app refuses to start, so nothing runs unprotected.
+  as_root install -m 644 "$WORK/profile" "$ROOT$PROFILE" || die "could not write the AppArmor profile; run install again"
+  [ -n "$ROOT" ] || as_root apparmor_parser -r "$PROFILE" || die "could not load the AppArmor profile; run install again"
   write_entry
   # Last, so a run that stopped halfway is done again instead of called installed.
   as_root install -m 644 "$WORK/version" "$ROOT$APP/.version"
