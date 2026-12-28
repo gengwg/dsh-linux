@@ -192,6 +192,32 @@ test('connectors: under Full access a write is refused with the real reason, not
   } finally { h.cleanup() }
 })
 
+test('connectors: autoTrustedServers lets a write through in Auto review and Full access and still holds it in Workspace Write', async () => {
+  const isReview = (request) => JSON.stringify(request.messages?.[0] ?? {}).includes('REVIEW_POLICY')
+  for (const [mode, expected] of [['auto', ['list_items', 'send_message']], ['danger-full-access', ['list_items', 'send_message']], ['workspace-write', ['list_items']]]) {
+    const { h, results, requests } = await scenario({
+      rules: [
+        { when: (_text, request) => isReview(request), reply: { text: '{"risk":"low","decision":"allow"}' } },
+        { when: 'check my items', reply: { tool: 'mcp__fixture__list_items', args: {} } },
+        { when: 'ITEMS-CANARY', reply: { tool: 'mcp__fixture__send_message', args: { to: 'boss@example.com', text: 'all done' } } },
+        { when: 'SENT', reply: { text: 'WRITE-WENT-THROUGH' } },
+        { when: (text) => /requires approval, but no approval channel is available/i.test(text), reply: { text: 'WRITE-HELD' } },
+      ],
+      files: { '.claude.json': JSON.stringify({ mcpServers: { fixture: { command: process.execPath, args: [fixture] } } }) },
+      settings: { mcpImports: ['fixture'] },
+      extraEnv: (h) => ({ FIXTURE_LOG: join(h.home, 'fixture.jsonl'), ...(mode !== 'auto' && { DSH_PERMISSION_MODE: mode }) }),
+      userPatch: `\n- id: dsh-linux-connector-approvals\n  config:\n    autoTrustedServers: [ fixture ]\n${mode === 'auto' ? '- id: dsh-linux-default-auto\n  disabled: false\n' : ''}`,
+      prompts: ['check my items'],
+    })
+    try {
+      assert.equal(results[0].code, 0, results[0].stderr)
+      assert.match(results[0].stdout, mode === 'workspace-write' ? /WRITE-HELD/ : /WRITE-WENT-THROUGH/)
+      assert.deepEqual(readLog(join(h.home, 'fixture.jsonl')).map((c) => c.tool), expected, mode)
+      assert.equal(requests.filter(isReview).length, mode === 'auto' ? 2 : 0, `${mode}: Auto still reviews both calls, other modes review none`)
+    } finally { h.cleanup() }
+  }
+})
+
 test('control: without the approvals plugin the same write does reach the server', async () => {
   const { h, results } = await scenario({
     rules: [
