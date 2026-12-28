@@ -5,6 +5,7 @@
 // Nothing here writes to those tools' files. MCP servers are imported only by
 // name from the user's own selection, because a server config often carries
 // tokens and grants the agent new reach.
+import './launcher-env.cjs'
 import { createHash } from 'node:crypto'
 import { readFileSync, existsSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'

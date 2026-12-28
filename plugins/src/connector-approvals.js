@@ -3,6 +3,7 @@
 // asks first and shows what would be sent. A tool whose name does not say what
 // it does is treated as a write: mail, chat and documents are attacker-writable
 // text, so an injected instruction must not turn into an unreviewed action.
+import './launcher-env.cjs'
 import z from '@deepseek-ai/schemastery'
 import * as McpClient from '@deepseek-ai/dsh-mcp-client'
 

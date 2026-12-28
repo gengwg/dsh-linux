@@ -115,6 +115,20 @@ dsh-linux        # or "DSH for Linux" in the app grid
 
 The package installs to `/opt/dsh-linux` with its own Node, dsh and Engram, and an AppArmor profile so Chromium's sandbox works on Ubuntu 24.04+. Settings live in `~/.config/dsh-linux/settings.json`, the dsh profile in `~/.dsh/profiles/linux`, logs in `~/.local/state/dsh-linux/dsh.log`. Change keys and connectors later from the tray icon or the DSH menu.
 
+## In the official app (experimental)
+
+The bundle and plugins also load in DeepSeek's own Linux app. From a checkout, after `npm run setup`:
+
+```sh
+scripts/pack-bundle.mjs                 # prints the path of the packed bundle
+# start the official app once, quit it, then:
+dsh plugin --profile desktop add file:<that path>
+```
+
+`dsh` here is the official app's own command (**Manage dsh Command…** in its menu). Pack again for each new minor dsh release. The app then finds `engram`, `mcp-grafana`, `cursor-agent` and `claude` in `~/.local/bin` or on `PATH`, keeps keys in the keyring when one answers, and reads the same `settings.json`.
+
+Not included: first-run setup, Restart that keeps the host running, remote access, and everything that comes from the `scripts/patch-*.mjs` patches. The official app also turns Chromium's sandbox off where unprivileged user namespaces are restricted, as on Ubuntu 24.04 and later.
+
 ## Layout
 
 | Path | What it is |
