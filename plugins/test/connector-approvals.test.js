@@ -881,6 +881,40 @@ test('apply: with approval prompts off, a write is refused with the real reason'
   assert.equal(asked.kind, 'ask')
 })
 
+test('apply: autoTrustedServers skip the prompt only in Auto review and Full access', async () => {
+  let hook
+  let mode
+  const ctx = {
+    on: (event, fn) => { hook = fn },
+    tools: { guard: () => {} },
+    approval: { effectivePolicy: () => mode === 'danger-full-access' ? 'never' : 'ask' },
+    permissionPresets: { current: () => { if (mode instanceof Error) throw mode; return mode } },
+  }
+  await apply(ctx, { ...Config({}), autoTrustedServers: ['notion'], askTools: ['mcp__notion__notion-delete-pages'] })
+  const call = (name, agent = { session: { id: 's1' } }) => hook({ name, arguments: {}, agent }, () => 'next')
+  const write = 'mcp__notion__notion-update-page'
+
+  for (mode of ['auto', 'danger-full-access']) assert.equal(await call(write), 'next', mode)
+  // Read per call, so switching the mode in a live session takes effect at once.
+  for (mode of ['read-only', 'workspace-write', 'custom', undefined, new Error('no projection')]) {
+    assert.equal((await call(write)).kind, 'ask', String(mode))
+    assert.equal(await call('mcp__notion__notion-search'), 'next', 'reads still pass')
+    assert.equal(await call('mcp__memory__mem_save'), 'next', 'trustedServers pass in every mode')
+  }
+
+  mode = 'auto'
+  assert.equal((await call('mcp__gmail__send_message')).kind, 'ask', 'other servers still ask')
+  assert.equal((await call('mcp__notion__x__send_mail')).kind, 'ask', 'a spoofed server name is not trusted')
+  assert.equal((await call('mcp__notion__notion-delete-pages')).kind, 'ask', 'askTools wins')
+  assert.equal((await call(write, null)).kind, 'ask', 'no session, no trust')
+  delete ctx.permissionPresets
+  assert.equal((await call(write)).kind, 'ask', 'no mode service, no trust')
+})
+
+test('Config: autoTrustedServers is empty by default', () => {
+  assert.deepEqual(Config({}).autoTrustedServers, [])
+})
+
 // --- upstream browser-use (Playwright MCP) policy ---
 
 const browser = (tool, args = {}) => ({ name: 'mcp__playwright-mcp__' + tool, arguments: args })

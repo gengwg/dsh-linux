@@ -8,7 +8,10 @@ import z from '@deepseek-ai/schemastery'
 import * as McpClient from '@deepseek-ai/dsh-mcp-client'
 
 export const name = 'dsh-linux-connector-approvals'
-export const inject = { tools: { required: true }, approval: { required: false } }
+export const inject = { tools: { required: true }, approval: { required: false }, permissionPresets: { required: false } }
+
+// Auto review checks each call itself, and Full access refuses every ask.
+const AUTO_TRUST_MODES = new Set(['auto', 'danger-full-access'])
 
 // Reads of the bundled Grafana connector whose names the verb rule gets wrong
 // ("label" is a mail write; "analyze", "diff" and the rest are unknown verbs).
@@ -343,6 +346,8 @@ function glabArgumentsAreReads(exec, tool) {
 export const Config = z.object({
   trustedServers: z.array(z.string()).default(['memory'])
     .description('MCP server names whose tools never ask, such as the local memory store.'),
+  autoTrustedServers: z.array(z.string()).default([])
+    .description('MCP server names whose tools never ask in Auto review and Full access, and follow the normal rules in every other mode.'),
   readTools: z.array(z.string()).default([...GRAFANA_READ_TOOLS, ...GITHUB_READ_TOOLS, ...SLACK_UNSHARED_WRITE_TOOLS, ...GITLAB_READ_TOOLS, ...GLAB_READ_TOOLS])
     .description('Full tool names (mcp__server__tool) to treat as reads regardless of their name.'),
   askTools: z.array(z.string()).default([])
@@ -513,7 +518,7 @@ function decideChrome(tool, args, config) {
   return { action: 'ask' }
 }
 
-export function decide(exec, config) {
+export function decide(exec, config, mode) {
   const parsed = parseMcpName(exec.name)
   if (!parsed) return { action: 'pass' }
   if (config.chromeEnabled && matchesServer(exec.name, CHROME_SERVER)) {
@@ -532,6 +537,7 @@ export function decide(exec, config) {
   }
   if (config.trustedServers.some((server) => matchesServer(exec.name, server))) return { action: 'pass' }
   if (config.askTools.includes(exec.name)) return { action: 'ask', parsed }
+  if (AUTO_TRUST_MODES.has(mode) && config.autoTrustedServers?.some((server) => matchesServer(exec.name, server))) return { action: 'pass' }
   if (parsed.tool === LOADER) return { action: 'pass' }
   if (config.readTools.includes(exec.name)) {
     if (parsed.tool.startsWith('glab_') && !glabArgumentsAreReads(exec, parsed.tool)) return { action: 'ask', parsed }
@@ -553,6 +559,12 @@ export function preview(args, max) {
   return text.length > max ? `${text.slice(0, max)}… (${text.length - max} more characters)` : text
 }
 
+// An unknown mode is never a trusted one.
+function permissionMode(ctx, session) {
+  if (!session) return undefined
+  try { return ctx.permissionPresets?.current(session) } catch { return undefined }
+}
+
 export async function apply(ctx, config) {
   const effective = { ...config, chromeEnabled: Boolean(process.env.DSH_LINUX_CLAUDE_CHROME) }
   // Denials are enforced by a guard, which dsh checks after pre-execute policy
@@ -563,7 +575,7 @@ export async function apply(ctx, config) {
     return verdict.action === 'deny' ? verdict.reason : undefined
   })
   ctx.on('tools/pre-execute', async (exec, next) => {
-    const verdict = decide(exec, effective)
+    const verdict = decide(exec, effective, permissionMode(ctx, exec.agent?.session))
     if (verdict.action !== 'ask') return next()
     const summary = matchesServer(exec.name, CHROME_SERVER) && verdict.summary
       ? ` Actions requiring approval: ${verdict.summary}.`
