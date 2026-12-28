@@ -141,6 +141,11 @@
       name: dsh-linux-plugins/plugin-market-default
       inject: ['pluginMarket', 'profileContext']
 
+    # Close "Continued N sessions" restart reports five minutes after every session
+    # in them resumed cleanly. Idle without the optional Session auto-resume bundle.
+    - id: dsh-linux-resume-report-close
+      name: dsh-linux-plugins/resume-report-close
+
     # Keys and connector grants in the desktop keyring instead of a plaintext
     # file. Only one credentials provider may run; the file store below steps
     # aside when this one is selected.
