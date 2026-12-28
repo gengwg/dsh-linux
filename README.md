@@ -1,6 +1,6 @@
 # DSH for Linux
 
-A Linux desktop client for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (dsh). The official desktop app ships for macOS and Windows only; this runs the official dsh web app, unmodified, in a desktop window and adds the defaults that make it useful on day one.
+A Linux desktop client for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (dsh). There is now an [official Linux app](https://www.deepseek.com/harness) too, an x64 AppImage. This unofficial client is a `.deb` for Ubuntu that runs the official dsh web app, unmodified, in a desktop window and adds the defaults that make it useful on day one.
 
 Community project, MIT + NO CLAUDE licensed (MITNC-1.0), not affiliated with DeepSeek. "DeepSeek Harness" is DeepSeek's trademark; this project follows its [brand guidelines](https://github.com/deepseek-ai/deepseek-harness/blob/master/BRAND_GUIDELINES.md).
 
