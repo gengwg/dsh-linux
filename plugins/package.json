@@ -30,6 +30,7 @@
     "./official-plugins": "./src/official-plugins.js",
     "./slack-thread-fallback": "./src/slack-thread-fallback.js",
     "./prompt-suggestion": "./src/prompt-suggestion.js",
+    "./resume-report-close": "./src/resume-report-close.js",
     "./worktree-base": "./src/worktree-base.js",
     "./cursor-ask-acp": "./src/cursor-ask-acp.cjs",
     "./agent-session-import": "./src/agent-session-import/index.js",
