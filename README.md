@@ -127,7 +127,9 @@ dsh plugin --profile desktop add file:<that path>
 
 `dsh` here is the official app's own command (**Manage dsh Command…** in its menu). Pack again for each new minor dsh release. The app then finds `engram`, `mcp-grafana`, `cursor-agent` and `claude` in `~/.local/bin` or on `PATH`, keeps keys in the keyring when one answers, and reads the same `settings.json`.
 
-Not included: first-run setup, Restart that keeps the host running, remote access, and everything that comes from the `scripts/patch-*.mjs` patches. The official app also turns Chromium's sandbox off where unprivileged user namespaces are restricted, as on Ubuntu 24.04 and later.
+Not included: first-run setup, Restart that keeps the host running, remote access, and everything that comes from the `scripts/patch-*.mjs` patches. Use one app at a time: both would act on the schedules in `~/.dsh`.
+
+The AppImage turns Chromium's sandbox off where unprivileged user namespaces are restricted, as on Ubuntu 24.04 and later ([upstream report](https://github.com/deepseek-ai/deepseek-harness/discussions/16844)). `scripts/official-app.sh install` keeps it on: it checks the release against DeepSeek's published checksum, unpacks it into `/opt`, and adds an AppArmor profile for it. It asks for `sudo`. An app installed this way does not update itself, so run it again for a new release; `status` tells you when there is one and `uninstall` removes it.
 
 ## Layout
 
