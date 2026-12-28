@@ -37,6 +37,7 @@
     "./settings": "./src/settings.js",
     "./package.json": "./package.json",
     "./settings.cjs": "./src/settings.cjs",
+    "./launcher-env.cjs": "./src/launcher-env.cjs",
     "./secret-paths": "./src/secret-paths.js",
     "./secret-paths.cjs": "./src/secret-paths.cjs"
   },

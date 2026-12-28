@@ -6,6 +6,7 @@
 # Launcher environment (set by the dsh-linux shell, absent elsewhere):
 #   DSH_LINUX_ENGRAM       path of the bundled Engram binary; no memory row without it
 #   DSH_LINUX_CREDENTIALS  "keyring" when a Secret Service answered at launch
+# In the official desktop app nobody sets them; plugins/src/launcher-env.cjs does.
 
 - insert:
     # ~/.claude/CLAUDE.md as user-global instructions, the memory guide, and
@@ -119,11 +120,11 @@
     # setup for opencode and Claude Code points at, so memories cross tools.
     - id: mcp-memory
       name: '@deepseek-ai/dsh-mcp-client'
-      disabled: !!js "!process.env.DSH_LINUX_ENGRAM"
+      disabled: !!js "!process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/launcher-env.cjs').env.DSH_LINUX_ENGRAM"
       config:
         serverName: memory
         transport: stdio
-        command: !!js "process.env.DSH_LINUX_ENGRAM"
+        command: !!js "process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/launcher-env.cjs').env.DSH_LINUX_ENGRAM"
         # One server serves every workspace, so its cwd cannot name the project:
         # dsh's own notes go to a "personal" project and searches span all
         # projects (see the memory guide). Five core tools only; Engram's full
@@ -145,7 +146,7 @@
     # aside when this one is selected.
     - id: credentials-keyring
       name: dsh-linux-plugins/keyring
-      disabled: !!js "process.env.DSH_LINUX_CREDENTIALS !== 'keyring'"
+      disabled: !!js "process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/launcher-env.cjs').env.DSH_LINUX_CREDENTIALS !== 'keyring'"
 
 # Claude Code skills for compositions that do not use our presets (headless,
 # acp); the generated presets add the same root for interactive sessions.
@@ -186,7 +187,7 @@
 
 - id: credentials
   name: '@deepseek-ai/dsh-credentials-local'
-  disabled: !!js "process.env.DSH_LINUX_CREDENTIALS === 'keyring'"
+  disabled: !!js "process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/launcher-env.cjs').env.DSH_LINUX_CREDENTIALS === 'keyring'"
 
 # dsh-web-app polls every client bundle twice a second and hot-swaps a changed
 # one into the open page, for its own development rebuilds. In an installed app
@@ -205,13 +206,13 @@
 - insert:
     - id: subagent-cursor
       name: '@deepseek-ai/dsh-subagent-acp'
-      disabled: !!js "!process.env.DSH_LINUX_CURSOR_AGENT"
+      disabled: !!js "!process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/launcher-env.cjs').env.DSH_LINUX_CURSOR_AGENT"
       config:
         providerName: cursor
         command: !!js "process.execPath"
         args:
           - !!js "process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('dsh-linux-plugins/cursor-ask-acp')"
-          - !!js "process.env.DSH_LINUX_CURSOR_AGENT"
+          - !!js "process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/launcher-env.cjs').env.DSH_LINUX_CURSOR_AGENT"
         permission: reject
         env: {}
 

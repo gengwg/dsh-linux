@@ -36,10 +36,10 @@ test('Cursor provider uses Ask mode, rejects permissions and is gated by the she
   assert.equal(row.config.command.src, 'process.execPath')
   assert.equal(row.config.args.length, 2)
   assert.equal(row.config.args[0].src, "process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('dsh-linux-plugins/cursor-ask-acp')")
-  assert.equal(row.config.args[1].src, 'process.env.DSH_LINUX_CURSOR_AGENT')
+  assert.equal(row.config.args[1].src, "process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/launcher-env.cjs').env.DSH_LINUX_CURSOR_AGENT")
   assert.equal(row.config.permission, 'reject')
   assert.deepEqual(row.config.env, {})
-  assert.equal(row.disabled.src, '!process.env.DSH_LINUX_CURSOR_AGENT')
+  assert.equal(row.disabled.src, "!process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/launcher-env.cjs').env.DSH_LINUX_CURSOR_AGENT")
 })
 
 test('Build, Review and Debug expose Cursor delegation; On-call does not', () => {
