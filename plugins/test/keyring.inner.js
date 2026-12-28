@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { KeyringCredentialProvider, keyringAvailable, maskCredential } from '../src/keyring.js'
+import { KeyringCredentialProvider, keyringAvailable, maskCredential, recordKind } from '../src/keyring.js'
 import { credentialRef, credentialKey } from '@deepseek-ai/dsh-credentials'
 
 // A Context stand-in carrying only what CredentialProvider touches.
@@ -25,7 +25,7 @@ test('inner: refs, env fallback, records', async () => {
   try { p = new KeyringCredentialProvider(ctx, { bin: 'secret-tool' }) } catch (e) {
     // Service construction needs a real Context; fall back to the prototype with own fields.
     p = Object.create(KeyringCredentialProvider.prototype)
-    Object.assign(p, { ctx, config: { bin: 'secret-tool' }, locks: new Map() })
+    Object.assign(p, { ctx, config: { bin: 'secret-tool' }, locks: new Map(), recordKind: recordKind() })
     const { SecretTool } = await import('../src/keyring.js')
     p.store = new SecretTool()
   }
@@ -50,6 +50,17 @@ test('inner: refs, env fallback, records', async () => {
   assert.equal((await p.readRecord(key)).payload.access, 'b')
   assert.deepEqual((await p.listRecords()).map((r) => r.key), ['mcp-client/notion'])
   await assert.rejects(p.modifyRecord(key, async () => ({ kind: 'nope' })), /malformed/)
+
+  // The official app on the same keyring: it sees the API keys, but not our sign-ins.
+  const official = Object.create(p, { recordKind: { value: recordKind('44.0.0') } })
+  await p.set(ref, 'sk-shared-1234567890')
+  assert.equal((await official.resolve(ref)).value, 'sk-shared-1234567890')
+  await p.unset(ref)
+  assert.deepEqual(await official.listRecords(), [])
+  await official.modifyRecord(key, async (cur) => { assert.equal(cur, undefined); return { kind: 'grant', payload: { access: 'official' } } })
+  assert.equal((await p.readRecord(key)).payload.access, 'b')
+  await official.deleteRecord(key)
+  assert.equal((await p.readRecord(key)).payload.access, 'b', 'signing out there leaves us signed in')
   await assert.rejects(p.set(ref, ''), /empty/)
   await p.deleteRecord(key)
   assert.equal(await p.readRecord(key), undefined)
