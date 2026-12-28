@@ -11,6 +11,14 @@ import { APP, SecretTool } from './secret-tool.js'
 
 export { SecretTool }
 
+/**
+ * Where sign-ins are kept. Our app and the official desktop app, whose host runs
+ * on Electron, can use one keyring. They share API keys, which stay the same, but
+ * not sign-ins: those are renewed on use, so one app's renewal, or signing out of
+ * it, would end the other's.
+ */
+export const recordKind = (electron = process.versions.electron) => (electron ? 'official-app-record' : 'record')
+
 /** True when a Secret Service is reachable; used by the bundle to pick a provider. */
 export function keyringAvailable(bin = 'secret-tool') {
   const r = spawnSync(bin, ['search', 'app', `${APP}-probe`], { timeout: 5000, stdio: 'ignore' })
@@ -40,6 +48,7 @@ export class KeyringCredentialProvider extends CredentialProvider {
     this.config = config
     this.store = new SecretTool({ bin: config.bin })
     this.locks = new Map()
+    this.recordKind = recordKind()
   }
 
   async* [Service.init]() {
@@ -82,7 +91,7 @@ export class KeyringCredentialProvider extends CredentialProvider {
   }
 
   async readRecord(key) {
-    const raw = await this.store.lookup('record', key)
+    const raw = await this.store.lookup(this.recordKind, key)
     if (raw === undefined) return undefined
     try {
       const record = JSON.parse(raw)
@@ -100,7 +109,7 @@ export class KeyringCredentialProvider extends CredentialProvider {
 
   async listRecords() {
     const out = []
-    for (const name of await this.store.names('record')) {
+    for (const name of await this.store.names(this.recordKind)) {
       let key
       try { key = parseCredentialKey(name) } catch { continue }
       const record = await this.readRecord(key)
@@ -117,7 +126,7 @@ export class KeyringCredentialProvider extends CredentialProvider {
       if (!validRecord(next)) throw new TypeError(`credential record ${key} is malformed`)
       const text = JSON.stringify(next)
       if (JSON.stringify(JSON.parse(text)) !== text) throw new TypeError(`credential record ${key} does not survive a JSON round trip`)
-      await this.store.store('record', key, text)
+      await this.store.store(this.recordKind, key, text)
       return { changed: true, value: next }
     })
     if (result.changed) this.notifyRecordUpdated(key)
@@ -125,7 +134,7 @@ export class KeyringCredentialProvider extends CredentialProvider {
   }
 
   async deleteRecord(key) {
-    await this.serialize(`record:${key}`, () => this.store.clear('record', key))
+    await this.serialize(`record:${key}`, () => this.store.clear(this.recordKind, key))
     this.notifyRecordUpdated(key)
   }
 }

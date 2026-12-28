@@ -125,7 +125,7 @@ scripts/pack-bundle.mjs                 # prints the path of the packed bundle
 dsh plugin --profile desktop add file:<that path>
 ```
 
-`dsh` here is the official app's own command (**Manage dsh Command…** in its menu). Pack again for each new minor dsh release. The app then finds `engram`, `mcp-grafana`, `cursor-agent` and `claude` in `~/.local/bin` or on `PATH`, keeps keys in the keyring when one answers, and reads the same `settings.json`.
+`dsh` here is the official app's own command (**Manage dsh Command…** in its menu). Pack again for each new minor dsh release. The app then finds `engram`, `mcp-grafana`, `cursor-agent` and `claude` in `~/.local/bin` or on `PATH`, keeps keys in the keyring when one answers, and reads the same `settings.json`. API keys are shared with this client; sign-ins such as DeepSeek, Slack or Notion are not, so sign in once in each app.
 
 Not included: first-run setup, Restart that keeps the host running, remote access, and everything that comes from the `scripts/patch-*.mjs` patches. The official app also turns Chromium's sandbox off where unprivileged user namespaces are restricted, as on Ubuntu 24.04 and later.
 
