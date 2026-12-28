@@ -87,3 +87,20 @@ test('stopping the plugin cancels a pending close', async (t) => {
   t.mock.timers.tick(300_000)
   assert.deepEqual(sessionAutoResume.decisions, [])
 })
+
+test('a failed view stream cancels pending closes and says so', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const warnings = []
+  const scope = {
+    sessionAutoResume: {
+      async *watch() { yield view([resumed('a')]); throw new Error('stream broke') },
+      decide: assert.fail,
+    },
+    effect: () => {},
+    logger: { warn: (message) => warnings.push(message) },
+  }
+  apply({ inject: (_services, run) => run(scope) }, new Config({}))
+  await tick()
+  assert.equal(warnings.length, 1)
+  t.mock.timers.tick(300_000)
+})

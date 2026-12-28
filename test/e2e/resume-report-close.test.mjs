@@ -8,12 +8,15 @@ import { BUNDLES, skip, appCommand, makeHome, mockProviderPatch } from '../suppo
 import { fakeZenity, openWorkspace, sendMessage } from '../support/app-ui.mjs'
 
 const AUTO_RESUME = '@deepseek-ai/dsh-session-auto-resume'
+// Long enough for the reports to outlast the window's start.
+const CLOSE_AFTER_MS = 30_000
 
 async function until(done, what, timeoutMs = 15_000) {
   const end = Date.now() + timeoutMs
   for (;;) {
-    try { if (done()) return } catch {} // read in the middle of a write
-    assert.ok(Date.now() < end, `timed out waiting for ${what}`)
+    let last
+    try { if (done()) return } catch (error) { last = error } // read in the middle of a write
+    if (Date.now() >= end) throw new Error(`timed out waiting for ${what}`, { cause: last })
     await new Promise((resolve) => setTimeout(resolve, 100))
   }
 }
@@ -43,14 +46,13 @@ test('app: clean restart reports close by themselves and a failed one stays', { 
     { when: 'start the long task', reply: () => { started = true; return { until: () => false } } },
   ] })
   // The first run stops before it settles, which upstream answers by asking; resume instead.
-  // The reports must outlast the window's start, so the wait is 30 seconds here.
   const h = makeHome({ bundles: [...BUNDLES, AUTO_RESUME], files: { 'proj/README.md': 'hello\n' }, patch: `${mockProviderPatch(llm.url)}
 - id: session-auto-resume
   config:
     unsettledPolicy: resume
 - id: dsh-linux-resume-report-close
   config:
-    closeAfterMs: 30000
+    closeAfterMs: ${CLOSE_AFTER_MS}
 ` })
   h.markSetupDone()
   const store = join(h.dshHome, 'storages/session_auto_resume.json')
@@ -77,7 +79,7 @@ test('app: clean restart reports close by themselves and a failed one stays', { 
     page = await app.attach((url) => url.startsWith('http://127.0.0.1'))
     await page.waitFor(`['OLD-CLEAN', 'OLD-FAILED', 'Continued 1 session'].every((text) => document.body.innerText.includes(text))`, { what: 'every report on the card' })
     await until(() => Object.values(tables().runs).some((run) => run.items.some((item) => item.sessionId === sessionId && item.status === 'resumed')), 'the interrupted session to resume')
-    await page.waitFor(`!document.body.innerText.includes('OLD-CLEAN') && !document.body.innerText.includes('Continued 1 session')`, { what: 'the clean reports to close', timeoutMs: 60_000 })
+    await page.waitFor(`!document.body.innerText.includes('OLD-CLEAN') && !document.body.innerText.includes('Continued 1 session')`, { what: 'the clean reports to close', timeoutMs: CLOSE_AFTER_MS + 30_000 })
     assert.match(await page.evaluate('document.body.innerText'), /OLD-FAILED/)
     // Gone from storage too, so a restart cannot bring them back.
     await until(() => Object.keys(tables().runs).join() === 'old-failed', 'the closed reports to leave storage')

@@ -7,6 +7,7 @@ import z from '@deepseek-ai/schemastery'
 export const name = 'dsh-linux-resume-report-close'
 
 export const Config = z.object({
+  // The maximum is the longest a Node timer takes; longer ones fire at once.
   closeAfterMs: z.number().step(1).min(0).max(2_147_483_647).default(300_000),
 })
 
@@ -40,13 +41,17 @@ function closeReports(ctx, { closeAfterMs }) {
       timers.set(key, setTimeout(() => { service.decide(reports.get(key)) }, closeAfterMs))
     }
   }
+  const cancel = () => { for (const timer of timers.values()) clearTimeout(timer) }
   ctx.effect(() => () => {
     stop.abort()
-    for (const timer of timers.values()) clearTimeout(timer)
+    cancel()
   })
   void (async () => {
     for await (const view of service.watch(stop.signal)) update(view)
-  })().catch((error) => { ctx.logger.warn(`${name}: reports stay open until closed by hand`, error) })
+  })().catch((error) => {
+    cancel()
+    ctx.logger.warn(`${name}: reports stay open until closed by hand`, error)
+  })
 }
 
 export function apply(ctx, config) {
