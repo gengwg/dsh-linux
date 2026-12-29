@@ -7,12 +7,13 @@ import { chmodSync, cpSync, existsSync, mkdtempSync, mkdirSync, readdirSync, rea
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { COPY_SKIP } from '../copy-skip.mjs'
 
 const repo = resolve(import.meta.dirname, '../..')
 const pinned = JSON.parse(readFileSync(join(repo, 'runtime/package.json'), 'utf8')).dependencies['@deepseek-ai/dsh']
 
 function copySource(tree) {
-  cpSync(repo, tree, { recursive: true, filter: (src) => !['node_modules', 'vendor', 'dist', '.git', '.cache', 'tmp'].includes(src.split('/').pop()) || src === repo })
+  cpSync(repo, tree, { recursive: true, filter: (src) => !COPY_SKIP.includes(src.split('/').pop()) || src === repo })
   symlinkSync(resolve(repo, 'vendor'), join(tree, 'vendor'), 'dir')
 }
 
@@ -52,7 +53,9 @@ test('disposable scratch under tmp/ and .cache/ does not break the source copy',
       mkdirSync(dir, { recursive: true })
       writeFileSync(join(dir, 'scratch.txt'), 'scratch\n')
       const sock = join(dir, 'agent.sock')
-      const holder = spawn(process.execPath, ['-e', `require('node:net').createServer().listen(${JSON.stringify(sock)}); setInterval(() => {}, 1e6)`], { stdio: 'ignore' })
+      // Listen on a relative name from the scratch directory so a long checkout
+      // path cannot exceed the Unix-socket path limit.
+      const holder = spawn(process.execPath, ['-e', "require('node:net').createServer().listen('agent.sock'); setInterval(() => {}, 1e6)"], { cwd: dir, stdio: 'ignore' })
       holders.push(holder)
       for (let i = 0; i < 200 && !existsSync(sock); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25)
       assert.ok(existsSync(sock), 'could not create the scratch socket')
