@@ -7,13 +7,13 @@ import { chmodSync, cpSync, existsSync, mkdtempSync, mkdirSync, readdirSync, rea
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { COPY_SKIP } from '../copy-skip.mjs'
+import { copySkipped } from '../copy-skip.mjs'
 
 const repo = resolve(import.meta.dirname, '../..')
 const pinned = JSON.parse(readFileSync(join(repo, 'runtime/package.json'), 'utf8')).dependencies['@deepseek-ai/dsh']
 
 function copySource(tree) {
-  cpSync(repo, tree, { recursive: true, filter: (src) => !COPY_SKIP.includes(src.split('/').pop()) || src === repo })
+  cpSync(repo, tree, { recursive: true, filter: (src) => !copySkipped(repo, src) || src === repo })
   symlinkSync(resolve(repo, 'vendor'), join(tree, 'vendor'), 'dir')
 }
 
@@ -39,6 +39,14 @@ test('an incompatible curated plugin is reported and not offered', () => {
   assert.deepEqual(report.offered, [])
   // Nothing compatible was offered, so nothing enters the generated index.
   assert.deepEqual(report.pluginIndex, [])
+})
+
+test('copySkipped excludes only scratch directories at the repo root', () => {
+  for (const dir of ['tmp', '.cache']) {
+    assert.equal(copySkipped(repo, join(repo, dir, 'agent.sock')), true)
+    assert.equal(copySkipped(repo, join(repo, 'nested', dir, 'keep.txt')), false)
+  }
+  assert.equal(copySkipped(repo, join(repo, 'nested', 'node_modules')), true)
 })
 
 test('disposable scratch under tmp/ and .cache/ does not break the source copy', () => {
