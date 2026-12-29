@@ -1731,12 +1731,13 @@ window.__ModuleLoader__.load({
         // Fail closed until the host reports the saved setting; the shell's
         // window.__dshLinuxTypeToFocus still overrides this while it is set.
         typeToFocus.setEnabled(false)
+        let typeToFocusDisposed = false
         window.addEventListener?.('keydown', typeToFocus.handle, true)
         void Promise.resolve()
           .then(() => fetchDsh(TYPE_TO_FOCUS_SETTINGS_PATH))
           .then((response) => (response?.ok ? response.json() : null))
           .then((value) => {
-            if (typeof value?.typeToFocus === 'boolean') typeToFocus.setEnabled(value.typeToFocus)
+            if (!typeToFocusDisposed && typeof value?.typeToFocus === 'boolean') typeToFocus.setEnabled(value.typeToFocus)
           })
           .catch((error) => console.warn('dsh-linux: unable to load type-to-focus setting', error))
         // Fail closed until the initial settings read resolves; the settings row
@@ -1881,6 +1882,7 @@ window.__ModuleLoader__.load({
         }).catch(() => {})
         return () => {
           disposed = true
+          typeToFocusDisposed = true
           window.removeEventListener?.('keydown', typeToFocus.handle, true)
           messageActions.remove()
           modelFavoritesStyle.remove()

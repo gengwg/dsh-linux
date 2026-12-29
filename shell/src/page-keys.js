@@ -11,9 +11,9 @@
 // shortcut service sees it. A custom binding in Settings changes the button's
 // aria-keyshortcuts and is left to the shortcut service.
 //
-// Type-to-focus lives in the dsh-linux client bundle so the official desktop
-// app gets it too. The shell still sets window.__dshLinuxTypeToFocus for the
-// DSH and tray menu switch.
+// Type-to-focus and paste-to-composer (Ctrl+V, Ctrl+Shift+V) live in the
+// dsh-linux client bundle so the official desktop app gets them too. The shell
+// still sets window.__dshLinuxTypeToFocus for the DSH and tray menu switch.
 export const installPageKeysScript = `(() => {
   if (window.__dshLinuxPageKeys) return
   window.__dshLinuxPageKeys = true
