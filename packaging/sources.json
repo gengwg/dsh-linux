@@ -20,16 +20,16 @@
     "why": "Default long-term memory. MIT, single binary, no LLM or network needed; one of the three reference memory servers in dsh's own guide (docs/user/guide/mcp-memory.md).",
     "owner": "Gentleman-Programming/engram (community project, not DeepSeek)",
     "license": "MIT",
-    "version": "3.8.0",
+    "version": "3.9.0",
     "urls": {
-      "x64": "https://github.com/Gentleman-Programming/engram/releases/download/v3.8.0/engram_3.8.0_linux_amd64.tar.gz",
-      "arm64": "https://github.com/Gentleman-Programming/engram/releases/download/v3.8.0/engram_3.8.0_linux_arm64.tar.gz"
+      "x64": "https://github.com/Gentleman-Programming/engram/releases/download/v3.9.0/engram_3.9.0_linux_amd64.tar.gz",
+      "arm64": "https://github.com/Gentleman-Programming/engram/releases/download/v3.9.0/engram_3.9.0_linux_arm64.tar.gz"
     },
     "sha256": {
-      "x64": "e2150199005ebb5b8177eae293497f5e9e798891b31e1a10d1ac5c68e0a57738",
-      "arm64": "adb1ddc2d89e02d15df55618f40f44cc1d919614ce9b06f0db2194afbff6230a"
+      "x64": "aaea383d0c99e7c134718c79326c748891672d1387b6e42c1e429ed00aa3eb98",
+      "arm64": "dd22b881e94f06285081b69ee9ea4d9f3a4655d23353b3879de614cbf1b2c68a"
     },
-    "checksumSource": "https://github.com/Gentleman-Programming/engram/releases/download/v3.8.0/checksums.txt",
+    "checksumSource": "https://github.com/Gentleman-Programming/engram/releases/download/v3.9.0/checksums.txt",
     "binary": "engram"
   },
   "pnpm": {
