@@ -6,13 +6,13 @@ import assert from 'node:assert/strict'
 import { chmodSync, cpSync, existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFileSync, rmSync, symlinkSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 
 const repo = resolve(import.meta.dirname, '../..')
 const pinned = JSON.parse(readFileSync(join(repo, 'runtime/package.json'), 'utf8')).dependencies['@deepseek-ai/dsh']
 
 function copySource(tree) {
-  cpSync(repo, tree, { recursive: true, filter: (src) => !['node_modules', 'vendor', 'dist', '.git', '.cache'].includes(src.split('/').pop()) || src === repo })
+  cpSync(repo, tree, { recursive: true, filter: (src) => !['node_modules', 'vendor', 'dist', '.git', '.cache', 'tmp'].includes(src.split('/').pop()) || src === repo })
   symlinkSync(resolve(repo, 'vendor'), join(tree, 'vendor'), 'dir')
 }
 
@@ -38,6 +38,33 @@ test('an incompatible curated plugin is reported and not offered', () => {
   assert.deepEqual(report.offered, [])
   // Nothing compatible was offered, so nothing enters the generated index.
   assert.deepEqual(report.pluginIndex, [])
+})
+
+test('disposable scratch under tmp/ and .cache/ does not break the source copy', () => {
+  // Agents keep scratch sockets under the checkout's tmp/ and .cache/; the
+  // recursive copy must leave both out instead of failing on them.
+  const parents = ['tmp', '.cache'].map((dir) => join(repo, dir))
+  const existed = parents.map((dir) => existsSync(dir))
+  const scratch = parents.map((dir) => join(dir, `.pipeline-copy-${process.pid}`))
+  const holders = []
+  try {
+    for (const dir of scratch) {
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(join(dir, 'scratch.txt'), 'scratch\n')
+      const sock = join(dir, 'agent.sock')
+      const holder = spawn(process.execPath, ['-e', `require('node:net').createServer().listen(${JSON.stringify(sock)}); setInterval(() => {}, 1e6)`], { stdio: 'ignore' })
+      holders.push(holder)
+      for (let i = 0; i < 200 && !existsSync(sock); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25)
+      assert.ok(existsSync(sock), 'could not create the scratch socket')
+    }
+    const { code, report, out } = runPipeline(false)
+    assert.equal(code, 0, out.slice(-1500))
+    assert.equal(report.ok, true)
+  } finally {
+    for (const holder of holders) holder.kill('SIGTERM')
+    for (const dir of scratch) rmSync(dir, { recursive: true, force: true })
+    parents.forEach((dir, i) => { if (!existed[i] && existsSync(dir) && readdirSync(dir).length === 0) rmSync(dir, { recursive: true, force: true }) })
+  }
 })
 
 test('a required curated plugin that is incompatible fails the run', () => {

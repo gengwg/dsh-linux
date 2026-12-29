@@ -160,7 +160,7 @@ report.npm = npmVersion
 // 1. Scratch copy of the repo with the candidate pinned.
 const work = mkdtempSync(join(homedir(), '.cache', `dsh-linux-pipeline-${candidate}-`))
 report.workDir = work
-const skip = new Set(['node_modules', 'dist', 'vendor', '.git'])
+const skip = new Set(['node_modules', 'dist', 'vendor', '.git', '.cache', 'tmp'])
 cpSync(repo, work, { recursive: true, filter: (src) => !skip.has(src.split('/').pop()) || src === repo })
 symlinkSync(join(repo, 'vendor'), join(work, 'vendor'))
 if (existsSync(join(repo, 'shell/node_modules'))) symlinkSync(join(repo, 'shell/node_modules'), join(work, 'shell/node_modules'))
