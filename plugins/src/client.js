@@ -1675,8 +1675,10 @@ window.__ModuleLoader__.load({
     // Mirrors isMcpTool in plugins/src/session-allow.js; the browser bundle
     // cannot import the host module.
     const isMcpToolName = (toolName) => toolName.startsWith('mcp__')
+    // Mirrors ONE_SHOT_TOOLS in plugins/src/session-allow.js.
+    const oneShotTool = (toolName) => ['github_push', 'github_create_pull_request'].includes(toolName)
     const canRememberApproval = (toolName, reason, callId) =>
-      isMcpToolName(toolName) || (reason.trim() !== '' && callId !== undefined)
+      !oneShotTool(toolName) && (isMcpToolName(toolName) || (reason.trim() !== '' && callId !== undefined))
     const rememberDescriptionKey = (toolName, failed) => failed
       ? 'remember.failed'
       : (isMcpToolName(toolName) ? 'remember.tool' : 'remember.call')

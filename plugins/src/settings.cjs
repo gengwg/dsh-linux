@@ -517,4 +517,12 @@ function browserUseConfig(env = process.env) {
   return config
 }
 
-module.exports = { grafanaUrl, isHostName, oncallSettings, nocaSettings, nocaConfig, PROVIDERS, DEFAULT_MODEL, detectProvider, settingsPath, readSettings, writeSettings, DEFAULT_TYPE_TO_FOCUS_SETTINGS, typeToFocusSettings, writeTypeToFocusSettings, ollamaRoute, llmProviders, defaultModel, DEFAULT_COMPACTION_SETTINGS, compactionSettings, compactionSettingsStatus, validateCompactionSettings, writeCompactionSettings, CompactionSettingsValidationError, DEFAULT_PROMPT_SUGGESTION_SETTINGS, promptSuggestionSettings, promptSuggestionSettingsStatus, validatePromptSuggestionSettings, writePromptSuggestionSettings, PromptSuggestionSettingsValidationError, DEFAULT_MODEL_FAVORITES_SETTINGS, MODEL_FAVORITE_LIMIT, modelFavoritesSettingsStatus, validateModelFavoritesSettings, writeModelFavoritesSettings, ModelFavoritesSettingsValidationError, browserUseEnabled, browserUseConfig, acquireSettingsLock }
+// The optional SSH agent used only by the fixed GitHub handoff operations.
+// No executable, credential or arbitrary environment can be configured here.
+function githubHandoffConfig(env = process.env) {
+  const github = readSettings(env).github
+  const value = github && typeof github === 'object' && !Array.isArray(github) ? github.sshAuthSock : ''
+  return { sshAuthSock: typeof value === 'string' && isAbsolute(value) && !value.includes('\0') ? value : '' }
+}
+
+module.exports = { grafanaUrl, isHostName, oncallSettings, nocaSettings, nocaConfig, PROVIDERS, DEFAULT_MODEL, detectProvider, settingsPath, readSettings, writeSettings, DEFAULT_TYPE_TO_FOCUS_SETTINGS, typeToFocusSettings, writeTypeToFocusSettings, ollamaRoute, llmProviders, defaultModel, DEFAULT_COMPACTION_SETTINGS, compactionSettings, compactionSettingsStatus, validateCompactionSettings, writeCompactionSettings, CompactionSettingsValidationError, DEFAULT_PROMPT_SUGGESTION_SETTINGS, promptSuggestionSettings, promptSuggestionSettingsStatus, validatePromptSuggestionSettings, writePromptSuggestionSettings, PromptSuggestionSettingsValidationError, DEFAULT_MODEL_FAVORITES_SETTINGS, MODEL_FAVORITE_LIMIT, modelFavoritesSettingsStatus, validateModelFavoritesSettings, writeModelFavoritesSettings, ModelFavoritesSettingsValidationError, browserUseEnabled, browserUseConfig, githubHandoffConfig, acquireSettingsLock }

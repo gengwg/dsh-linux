@@ -16,9 +16,14 @@ export const MCP_TOOL_PREFIX = 'mcp__'
 
 const text = (error) => error instanceof Error ? error.message : String(error)
 const isMcpTool = (toolName) => toolName.startsWith(MCP_TOOL_PREFIX)
+// These Host-side GitHub mutations always need a fresh, visible approval.
+// Mirrored in client.js, which cannot import this Host module.
+const ONE_SHOT_TOOLS = new Set(['github_push', 'github_create_pull_request'])
+const rememberableTool = (toolName) => !ONE_SHOT_TOOLS.has(toolName)
 
 /** Key one decision: a connector tool by name, any other tool by ask reason and call. No call, no key. */
 export function grantKey(toolName, reason, call) {
+  if (!rememberableTool(toolName)) return undefined
   if (isMcpTool(toolName)) return `tool:${toolName}`
   return call && `call:${JSON.stringify([toolName, reason, call])}`
 }
@@ -62,6 +67,7 @@ export function createSessionAllowStore() {
     remember(session, toolName, reason, decision, call) {
       const entry = entryOf(session)
       const key = grantKey(toolName, reason, call)
+      if (key === undefined) return
       entry.allow.delete(key)
       entry.deny.delete(key)
       ;(decision === 'allow' ? entry.allow : entry.deny).add(key)
@@ -90,6 +96,7 @@ function parseInput(value) {
   if (typeof toolName !== 'string' || toolName.length === 0 || toolName.length > 300 || toolName.includes('\u0000')) {
     throw new HttpError(400, 'toolName must be a non-empty string')
   }
+  if (!rememberableTool(toolName)) throw new HttpError(400, 'this tool requires a fresh approval every time')
   if (typeof reason !== 'string' || reason.length > 10_000) throw new HttpError(400, 'reason must be a string')
   if (!isMcpTool(toolName) && reason.trim() === '') {
     throw new HttpError(400, 'reason is required to remember a non-MCP approval')
