@@ -31,9 +31,14 @@ async function setInput(page, label, value) {
   assert.equal(await page.evaluate(expression), true, `${label} should accept ${value}`)
 }
 
+const sendReady = `[...document.querySelectorAll('button')].some((button) => !button.disabled && (button.getAttribute('aria-label') || button.innerText).includes(${JSON.stringify(COMPACTION_UI.send)}))`
+
 async function send(page, prompt, reply) {
   await page.waitFor('!!document.querySelector("[contenteditable=true]")', { what: 'the composer before sending', timeoutMs: 90_000 })
   await page.typeInto('[contenteditable=true]', prompt)
+  // While a turn is running the composer labels its action Queue message or
+  // Steer message; submit only once the idle Send message action is back.
+  await page.waitFor(sendReady, { what: 'the idle Send message action' })
   assert.ok(await page.evaluate(clickExpr(COMPACTION_UI.send)))
   await page.waitFor(`document.body.innerText.includes(${JSON.stringify(reply)})`, { what: reply })
 }

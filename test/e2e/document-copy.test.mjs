@@ -100,7 +100,9 @@ test('app: rendered Markdown copies exact source without changing other viewers'
     assert.ok(await page.evaluate(`[...document.querySelectorAll('button')].some((button) => button.getAttribute('aria-label') === 'Copy')`))
     assert.equal(await page.evaluate(`!!document.querySelector('button[aria-label="Copy Markdown source"]')`), false)
 
+    const sendReady = `[...document.querySelectorAll('button')].some((button) => !button.disabled && (button.getAttribute('aria-label') || button.innerText).includes('Send message'))`
     await page.typeInto('[contenteditable=true]', 'show the large file')
+    await page.waitFor(sendReady, { what: 'the idle Send message action before the second send' })
     assert.ok(await page.evaluate(clickExpr('Send message')))
     await page.waitFor(`!!${largeLink}`, { what: 'the large file link' })
     assert.ok(await page.evaluate(`(() => { const link = ${largeLink}; if (!link) return false; link.click(); return true })()`))
