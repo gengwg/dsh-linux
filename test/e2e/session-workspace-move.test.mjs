@@ -117,7 +117,7 @@ test('app: drag reorders a Session and moves it plus future tool access to anoth
     app = await launchApp({ env, command: appCommand })
     page = await app.attach(url => url.startsWith('http://127.0.0.1'))
     await page.send('Runtime.enable')
-    await page.waitFor('!!document.body', { what: 'the restarted page body' })
+    await openWorkspace(page)
     await page.waitFor(`(() => { const keys = JSON.parse(${sessionRows('proj')}); return ${JSON.stringify(beforeRestart)}.every(id => keys.includes(id)) })()`, { what: 'both restored Session rows in proj' })
     const afterRestart = await page.evaluate(`[...document.querySelectorAll('[data-row-key^="session:"]')].map(row => row.getAttribute('data-row-key'))`)
     for (const id of beforeRestart) assert.ok(afterRestart.includes(id), `Session ${id} must remain after restart`)
