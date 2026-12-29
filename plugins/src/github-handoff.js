@@ -101,17 +101,30 @@ export function pullRequestArgv(args) {
 }
 
 function hostEnv(config) {
-  const env = {
-    ...(config.env ?? process.env),
+  const inherited = config.env ?? process.env
+  const allowed = new Set([
+    'PATH', 'HOME', 'USER', 'LOGNAME', 'LANG', 'LC_ALL', 'TERM', 'TMPDIR',
+    'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS',
+    'GH_CONFIG_DIR', 'SSH_AUTH_SOCK',
+  ])
+  // Do not inherit Git routing, arbitrary config or token variables. The fixture
+  // prefixes exist only when a trusted test caller injects config.env directly.
+  const env = Object.fromEntries(Object.entries(inherited).filter(([key]) => allowed.has(key)
+    || (config.env && /^(?:FAKE_|HANDOFF_)/.test(key))))
+  Object.assign(env, {
     NO_COLOR: '1',
     GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1',
     GIT_PAGER: 'cat', GIT_TERMINAL_PROMPT: '0',
     GIT_SSH_COMMAND: 'ssh -o BatchMode=yes -o ConnectTimeout=10',
     SSH_ASKPASS_REQUIRE: 'never',
     GH_PAGER: 'cat', GH_PROMPT_DISABLED: '1', GH_HOST: 'github.com',
+  })
+  if (config.sshAuthSock) {
+    let stat
+    try { stat = statSync(config.sshAuthSock) } catch { throw new Error('configured SSH agent socket is not accessible') }
+    if (!stat.isSocket() || stat.uid !== process.getuid()) throw new Error('configured SSH agent must be a socket owned by the current user')
+    env.SSH_AUTH_SOCK = config.sshAuthSock
   }
-  // Host configuration may intentionally select an agent; model arguments may not.
-  if (config.sshAuthSock) env.SSH_AUTH_SOCK = config.sshAuthSock
   return env
 }
 

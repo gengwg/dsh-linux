@@ -63,8 +63,11 @@ Add `dsh-linux-plugins/github-handoff`, mounted by the default bundle.
   remembered session approvals and the remember checkbox. Full access and
   delegated agents, which cannot prompt, get an explanatory refusal.
 - `settings.json` may set `github.sshAuthSock` for a nonstandard agent socket;
-  otherwise the Host environment is inherited. No tool argument can set the
-  environment or executable.
+  otherwise the Host environment is inherited. The custom path must be an
+  existing socket owned by the current user. Child processes use an explicit
+  environment allowlist, so inherited Git routing/config and token variables
+  cannot redirect the operation. No tool argument can set the environment or
+  executable.
 
 ## Trust boundaries and abuse cases
 

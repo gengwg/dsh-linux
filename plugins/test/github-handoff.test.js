@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -35,7 +36,7 @@ const args = process.argv.slice(2)
 const changedOrigin = ${JSON.stringify(join(f.dir, 'changed-origin'))}
 const frozenConfig = args.includes('push') && args.includes('--git-dir') ? fs.readFileSync(args[args.indexOf('--git-dir') + 1] + '/config', 'utf8') : undefined
 const configuredOrigin = args.includes('push') && fs.existsSync(changedOrigin) ? fs.readFileSync(changedOrigin, 'utf8') : undefined
-fs.appendFileSync(${JSON.stringify(f.log)}, JSON.stringify({ program: 'git', args, ssh: process.env.GIT_SSH_COMMAND, sock: process.env.SSH_AUTH_SOCK, terminal: process.env.GIT_TERMINAL_PROMPT, configuredOrigin, frozenConfig }) + '\\n')
+fs.appendFileSync(${JSON.stringify(f.log)}, JSON.stringify({ program: 'git', args, ssh: process.env.GIT_SSH_COMMAND, sock: process.env.SSH_AUTH_SOCK, terminal: process.env.GIT_TERMINAL_PROMPT, configuredOrigin, frozenConfig, routing: { gitDir: process.env.GIT_DIR, objects: process.env.GIT_OBJECT_DIRECTORY, alternates: process.env.GIT_ALTERNATE_OBJECT_DIRECTORIES, config: process.env.GIT_CONFIG_PARAMETERS, ghToken: process.env.GH_TOKEN, githubToken: process.env.GITHUB_TOKEN } }) + '\\n')
 if (args.includes('--show-toplevel')) console.log(process.env.FAKE_ROOT)
 else if (args.includes('--show-object-format')) console.log('sha1')
 else if (args.includes('--git-common-dir')) console.log(process.env.FAKE_COMMON_DIR)
@@ -62,7 +63,8 @@ const fs = require('node:fs')
 const args = process.argv.slice(2)
 fs.appendFileSync(${JSON.stringify(f.log)}, JSON.stringify({ program: 'gh', args, host: process.env.GH_HOST, prompt: process.env.GH_PROMPT_DISABLED }) + '\\n')
 const endpoint = args.find((arg) => arg.startsWith('repos/'))
-const projection = args[args.indexOf('--jq') + 1]
+const jqAt = args.indexOf('--jq')
+const projection = jqAt === -1 ? undefined : args[jqAt + 1]
 const body = endpoint?.includes('/pulls/')
   ? { head: { sha: process.env.FAKE_PR_COMMIT || process.env.FAKE_REMOTE_COMMIT } }
   : endpoint?.includes('/branches/')
@@ -170,10 +172,47 @@ test('push verifies canonical root, current branch, HEAD and effective push URL 
 
 test('a settings socket overrides the inherited agent without becoming a tool argument', async () => {
   const f = fixture()
+  const socket = join(f.dir, 'agent.sock')
+  const server = createServer()
+  await new Promise((resolve) => server.listen(socket, resolve))
   try {
     const env = fakePushPrograms(f)
-    await executePush(pushArgs(f.root), { ...config({ ...env, SSH_AUTH_SOCK: '/host/agent.sock' }), sshAuthSock: '/tmp/custom-agent.sock' })
-    assert.equal(calls(f, 'git').find((call) => call.args.includes('push')).sock, '/tmp/custom-agent.sock')
+    await executePush(pushArgs(f.root), { ...config({ ...env, SSH_AUTH_SOCK: '/host/agent.sock' }), sshAuthSock: socket })
+    assert.equal(calls(f, 'git').find((call) => call.args.includes('push')).sock, socket)
+  } finally {
+    await new Promise((resolve) => server.close(resolve))
+    f.cleanup()
+  }
+})
+
+test('a missing or non-socket custom agent is refused before any command', async () => {
+  for (const name of ['missing.sock', 'plain-file']) {
+    const f = fixture()
+    const path = join(f.dir, name)
+    try {
+      if (path.endsWith('plain-file')) writeFileSync(path, 'not a socket')
+      const env = fakePushPrograms(f)
+      await assert.rejects(() => executePush(pushArgs(f.root), { ...config(env), sshAuthSock: path }), /socket|agent/)
+      assert.deepEqual(calls(f, 'git'), [])
+    } finally { f.cleanup() }
+  }
+})
+
+test('inherited Git routing and token variables cannot reach git or gh', async () => {
+  const f = fixture()
+  try {
+    const env = {
+      ...fakePushPrograms(f),
+      GIT_DIR: '/tmp/redirected',
+      GIT_OBJECT_DIRECTORY: '/tmp/objects',
+      GIT_ALTERNATE_OBJECT_DIRECTORIES: '/tmp/alternates',
+      GIT_CONFIG_PARAMETERS: "'core.sshCommand=evil'",
+      GH_TOKEN: 'should-not-forward',
+      GITHUB_TOKEN: 'should-not-forward',
+    }
+    await executePush(pushArgs(f.root), config(env))
+    const push = calls(f, 'git').find((call) => call.args.includes('push'))
+    assert.deepEqual(push.routing, {})
   } finally { f.cleanup() }
 })
 
