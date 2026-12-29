@@ -20,6 +20,7 @@ import { dropFollowed } from './lock.mjs'
 import { e2eCheck, e2eSuites } from './e2e-suites.mjs'
 import { curatedSource, generatePluginIndex } from './plugin-index.mjs'
 import { auditSignatures } from './registry-retry.mjs'
+import { COPY_SKIP } from './copy-skip.mjs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
@@ -160,7 +161,7 @@ report.npm = npmVersion
 // 1. Scratch copy of the repo with the candidate pinned.
 const work = mkdtempSync(join(homedir(), '.cache', `dsh-linux-pipeline-${candidate}-`))
 report.workDir = work
-const skip = new Set(['node_modules', 'dist', 'vendor', '.git'])
+const skip = new Set(COPY_SKIP)
 cpSync(repo, work, { recursive: true, filter: (src) => !skip.has(src.split('/').pop()) || src === repo })
 symlinkSync(join(repo, 'vendor'), join(work, 'vendor'))
 if (existsSync(join(repo, 'shell/node_modules'))) symlinkSync(join(repo, 'shell/node_modules'), join(work, 'shell/node_modules'))
