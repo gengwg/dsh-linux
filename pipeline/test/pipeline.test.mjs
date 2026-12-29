@@ -3,7 +3,7 @@
 // Runs the pipeline in --only-compat mode against the currently pinned dsh.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { chmodSync, cpSync, existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFileSync, rmSync, symlinkSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFileSync, rmdirSync, rmSync, symlinkSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
@@ -63,7 +63,10 @@ test('disposable scratch under tmp/ and .cache/ does not break the source copy',
   } finally {
     for (const holder of holders) holder.kill('SIGTERM')
     for (const dir of scratch) rmSync(dir, { recursive: true, force: true })
-    parents.forEach((dir, i) => { if (!existed[i] && existsSync(dir) && readdirSync(dir).length === 0) rmSync(dir, { recursive: true, force: true }) })
+    parents.forEach((dir, i) => {
+      if (existed[i]) return
+      try { rmdirSync(dir) } catch (error) { if (error.code !== 'ENOENT' && error.code !== 'ENOTEMPTY') throw error }
+    })
   }
 })
 
