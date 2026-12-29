@@ -42,6 +42,7 @@ test('an incompatible curated plugin is reported and not offered', () => {
 })
 
 test('copySkipped excludes only scratch directories at the repo root', () => {
+  assert.equal(copySkipped('/example/dist', '/example/dist'), false)
   for (const dir of ['tmp', '.cache']) {
     assert.equal(copySkipped(repo, join(repo, dir, 'agent.sock')), true)
     assert.equal(copySkipped(repo, join(repo, 'nested', dir, 'keep.txt')), false)
