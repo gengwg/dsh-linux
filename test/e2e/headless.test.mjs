@@ -21,6 +21,19 @@ const HANDOFF_SHA = '0123456789abcdef0123456789abcdef01234567'
 const handoffPush = (cwd) => ({ cwd, repository: 'owner/repo', branch: 'docs/handoff', commit: HANDOFF_SHA })
 const handoffPr = () => ({ repository: 'owner/repo', base: 'main', head: 'docs/handoff', commit: HANDOFF_SHA, title: 'Add handoff', body: 'Complete PR body' })
 
+function unexpectedHandoffProcesses(log) {
+  return readLog(log).filter((call) => {
+    if (call.program !== 'git') return true
+    const args = call.args
+    return ![
+      ['rev-parse', '--git-dir'],
+      ['rev-parse', '--git-common-dir'],
+      ['remote', '-v'],
+      ['config', '--get-regexp', '^remote\\..*\\.glab-resolved(-base|-head)?$'],
+    ].some((probe) => args.length === probe.length && args.every((arg, index) => arg === probe[index]))
+  })
+}
+
 function fakeHandoffPrograms(home) {
   const dir = join(home, 'fake-github-bin')
   const log = join(home, 'github-handoff.jsonl')
@@ -172,8 +185,7 @@ test('github handoff: both tools are composed and fail closed without an approva
       assert.ok(tools.includes('github_push'))
       assert.ok(tools.includes('github_create_pull_request'))
     }
-    const mutations = readLog(bin.log).filter((call) => (call.program === 'git' && call.args.includes('push')) || (call.program === 'gh' && call.args[0] === 'pr'))
-    assert.deepEqual(mutations, [], 'neither unapproved operation may reach git push or gh pr create')
+    assert.deepEqual(unexpectedHandoffProcesses(bin.log), [], 'only the forge’s known read-only Git probes may run before approval')
   } finally { h.cleanup() }
 })
 
@@ -230,7 +242,7 @@ test('github handoff: a rejected approval never executes', async () => {
   try {
     assert.equal(results[0].code, 0, results[0].stderr)
     assert.match(results[0].stdout, /HANDOFF-REJECTED/)
-    assert.deepEqual(readLog(bin.log).filter((call) => call.program === 'git' && call.args.includes('push')), [])
+    assert.deepEqual(unexpectedHandoffProcesses(bin.log), [], 'a rejected approval must stop every handoff git/gh process, not only a bare push token')
   } finally { h.cleanup() }
 })
 
