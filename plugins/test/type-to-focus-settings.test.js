@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { TYPE_TO_FOCUS_SETTINGS_PATH, createTypeToFocusSettingsFetch, writeSettings } from '../src/settings.js'
+import { TYPE_TO_FOCUS_SETTINGS_PATH, createTypeToFocusSettingsFetch, typeToFocusSettings, writeSettings, writeTypeToFocusSettings } from '../src/settings.js'
 
 const request = (method = 'GET', path = TYPE_TO_FOCUS_SETTINGS_PATH, body) => new Request(`http://localhost${path}`, {
   method, headers: { 'content-type': 'application/json' }, body,
@@ -34,5 +34,17 @@ test('only GET on the type-to-focus path is served', async () => {
     const fetch = createTypeToFocusSettingsFetch({ env: h.env })
     assert.equal((await fetch(request('POST'))).status, 405)
     assert.equal((await fetch(request('GET', '/api/dsh-linux-settings/other'))).status, 404)
+  } finally { h.cleanup() }
+})
+
+test('the settings helper defaults on, stores booleans, and rejects other values', () => {
+  const h = home()
+  try {
+    assert.deepEqual(typeToFocusSettings(h.env), { typeToFocus: true })
+    assert.equal(writeTypeToFocusSettings(false, h.env), false)
+    assert.deepEqual(typeToFocusSettings(h.env), { typeToFocus: false })
+    assert.equal(writeTypeToFocusSettings(true, h.env), true)
+    assert.deepEqual(typeToFocusSettings(h.env), { typeToFocus: true })
+    assert.throws(() => writeTypeToFocusSettings('false', h.env), /typeToFocus must be a boolean/)
   } finally { h.cleanup() }
 })

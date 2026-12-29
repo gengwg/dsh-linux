@@ -2,7 +2,7 @@
 import settings from './settings.cjs'
 import { HttpError, json, readJsonValue } from './agent-session-import/protocol.js'
 
-export const { grafanaUrl, isHostName, oncallSettings, PROVIDERS, DEFAULT_MODEL, detectProvider, settingsPath, readSettings, writeSettings, ollamaRoute, llmProviders, defaultModel, DEFAULT_COMPACTION_SETTINGS, compactionSettings, compactionSettingsStatus, writeCompactionSettings, DEFAULT_PROMPT_SUGGESTION_SETTINGS, promptSuggestionSettings, promptSuggestionSettingsStatus, validatePromptSuggestionSettings, writePromptSuggestionSettings, PromptSuggestionSettingsValidationError, DEFAULT_MODEL_FAVORITES_SETTINGS, MODEL_FAVORITE_LIMIT, modelFavoritesSettingsStatus, validateModelFavoritesSettings, writeModelFavoritesSettings, ModelFavoritesSettingsValidationError } = settings
+export const { grafanaUrl, isHostName, oncallSettings, PROVIDERS, DEFAULT_MODEL, detectProvider, settingsPath, readSettings, writeSettings, typeToFocusSettings, writeTypeToFocusSettings, ollamaRoute, llmProviders, defaultModel, DEFAULT_COMPACTION_SETTINGS, compactionSettings, compactionSettingsStatus, writeCompactionSettings, DEFAULT_PROMPT_SUGGESTION_SETTINGS, promptSuggestionSettings, promptSuggestionSettingsStatus, validatePromptSuggestionSettings, writePromptSuggestionSettings, PromptSuggestionSettingsValidationError, DEFAULT_MODEL_FAVORITES_SETTINGS, MODEL_FAVORITE_LIMIT, modelFavoritesSettingsStatus, validateModelFavoritesSettings, writeModelFavoritesSettings, ModelFavoritesSettingsValidationError } = settings
 
 export const name = 'dsh-linux-compaction-settings'
 export const inject = ['connection']
@@ -39,7 +39,7 @@ export function createTypeToFocusSettingsFetch({ env = process.env } = {}) {
       const path = new URL(request.url).pathname
       if (path !== TYPE_TO_FOCUS_SETTINGS_PATH) return json({ error: 'not found' }, 404)
       if (request.method !== 'GET') return json({ error: 'method not allowed' }, 405)
-      return json({ typeToFocus: readSettings(env).typeToFocus !== false })
+      return json(typeToFocusSettings(env))
     } catch (error) {
       const status = error instanceof HttpError ? error.status : 500
       if (status === 500) console.error('dsh-linux type-to-focus settings route failed', error)

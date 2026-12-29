@@ -85,8 +85,10 @@ window.__ModuleLoader__.load({
     // as in other agent apps. This lives in the page rather than the Electron
     // shell so the official desktop app gets it too; the shell's
     // window.__dshLinuxTypeToFocus still switches it off for the DSH menu and
-    // tray. A paste has no input-method problem, so it reaches the message box
-    // even when typing does not; dsh's own paste handling then runs.
+    // tray. Typing is on unless the setting is false; an unavailable settings
+    // route must not turn the default-on feature off. A paste has no
+    // input-method problem, so it reaches the message box even when typing
+    // does not; dsh's own paste handling then runs.
     const createTypeToFocusHandler = ({ win = window, doc = document, selection = () => globalThis.getSelection?.() } = {}) => {
       let enabled = true
       const only = (event, code, shift) => event.ctrlKey && event.shiftKey === shift && !event.altKey && !event.metaKey && event.code === code
@@ -105,7 +107,7 @@ window.__ModuleLoader__.load({
         }
         const active = doc.activeElement
         if (typing(active) || inDialog(active)) return
-        const composer = [...doc.querySelectorAll('[contenteditable=true]')].find((c) => c.getClientRects().length && !inDialog(c))
+        const composer = [...doc.querySelectorAll('[data-composer-input]')].find((c) => c.getClientRects().length && !inDialog(c))
         if (!composer) return
         composer.focus()
         const range = doc.createRange()

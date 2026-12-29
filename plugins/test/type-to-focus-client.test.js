@@ -33,7 +33,7 @@ function fakeDocument(composers) {
   const doc = {
     activeElement: null,
     querySelectorAll(selector) {
-      assert.equal(selector, '[contenteditable=true]')
+      assert.equal(selector, '[data-composer-input]')
       return composers
     },
     createRange() {
