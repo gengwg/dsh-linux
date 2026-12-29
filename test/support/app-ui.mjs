@@ -55,7 +55,7 @@ export const clickExpr = (label, { exact = false, report = false, click = true, 
 // composer labels its action Queue message or Steer message, so callers wait
 // for the idle Send message action before submitting again.
 export const sendReadyExpr = (label = 'Send message') =>
-  `[...document.querySelectorAll('button')].some((button) => !button.disabled && (button.getAttribute('aria-label') || button.innerText).includes(${JSON.stringify(label)}))`
+  `[...document.querySelectorAll('button')].some((button) => !button.disabled && button.getClientRects().length > 0 && (button.getAttribute('aria-label') || button.innerText).includes(${JSON.stringify(label)}))`
 
 // Whether the open conversation shows some text. After switching Sessions wait
 // for the old text to go: the old composer is still there, so waiting for one
