@@ -543,8 +543,9 @@ async function runOncall() {
   if (!(await poll(selectRowScript(title), 20_000))) notice(`The on-call session ${title} is ready`, 'Open it from the sidebar.')
 }
 
-// Typing outside a text field goes to the message box (page-keys.js) unless
-// settings.typeToFocus is false; the menus switch it without a reload.
+// Typing outside a text field goes to the message box (dsh-linux-plugins
+// client) unless settings.typeToFocus is false; the menus switch it without a
+// reload.
 let settingsModule
 let typeToFocus = true
 function typeToFocusItem() {

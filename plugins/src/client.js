@@ -26,6 +26,7 @@ window.__ModuleLoader__.load({
     const SKIPPED_PLUGINS_PATH = '/api/dsh-linux-skipped-plugins'
     const APPROVAL_SESSION_NS = 'dshLinuxApprovalSession'
     const APPROVAL_SESSION_PATH = '/api/dsh-linux-session-allow'
+    const TYPE_TO_FOCUS_SETTINGS_PATH = '/api/dsh-linux-settings/type-to-focus'
     // Mirrors MODEL_FAVORITE_LIMIT in settings.cjs; the Host remains authoritative.
     const MODEL_FAVORITE_LIMIT = 50
     const PATH = '/api/dsh-linux-session-import'
@@ -79,6 +80,45 @@ window.__ModuleLoader__.load({
     const fetchDsh = (path, options = {}) => {
       const carrier = globalThis.__DSH_TRANSPORT__?.fetch ?? globalThis.fetch
       return carrier(new URL(path, document.baseURI).href, options)
+    }
+    // Typing outside a text field moves focus to the end of the message box,
+    // as in other agent apps. This lives in the page rather than the Electron
+    // shell so the official desktop app gets it too; the shell's
+    // window.__dshLinuxTypeToFocus still switches it off for the DSH menu and
+    // tray. A paste has no input-method problem, so it reaches the message box
+    // even when typing does not; dsh's own paste handling then runs.
+    const createTypeToFocusHandler = ({ win = window, doc = document, selection = () => globalThis.getSelection?.() } = {}) => {
+      let enabled = true
+      const only = (event, code, shift) => event.ctrlKey && event.shiftKey === shift && !event.altKey && !event.metaKey && event.code === code
+      const inDialog = (el) => el instanceof Element && !!el.closest('[role=dialog],[role=menu],[role=listbox]')
+      const typing = (el) => el instanceof Element && (el.isContentEditable || !!el.closest('input,textarea,select'))
+      const handle = (event) => {
+        if (event.defaultPrevented) return
+        const paste = only(event, 'KeyV', false) || only(event, 'KeyV', true)
+        if (!paste) {
+          const typeToFocus = typeof win.__dshLinuxTypeToFocus === 'boolean'
+            ? win.__dshLinuxTypeToFocus
+            : enabled
+          if (!typeToFocus) return
+          if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return
+          if (event.key.length !== 1 || event.key === ' ') return
+        }
+        const active = doc.activeElement
+        if (typing(active) || inDialog(active)) return
+        const composer = [...doc.querySelectorAll('[contenteditable=true]')].find((c) => c.getClientRects().length && !inDialog(c))
+        if (!composer) return
+        composer.focus()
+        const range = doc.createRange()
+        range.selectNodeContents(composer)
+        range.collapse(false)
+        const sel = selection()
+        sel.removeAllRanges()
+        sel.addRange(range)
+      }
+      return {
+        handle,
+        setEnabled(value) { enabled = value !== false },
+      }
     }
     function createSessionAllowApi() {
       return {
@@ -1684,6 +1724,15 @@ window.__ModuleLoader__.load({
         const modelFavorites = createModelFavoritesStore(createModelFavoritesApi())
         const sessionAllow = createSessionAllowApi()
         const readSource = createDocumentSourceReader(ctx.remote)
+        const typeToFocus = createTypeToFocusHandler()
+        window.addEventListener?.('keydown', typeToFocus.handle, true)
+        void Promise.resolve()
+          .then(() => fetchDsh(TYPE_TO_FOCUS_SETTINGS_PATH))
+          .then((response) => (response?.ok ? response.json() : null))
+          .then((value) => {
+            if (typeof value?.typeToFocus === 'boolean') typeToFocus.setEnabled(value.typeToFocus)
+          })
+          .catch(() => {})
         // Fail closed until the initial settings read resolves; the settings row
         // updates the live state immediately when toggled.
         const initialRevision = promptSuggestionState.revision
@@ -1826,6 +1875,7 @@ window.__ModuleLoader__.load({
         }).catch(() => {})
         return () => {
           disposed = true
+          window.removeEventListener?.('keydown', typeToFocus.handle, true)
           messageActions.remove()
           modelFavoritesStyle.remove()
           modelFavorites.dispose()
@@ -1889,6 +1939,8 @@ window.__ModuleLoader__.load({
       _createSessionAllowApi: createSessionAllowApi,
       _canRememberApproval: canRememberApproval,
       _rememberDescriptionKey: rememberDescriptionKey,
+      _createTypeToFocusHandler: createTypeToFocusHandler,
+      _TYPE_TO_FOCUS_SETTINGS_PATH: TYPE_TO_FOCUS_SETTINGS_PATH,
     }
   },
 })

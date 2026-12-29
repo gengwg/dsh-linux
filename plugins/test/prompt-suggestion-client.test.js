@@ -198,7 +198,10 @@ test('apply registers prompt settings, dock anchor and placeholder chain, then d
   }
   const dispose = module.apply(ctx)
   await flush()
-  assert.deepEqual(requests, ['http://localhost/api/dsh-linux-settings/prompt-suggestion'])
+  assert.deepEqual(requests.sort(), [
+    'http://localhost/api/dsh-linux-settings/prompt-suggestion',
+    'http://localhost/api/dsh-linux-settings/type-to-focus',
+  ])
   assert.equal(module._promptSuggestionState.enabled, true)
   const row = registrations.find(({ config }) => config.name === 'settings.general.group.display.item' && config.id === 'dsh-linux-prompt-suggestion')
   assert.ok(row)
