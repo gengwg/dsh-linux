@@ -135,11 +135,9 @@
         toolCallTimeoutMs: 30000
 
     # Offer the curated DSH Linux index as a Discover source once per profile.
-    # The inject lists pluginMarket so this row does nothing and produces no
-    # missing-row warning when Discover (the market bundle) is disabled.
+    # Idle while Discover (the market bundle) is off.
     - id: dsh-linux-plugin-market-default
       name: dsh-linux-plugins/plugin-market-default
-      inject: ['pluginMarket', 'profileContext']
 
     # Close "Continued N sessions" restart reports five minutes after every session
     # in them resumed cleanly. Idle without the optional Session auto-resume bundle.

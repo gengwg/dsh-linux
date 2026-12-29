@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { DEFAULT_PLUGIN_INDEX_URL, pluginIndexUrl, offerDefaultPluginIndex, name, inject, statePath } from '../src/plugin-market-default.js'
+import * as plugin from '../src/plugin-market-default.js'
+import { DEFAULT_PLUGIN_INDEX_URL, pluginIndexUrl, offerDefaultPluginIndex, name, apply, statePath } from '../src/plugin-market-default.js'
 
 // One profile-local state record the plugin reads and writes. The exact
 // location is an implementation detail of the plugin but stays under the
@@ -32,9 +33,20 @@ test('pluginIndexUrl uses the production URL and honors the development override
   assert.equal(pluginIndexUrl(env({ DSH_LINUX_PLUGIN_INDEX_URL: 'http://127.0.0.1:0/index.json' })), 'http://127.0.0.1:0/index.json')
 })
 
-test('the plugin injects the market and the profile context', () => {
+test('the row itself waits for nothing and offers once the market is mounted', async () => {
   assert.equal(name, 'dsh-linux-plugin-market-default')
-  assert.deepEqual(inject, ['pluginMarket', 'profileContext'])
+  assert.equal(plugin.inject, undefined)
+  const dir = mkdtempSync(join(tmpdir(), 'pmd-'))
+  try {
+    const m = market()
+    let mounted
+    apply({ inject: (services, run) => { assert.deepEqual(services, ['pluginMarket', 'profileContext']); mounted = run } })
+    assert.equal(m.calls.list, 0)
+    mounted({ pluginMarket: m, profileContext: { dir }, logger: { warn: assert.fail } })
+    await new Promise((resolve) => setImmediate(resolve))
+    assert.equal(m.calls.set.length, 1)
+    assert.equal(existsSync(record(dir)), true)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
 test('a first offer lists, appends the stable URL, and records it atomically at mode 0600', async () => {
