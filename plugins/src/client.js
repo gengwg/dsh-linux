@@ -85,10 +85,11 @@ window.__ModuleLoader__.load({
     // as in other agent apps. This lives in the page rather than the Electron
     // shell so the official desktop app gets it too; the shell's
     // window.__dshLinuxTypeToFocus still switches it off for the DSH menu and
-    // tray. Typing is on unless the setting is false; an unavailable settings
-    // route must not turn the default-on feature off. A paste has no
-    // input-method problem, so it reaches the message box even when typing
-    // does not; dsh's own paste handling then runs.
+    // tray. Typing starts off until the host route returns the stored setting,
+    // which defaults to true. A paste has no input-method problem, so Ctrl+V
+    // and Ctrl+Shift+V still reach the message box with type-to-focus off; the
+    // handler does not preventDefault, so dsh's own paste handling runs once
+    // after focus moves.
     const createTypeToFocusHandler = ({ win = window, doc = document, selection = () => globalThis.getSelection?.() } = {}) => {
       let enabled = true
       const only = (event, code, shift) => event.ctrlKey && event.shiftKey === shift && !event.altKey && !event.metaKey && event.code === code
@@ -1727,6 +1728,9 @@ window.__ModuleLoader__.load({
         const sessionAllow = createSessionAllowApi()
         const readSource = createDocumentSourceReader(ctx.remote)
         const typeToFocus = createTypeToFocusHandler()
+        // Fail closed until the host reports the saved setting; the shell's
+        // window.__dshLinuxTypeToFocus still overrides this while it is set.
+        typeToFocus.setEnabled(false)
         window.addEventListener?.('keydown', typeToFocus.handle, true)
         void Promise.resolve()
           .then(() => fetchDsh(TYPE_TO_FOCUS_SETTINGS_PATH))
@@ -1734,7 +1738,7 @@ window.__ModuleLoader__.load({
           .then((value) => {
             if (typeof value?.typeToFocus === 'boolean') typeToFocus.setEnabled(value.typeToFocus)
           })
-          .catch(() => {})
+          .catch((error) => console.warn('dsh-linux: unable to load type-to-focus setting', error))
         // Fail closed until the initial settings read resolves; the settings row
         // updates the live state immediately when toggled.
         const initialRevision = promptSuggestionState.revision

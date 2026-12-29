@@ -153,3 +153,16 @@ test('hidden composers are ignored', async () => {
   assert.equal(hidden.focused, false)
   assert.equal(visible.focused, true)
 })
+
+test('typing starts off until the saved setting enables it', async () => {
+  const module = await loadClient()
+  const composer = new FakeElement({ contentEditable: true })
+  const doc = fakeDocument([composer])
+  const handler = module._createTypeToFocusHandler({ win: {}, doc, selection: () => fakeSelection() })
+  handler.setEnabled(false)
+  handler.handle(key())
+  assert.equal(composer.focused, false)
+  handler.setEnabled(true)
+  handler.handle(key())
+  assert.equal(composer.focused, true)
+})
