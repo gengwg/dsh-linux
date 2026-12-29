@@ -5,7 +5,6 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 export const name = 'dsh-linux-plugin-market-default'
-export const inject = ['pluginMarket', 'profileContext']
 
 export const DEFAULT_PLUGIN_INDEX_URL = 'https://raw.githubusercontent.com/gengwg/dsh-linux/main/packaging/plugin-index.json'
 
@@ -72,14 +71,20 @@ function writeRecord(path, url) {
   renameSync(tmp, path)
 }
 
-/** Cordis entry point: run the offer only once the market service is mounted. */
+/**
+ * Cordis entry point: run the offer only once the market service is mounted.
+ * Not a module-level inject: dsh warns at every start about a row that waits
+ * for a service, and Discover can be switched off.
+ */
 export function apply(ctx) {
-  offerDefaultPluginIndex({
-    market: ctx.pluginMarket,
-    profileDir: ctx.profileContext.dir,
-    env: process.env,
-    logger: ctx.logger,
-  }).catch((error) => {
-    ctx.logger?.warn?.(`plugin-market-default: offer failed: ${error.message}`)
+  ctx.inject(['pluginMarket', 'profileContext'], (scope) => {
+    offerDefaultPluginIndex({
+      market: scope.pluginMarket,
+      profileDir: scope.profileContext.dir,
+      env: process.env,
+      logger: scope.logger,
+    }).catch((error) => {
+      scope.logger?.warn?.(`plugin-market-default: offer failed: ${error.message}`)
+    })
   })
 }
