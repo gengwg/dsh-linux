@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { launchApp, MODIFIERS } from '../support/cdp.mjs'
 import { startMockLlm } from '../support/mock-llm.mjs'
 import { BUNDLES, skip, appCommand, makeHome, mockProviderPatch } from '../support/dsh-env.mjs'
-import { COMPACTION_UI, fakeZenity, clickExpr, openWorkspace, readJsonl } from '../support/app-ui.mjs'
+import { COMPACTION_UI, fakeZenity, clickExpr, openWorkspace, readJsonl, sendReadyExpr } from '../support/app-ui.mjs'
 
 const settingsPath = (h) => join(h.home, '.config/dsh-linux/settings.json')
 const querySelector = (selector) => `document.querySelector(${JSON.stringify(selector)})`
@@ -34,6 +34,9 @@ async function setInput(page, label, value) {
 async function send(page, prompt, reply) {
   await page.waitFor('!!document.querySelector("[contenteditable=true]")', { what: 'the composer before sending', timeoutMs: 90_000 })
   await page.typeInto('[contenteditable=true]', prompt)
+  // While a turn is running the composer labels its action Queue message or
+  // Steer message; submit only once the idle Send message action is back.
+  await page.waitFor(sendReadyExpr(COMPACTION_UI.send), { what: 'the idle Send message action' })
   assert.ok(await page.evaluate(clickExpr(COMPACTION_UI.send)))
   await page.waitFor(`document.body.innerText.includes(${JSON.stringify(reply)})`, { what: reply })
 }
