@@ -11,14 +11,9 @@
 // shortcut service sees it. A custom binding in Settings changes the button's
 // aria-keyshortcuts and is left to the shortcut service.
 //
-// Typing a character while focus is outside any text field (on the page, a
-// sidebar row or a button) moves focus to the end of the message box first, so
-// the character lands there, as in other agent apps. Space is left to buttons.
-// The shell turns this off with window.__dshLinuxTypeToFocus = false
-// (settings.typeToFocus): with a Chinese input method on, the first key is lost
-// instead of starting the word. Ctrl+V and Ctrl+Shift+V move focus the same way,
-// switch or not, since a paste has no input-method problem; dsh's own paste
-// handling then runs.
+// Type-to-focus and paste-to-composer (Ctrl+V, Ctrl+Shift+V) live in the
+// dsh-linux client bundle so the official desktop app gets them too. The shell
+// still sets window.__dshLinuxTypeToFocus for the DSH and tray menu switch.
 export const installPageKeysScript = `(() => {
   if (window.__dshLinuxPageKeys) return
   window.__dshLinuxPageKeys = true
@@ -41,25 +36,6 @@ export const installPageKeysScript = `(() => {
   }
   new MutationObserver(focusNewApproval).observe(document.body, { childList: true, subtree: true })
   focusNewApproval()
-  const toComposer = (event) => {
-    if (event.defaultPrevented) return
-    const paste = only(event, 'KeyV', false) || only(event, 'KeyV', true)
-    if (!paste) {
-      if (window.__dshLinuxTypeToFocus === false) return
-      if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return
-      if (event.key.length !== 1 || event.key === ' ') return
-    }
-    const active = document.activeElement
-    if (typing(active) || inDialog(active)) return
-    const composer = [...document.querySelectorAll('[contenteditable=true]')].find((c) => c.getClientRects().length && !inDialog(c))
-    if (!composer) return
-    composer.focus()
-    const range = document.createRange()
-    range.selectNodeContents(composer)
-    range.collapse(false)
-    getSelection().removeAllRanges()
-    getSelection().addRange(range)
-  }
   window.addEventListener('keydown', (event) => {
     if (only(event, 'KeyB', false)) {
       const toggle = document.querySelector('[data-sidebar-toggle]')
@@ -70,10 +46,7 @@ export const installPageKeysScript = `(() => {
       if (!event.repeat) toggle.click()
       return
     }
-    if (!only(event, 'KeyA', true)) {
-      toComposer(event)
-      return
-    }
+    if (!only(event, 'KeyA', true)) return
     if (inDialog(event.target)) return
     event.preventDefault()
     event.stopPropagation()

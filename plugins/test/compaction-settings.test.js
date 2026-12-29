@@ -84,18 +84,24 @@ test('unsupported methods return 405', async () => {
   } finally { h.cleanup() }
 })
 
-test('apply registers and disposes the compaction route', () => {
-  let registration
-  let disposed = false
+test('apply registers and disposes the compaction and type-to-focus routes', () => {
+  const registrations = []
+  let disposed = 0
   const ctx = {
     effect(setup) { return setup() },
-    connection: { fetch: { register(value) { registration = value; return () => { disposed = true } } } },
+    connection: { fetch: { register(value) { registrations.push(value); return () => { disposed += 1 } } } },
   }
   const dispose = applyCompactionSettings(ctx)
+  const registration = registrations.find((value) => value.path === PATH)
+  assert.ok(registration)
   assert.equal(registration.path, PATH)
   assert.deepEqual(registration.methods, ['GET', 'PUT'])
   assert.equal(registration.requestBody, 'buffered')
   assert.equal(typeof registration.fetch, 'function')
+  const typeToFocus = registrations.find((value) => value.path === '/api/dsh-linux-settings/type-to-focus')
+  assert.ok(typeToFocus)
+  assert.deepEqual(typeToFocus.methods, ['GET'])
+  assert.equal(typeof typeToFocus.fetch, 'function')
   dispose()
-  assert.equal(disposed, true)
+  assert.equal(disposed, 2)
 })

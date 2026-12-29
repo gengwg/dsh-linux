@@ -26,6 +26,7 @@ window.__ModuleLoader__.load({
     const SKIPPED_PLUGINS_PATH = '/api/dsh-linux-skipped-plugins'
     const APPROVAL_SESSION_NS = 'dshLinuxApprovalSession'
     const APPROVAL_SESSION_PATH = '/api/dsh-linux-session-allow'
+    const TYPE_TO_FOCUS_SETTINGS_PATH = '/api/dsh-linux-settings/type-to-focus'
     // Mirrors MODEL_FAVORITE_LIMIT in settings.cjs; the Host remains authoritative.
     const MODEL_FAVORITE_LIMIT = 50
     const PATH = '/api/dsh-linux-session-import'
@@ -79,6 +80,48 @@ window.__ModuleLoader__.load({
     const fetchDsh = (path, options = {}) => {
       const carrier = globalThis.__DSH_TRANSPORT__?.fetch ?? globalThis.fetch
       return carrier(new URL(path, document.baseURI).href, options)
+    }
+    // Typing outside a text field moves focus to the end of the message box,
+    // as in other agent apps. This lives in the page rather than the Electron
+    // shell so the official desktop app gets it too; the shell's
+    // window.__dshLinuxTypeToFocus still switches it off for the DSH menu and
+    // tray. Typing starts off until the host route returns the stored setting,
+    // which defaults to true. A paste has no input-method problem, so Ctrl+V
+    // and Ctrl+Shift+V still reach the message box with type-to-focus off; the
+    // handler does not preventDefault, so dsh's own paste handling runs once
+    // after focus moves.
+    const createTypeToFocusHandler = ({ win = window, doc = document, selection = () => globalThis.getSelection?.() } = {}) => {
+      let enabled = true
+      const only = (event, code, shift) => event.ctrlKey && event.shiftKey === shift && !event.altKey && !event.metaKey && event.code === code
+      const inDialog = (el) => el instanceof Element && !!el.closest('[role=dialog],[role=menu],[role=listbox]')
+      const typing = (el) => el instanceof Element && (el.isContentEditable || !!el.closest('input,textarea,select'))
+      const handle = (event) => {
+        if (event.defaultPrevented) return
+        const paste = only(event, 'KeyV', false) || only(event, 'KeyV', true)
+        if (!paste) {
+          const typeToFocus = typeof win.__dshLinuxTypeToFocus === 'boolean'
+            ? win.__dshLinuxTypeToFocus
+            : enabled
+          if (!typeToFocus) return
+          if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return
+          if (event.key.length !== 1 || event.key === ' ') return
+        }
+        const active = doc.activeElement
+        if (typing(active) || inDialog(active)) return
+        const composer = [...doc.querySelectorAll('[data-composer-input]')].find((c) => c.getClientRects().length && !inDialog(c))
+        if (!composer) return
+        composer.focus()
+        const range = doc.createRange()
+        range.selectNodeContents(composer)
+        range.collapse(false)
+        const sel = selection()
+        sel.removeAllRanges()
+        sel.addRange(range)
+      }
+      return {
+        handle,
+        setEnabled(value) { enabled = value !== false },
+      }
     }
     function createSessionAllowApi() {
       return {
@@ -1684,6 +1727,19 @@ window.__ModuleLoader__.load({
         const modelFavorites = createModelFavoritesStore(createModelFavoritesApi())
         const sessionAllow = createSessionAllowApi()
         const readSource = createDocumentSourceReader(ctx.remote)
+        const typeToFocus = createTypeToFocusHandler()
+        // Fail closed until the host reports the saved setting; the shell's
+        // window.__dshLinuxTypeToFocus still overrides this while it is set.
+        typeToFocus.setEnabled(false)
+        let typeToFocusDisposed = false
+        window.addEventListener?.('keydown', typeToFocus.handle, true)
+        void Promise.resolve()
+          .then(() => fetchDsh(TYPE_TO_FOCUS_SETTINGS_PATH))
+          .then((response) => (response?.ok ? response.json() : null))
+          .then((value) => {
+            if (!typeToFocusDisposed && typeof value?.typeToFocus === 'boolean') typeToFocus.setEnabled(value.typeToFocus)
+          })
+          .catch((error) => console.warn('dsh-linux: unable to load type-to-focus setting', error))
         // Fail closed until the initial settings read resolves; the settings row
         // updates the live state immediately when toggled.
         const initialRevision = promptSuggestionState.revision
@@ -1826,6 +1882,8 @@ window.__ModuleLoader__.load({
         }).catch(() => {})
         return () => {
           disposed = true
+          typeToFocusDisposed = true
+          window.removeEventListener?.('keydown', typeToFocus.handle, true)
           messageActions.remove()
           modelFavoritesStyle.remove()
           modelFavorites.dispose()
@@ -1889,6 +1947,8 @@ window.__ModuleLoader__.load({
       _createSessionAllowApi: createSessionAllowApi,
       _canRememberApproval: canRememberApproval,
       _rememberDescriptionKey: rememberDescriptionKey,
+      _createTypeToFocusHandler: createTypeToFocusHandler,
+      _TYPE_TO_FOCUS_SETTINGS_PATH: TYPE_TO_FOCUS_SETTINGS_PATH,
     }
   },
 })

@@ -192,6 +192,19 @@ function writeSettings(change, env = process.env) {
   } finally { release() }
 }
 
+const DEFAULT_TYPE_TO_FOCUS_SETTINGS = Object.freeze({ typeToFocus: true })
+
+function typeToFocusSettings(env = process.env) {
+  const stored = readSettings(env).typeToFocus
+  return { typeToFocus: typeof stored === 'boolean' ? stored : DEFAULT_TYPE_TO_FOCUS_SETTINGS.typeToFocus }
+}
+
+function writeTypeToFocusSettings(on, env = process.env) {
+  if (typeof on !== 'boolean') throw new TypeError('typeToFocus must be a boolean')
+  writeSettings({ typeToFocus: on }, env)
+  return on
+}
+
 /** A local Ollama server's OpenAI-compatible route, serving the chosen model. */
 function ollamaRoute(model) {
   return { ollama: { api: 'openai-completions', baseURL: 'http://127.0.0.1:11434/v1', apiKeyEnv: 'OLLAMA_API_KEY', models: [{ id: model }] } }
@@ -504,4 +517,4 @@ function browserUseConfig(env = process.env) {
   return config
 }
 
-module.exports = { grafanaUrl, isHostName, oncallSettings, nocaSettings, nocaConfig, PROVIDERS, DEFAULT_MODEL, detectProvider, settingsPath, readSettings, writeSettings, ollamaRoute, llmProviders, defaultModel, DEFAULT_COMPACTION_SETTINGS, compactionSettings, compactionSettingsStatus, validateCompactionSettings, writeCompactionSettings, CompactionSettingsValidationError, DEFAULT_PROMPT_SUGGESTION_SETTINGS, promptSuggestionSettings, promptSuggestionSettingsStatus, validatePromptSuggestionSettings, writePromptSuggestionSettings, PromptSuggestionSettingsValidationError, DEFAULT_MODEL_FAVORITES_SETTINGS, MODEL_FAVORITE_LIMIT, modelFavoritesSettingsStatus, validateModelFavoritesSettings, writeModelFavoritesSettings, ModelFavoritesSettingsValidationError, browserUseEnabled, browserUseConfig, acquireSettingsLock }
+module.exports = { grafanaUrl, isHostName, oncallSettings, nocaSettings, nocaConfig, PROVIDERS, DEFAULT_MODEL, detectProvider, settingsPath, readSettings, writeSettings, DEFAULT_TYPE_TO_FOCUS_SETTINGS, typeToFocusSettings, writeTypeToFocusSettings, ollamaRoute, llmProviders, defaultModel, DEFAULT_COMPACTION_SETTINGS, compactionSettings, compactionSettingsStatus, validateCompactionSettings, writeCompactionSettings, CompactionSettingsValidationError, DEFAULT_PROMPT_SUGGESTION_SETTINGS, promptSuggestionSettings, promptSuggestionSettingsStatus, validatePromptSuggestionSettings, writePromptSuggestionSettings, PromptSuggestionSettingsValidationError, DEFAULT_MODEL_FAVORITES_SETTINGS, MODEL_FAVORITE_LIMIT, modelFavoritesSettingsStatus, validateModelFavoritesSettings, writeModelFavoritesSettings, ModelFavoritesSettingsValidationError, browserUseEnabled, browserUseConfig, acquireSettingsLock }

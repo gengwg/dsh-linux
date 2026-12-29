@@ -543,8 +543,9 @@ async function runOncall() {
   if (!(await poll(selectRowScript(title), 20_000))) notice(`The on-call session ${title} is ready`, 'Open it from the sidebar.')
 }
 
-// Typing outside a text field goes to the message box (page-keys.js) unless
-// settings.typeToFocus is false; the menus switch it without a reload.
+// Typing outside a text field goes to the message box (dsh-linux-plugins
+// client) unless settings.typeToFocus is false; the menus switch it without a
+// reload.
 let settingsModule
 let typeToFocus = true
 function typeToFocusItem() {
@@ -554,7 +555,7 @@ function typeToFocusItem() {
 // settings.json agree.
 function setTypeToFocus(on) {
   try {
-    settingsModule.writeSettings({ typeToFocus: on }, env)
+    settingsModule.writeTypeToFocusSettings(on, env)
     typeToFocus = on
   } catch (error) {
     notice('Could not save the setting', `${error.message}\n\n${settingsModule.settingsPath(env)}`)
@@ -603,7 +604,7 @@ if (!hasSingleInstanceLock) {
 
   app.whenReady().then(async () => {
     const settings = settingsModule = await loadSettingsModule(paths.runtime)
-    typeToFocus = settings.readSettings(env).typeToFocus !== false
+    typeToFocus = settings.typeToFocusSettings(env).typeToFocus
     app.setAboutPanelOptions(aboutPanelOptions({ appVersion: app.getVersion(), runtime: paths.runtime, icon: existsSync(paths.icon) ? paths.icon : undefined }))
     Menu.setApplicationMenu(Menu.buildFromTemplate([
       { label: 'DSH', submenu: [{ role: 'about', label: 'About DSH for Linux' }, { type: 'separator' }, { label: 'Keys and connectors…', click: () => reconfigure() }, { label: 'Agent accounts…', click: () => showAgentAccounts() }, importSessionsMenuItem(() => { void openSessionImport({ mainWindow, showMain }) }), typeToFocusItem(), { id: 'restart-now', label: 'Restart now (stops running tasks)', visible: false, click: restartNow }, { id: 'restart-shell', label: 'Restart', accelerator: 'Control+Alt+R', click: () => shellLifecycle.restart(true) }, { role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { id: 'quit', label: 'Quit', accelerator: 'Ctrl+Q', click: () => { void quitRequests.request() } }] },
