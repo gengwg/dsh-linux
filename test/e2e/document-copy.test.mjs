@@ -7,7 +7,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { launchApp } from '../support/cdp.mjs'
 import { startMockLlm } from '../support/mock-llm.mjs'
 import { makeHome, mockProviderPatch } from '../support/dsh-env.mjs'
-import { fakeZenity, clickExpr, openWorkspace } from '../support/app-ui.mjs'
+import { fakeZenity, clickExpr, openWorkspace, sendReadyExpr } from '../support/app-ui.mjs'
 
 const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-linux-bundle']
 const have = (binary) => spawnSync('sh', ['-c', `command -v ${binary}`]).status === 0
@@ -100,9 +100,8 @@ test('app: rendered Markdown copies exact source without changing other viewers'
     assert.ok(await page.evaluate(`[...document.querySelectorAll('button')].some((button) => button.getAttribute('aria-label') === 'Copy')`))
     assert.equal(await page.evaluate(`!!document.querySelector('button[aria-label="Copy Markdown source"]')`), false)
 
-    const sendReady = `[...document.querySelectorAll('button')].some((button) => !button.disabled && (button.getAttribute('aria-label') || button.innerText).includes('Send message'))`
     await page.typeInto('[contenteditable=true]', 'show the large file')
-    await page.waitFor(sendReady, { what: 'the idle Send message action before the second send' })
+    await page.waitFor(sendReadyExpr('Send message'), { what: 'the idle Send message action before the second send' })
     assert.ok(await page.evaluate(clickExpr('Send message')))
     await page.waitFor(`!!${largeLink}`, { what: 'the large file link' })
     assert.ok(await page.evaluate(`(() => { const link = ${largeLink}; if (!link) return false; link.click(); return true })()`))
