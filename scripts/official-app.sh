@@ -9,7 +9,7 @@
 # are restricted, as on Ubuntu 24.04 and later (upstream discussion #16844). This
 # unpacks it into /opt, where only root can change it, allows user namespaces for
 # that one program with an AppArmor profile, and starts it directly. An unpacked
-# app does not update itself: run install again.
+# app does not update itself, and its Check for updates fails; run install again.
 #
 # The download is checked against the checksum in DeepSeek's own update feed. That
 # catches a damaged file, not a compromised feed: there is no signature to check.
