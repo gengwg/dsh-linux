@@ -138,6 +138,13 @@ test('Ctrl+Shift+A returns focus to the approval unless a dialog is active', asy
   assert.equal(approval.focused, false, 'holding the chord does not refocus repeatedly')
   handler.handle(key({ target: doc.body }))
   assert.equal(approval.focused, false, 'other keys are left to dsh')
+
+  doc.approvals = []
+  approval.focused = false
+  const noApproval = key({ ctrlKey: true, shiftKey: true, target: doc.body })
+  handler.handle(noApproval)
+  assert.equal(noApproval.defaultPrevented, false, 'the chord is left alone with no approval card')
+  assert.equal(noApproval.stopped, undefined)
 })
 
 test('disposing the handler disconnects its observer', async () => {

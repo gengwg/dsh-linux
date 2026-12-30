@@ -159,11 +159,12 @@ window.__ModuleLoader__.load({
       const handle = (event) => {
         if (!only(event, 'KeyA', true)) return
         if (inDialog(event.target)) return
+        const target = findApproval()
+        if (!target) return
         event.preventDefault()
         event.stopPropagation()
         if (event.repeat) return
-        const target = findApproval()
-        if (target) focusApproval(target)
+        focusApproval(target)
       }
       return {
         handle,
