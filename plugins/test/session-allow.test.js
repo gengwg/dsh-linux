@@ -27,6 +27,8 @@ test('grantKey: connector tools are scoped to the tool, other tools to the ident
   assert.notEqual(grantKey('bash', 'same', { ...call('ls'), cwd: '/other' }), same)
   assert.notEqual(grantKey('bash', 'same', { ...call('ls'), host: { id: 'remote', cwd: '/proj' } }), same)
   assert.equal(grantKey('bash', 'same', undefined), undefined, 'a call that cannot be identified has no key')
+  assert.equal(grantKey('github_push', 'same', call('push')), undefined, 'a push always needs a fresh approval')
+  assert.equal(grantKey('github_create_pull_request', 'same', call('pr')), undefined, 'PR creation always needs a fresh approval')
 })
 
 test('pendingCall: finds the one logged call, native or nested, and refuses an ambiguous id', async () => {
@@ -75,6 +77,8 @@ test('store: grants are session-scoped, reversible, and support allow or reject'
   assert.equal(store.decisionFor(a, 'bash', 'kubectl-guard: could not parse', call('rm -rf x')), undefined)
   assert.equal(store.decisionFor(a, 'bash', 'kubectl-guard: writes to ctx#1', call('ls')), undefined)
   assert.equal(store.decisionFor(a, 'bash', 'kubectl-guard: could not parse', undefined), undefined)
+  store.remember(a, 'github_push', 'push approved once', 'allow', call('push'))
+  assert.equal(store.decisionFor(a, 'github_push', 'push approved once', call('push')), undefined)
   store.forget(a)
   assert.equal(store.decisionFor(a, 'mcp__notion__notion-update-page', 'two'), undefined)
 })
@@ -108,6 +112,8 @@ test('route: saves a grant for a live session and refuses invalid requests', asy
   assert.equal((await fetch(jsonRequest({ sessionId: 's1', toolName: 'bash', reason: 'why', callId: 'missing', decision: 'allow' }))).status, 409)
   assert.equal((await fetch(jsonRequest({ sessionId: 's1', toolName: 'bash', reason: 'why', callId: 7, decision: 'allow' }))).status, 400)
   assert.equal((await fetch(jsonRequest({ sessionId: 's1', toolName: 'mcp__notion__notion-update-page', reason: '', decision: 'allow' }))).status, 200)
+  assert.equal((await fetch(jsonRequest({ sessionId: 's1', toolName: 'github_push', reason: 'once', callId: 'c1', decision: 'allow' }))).status, 400)
+  assert.equal((await fetch(jsonRequest({ sessionId: 's1', toolName: 'github_create_pull_request', reason: 'once', callId: 'c1', decision: 'allow' }))).status, 400)
   assert.equal((await fetch(jsonRequest({ sessionId: 's1', toolName: 'bash', decision: 'maybe' }))).status, 400)
   assert.equal((await fetch(jsonRequest({ sessionId: 's1', toolName: 'bash', decision: 'allow', reason: 'x'.repeat(10_001) }))).status, 400)
   assert.equal((await fetch(jsonRequest({ sessionId: 's1', toolName: 'bash', decision: 'allow' }, { type: 'text/plain' }))).status, 415)
@@ -117,6 +123,14 @@ test('route: saves a grant for a live session and refuses invalid requests', asy
   assert.deepEqual(await responseJson(await unavailable(jsonRequest({
     sessionId: 's1', toolName: 'mcp__notion__notion-update-page', decision: 'allow',
   }))), { status: 503, body: { error: 'approval service is unavailable' } })
+})
+
+test('apply: GitHub handoff approvals cannot be remembered for an identical second call', async () => {
+  const session = sessionWith('s1', logged('c1', 'push'), logged('c2', 'push'))
+  const { listener, routes } = mount(session)
+  const request = { sessionId: 's1', toolName: 'github_push', reason: 'push once', callId: 'c1', decision: 'allow' }
+  assert.equal((await routes[0].fetch(jsonRequest(request))).status, 400)
+  assert.equal(await listener({ agent: { session }, toolName: 'github_push', reason: 'push once', callId: 'c2' }, async () => 'card'), 'card')
 })
 
 function mount(...live) {

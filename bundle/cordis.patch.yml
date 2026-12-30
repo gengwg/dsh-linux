@@ -59,6 +59,12 @@
     - id: dsh-linux-connector-approvals
       name: dsh-linux-plugins/connector-approvals
 
+    # Push an approved branch commit and open its PR through the Host's own
+    # SSH agent and gh login. Fixed operations only; every call asks first.
+    - id: dsh-linux-github-handoff
+      name: dsh-linux-plugins/github-handoff
+      config: !!js "process.getBuiltinModule('node:module').createRequire(baseUrl)('dsh-linux-plugins/settings.cjs').githubHandoffConfig()"
+
     # Optional NVIDIA NOCA Lite adapter from the dsh-noca package. Off unless
     # settings.json `noca` names a linked sandbox. Read routes run directly;
     # mutating routes ask first.

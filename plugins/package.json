@@ -14,6 +14,7 @@
     "./tool-policy": "./src/tool-policy.js",
     "./plugin-market-default": "./src/plugin-market-default.js",
     "./connector-approvals": "./src/connector-approvals.js",
+    "./github-handoff": "./src/github-handoff.js",
     "./session-allow": "./src/session-allow.js",
     "./context": "./src/context.js",
     "./keyring": "./src/keyring.js",

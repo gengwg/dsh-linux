@@ -118,6 +118,11 @@ test('approval card remembers an allow or reject choice for the session and stil
   assert.equal(reasonlessInput.description, undefined)
   assert.equal(reasonlessInput.title, 'Tool bash requests privileged execution')
   assert.equal(module._SessionApprovalPanel({ ...props, matched: { ...shell, callId: undefined } }).input.remember, undefined)
+  for (const toolName of ['github_push', 'github_create_pull_request']) {
+    const handoff = module._SessionApprovalPanel({ ...props, matched: { ...shell, toolName } }).input
+    assert.equal(handoff.remember, undefined, toolName)
+    assert.equal(handoff.description, undefined, toolName)
+  }
 })
 
 test('session allow API posts the chosen decision to the host route', async () => {

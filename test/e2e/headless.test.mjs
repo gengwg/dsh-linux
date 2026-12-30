@@ -8,6 +8,7 @@ import { existsSync, readFileSync, readdirSync, writeFileSync, mkdirSync, rmSync
 import { join, resolve } from 'node:path'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createServer } from 'node:http'
+import { createHash } from 'node:crypto'
 import { startMockLlm, agentRequestForPrompt } from '../support/mock-llm.mjs'
 import { makeHome, runDsh, mockProviderPatch, vendorEngram, approveImports, runtimeDir, vendorBin, vendorGrafana, fakeClaudePlugins, fakeSsh, importQueueIsDone } from '../support/dsh-env.mjs'
 import { keyringSeed } from '../support/keyring.mjs'
@@ -16,6 +17,90 @@ const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-headless', 'dsh-linu
 const fixture = resolve(import.meta.dirname, '../support/mcp-fixture.mjs')
 const glabFixture = resolve(import.meta.dirname, '../support/glab-mcp-fixture.mjs')
 const readLog = (path) => (existsSync(path) ? readFileSync(path, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse) : [])
+
+const HANDOFF_SHA = '0123456789abcdef0123456789abcdef01234567'
+const HANDOFF_DESTINATION = 'git@github.com:owner/repo.git'
+const handoffPush = (cwd) => ({
+  cwd, repository: 'owner/repo', branch: 'docs/handoff', commit: HANDOFF_SHA, destination: HANDOFF_DESTINATION,
+})
+const handoffPr = () => ({ repository: 'owner/repo', base: 'main', head: 'docs/handoff', commit: HANDOFF_SHA, title: 'Add handoff', body: 'Complete PR body' })
+
+// Read-only Git probes that dsh's workspace UI may run before any handoff
+// approval. The handoff tools start no git or gh process until their fresh
+// approval is granted, and no gh call is allowed before approval.
+const PRE_APPROVAL_GIT_PROBES = [
+  ['rev-parse', '--git-dir'],
+  ['rev-parse', '--git-common-dir'],
+  ['remote', '-v'],
+  ['config', '--get-regexp', '^remote\\..*\\.glab-resolved(-base|-head)?$'],
+]
+const sameArgs = (left, right) => left.length === right.length && left.every((arg, index) => arg === right[index])
+
+function unexpectedHandoffProcesses(log) {
+  return readLog(log).filter((call) => call.program !== 'git'
+    || !PRE_APPROVAL_GIT_PROBES.some((probe) => sameArgs(probe, call.args)))
+}
+
+function fakeHandoffPrograms(home) {
+  const dir = join(home, 'fake-github-bin')
+  const log = join(home, 'github-handoff.jsonl')
+  const config = join(home, 'github-handoff-fake.json')
+  const root = join(home, 'proj')
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(config, JSON.stringify({ log, sha: HANDOFF_SHA, destination: HANDOFF_DESTINATION, root, probes: PRE_APPROVAL_GIT_PROBES }))
+  const prelude = `const fs = require('node:fs')
+const path = require('node:path')
+const config = JSON.parse(fs.readFileSync(path.join(process.env.HOME, 'github-handoff-fake.json'), 'utf8'))
+const args = process.argv.slice(2)
+const same = (left, right) => left.length === right.length && left.every((arg, index) => arg === right[index])
+const fail = (message) => { console.error('UNEXPECTED_FAKE_CALL ' + message + ' ' + JSON.stringify(args)); process.exit(64) }
+fs.appendFileSync(config.log, JSON.stringify({ program: path.basename(process.argv[1]), args }) + '\\n')
+`
+  writeFileSync(join(dir, 'git'), `#!${process.execPath}\n${prelude}
+if (args[0] === '--git-dir') {
+  const expected = ['--git-dir', args[1], '-c', 'core.hooksPath=/dev/null', '-c', 'credential.helper=', '-c', 'core.sshCommand=ssh -o BatchMode=yes -o ConnectTimeout=10', 'push', '--no-verify', config.destination, '--', config.sha + ':refs/heads/docs/handoff']
+  if (args.length !== expected.length || args.some((arg, index) => index !== 1 && arg !== expected[index]) || !/dsh-github-handoff-/.test(args[1])) fail('push argv')
+  console.log('PUSHED')
+} else if (args[0] === '-C' && args[1] === config.root) {
+  const rest = args.slice(2)
+  if (same(rest, ['rev-parse', '--show-toplevel'])) console.log(config.root)
+  else if (same(rest, ['branch', '--show-current'])) console.log('docs/handoff')
+  else if (same(rest, ['rev-parse', '--verify', 'HEAD'])) console.log(config.sha)
+  else if (same(rest, ['remote', 'get-url', '--push', '--all', 'origin'])) console.log(config.destination)
+  else if (same(rest, ['rev-parse', '--path-format=absolute', '--git-common-dir'])) console.log(config.root)
+  else if (same(rest, ['rev-parse', '--show-object-format'])) console.log('sha1')
+  else if (same(rest, ['config', '--local', 'branch.docs/handoff.remote', 'origin'])) {}
+  else if (same(rest, ['config', '--local', 'branch.docs/handoff.merge', 'refs/heads/docs/handoff'])) {}
+  else fail('handoff git invocation')
+} else if (config.probes.some((probe) => same(probe, args))) {
+  // Read-only workspace probe from dsh.
+} else {
+  fail('git invocation')
+}
+`, { mode: 0o755 })
+  writeFileSync(join(dir, 'gh'), `#!${process.execPath}\n${prelude}
+const api = (path, jq) => same(args, ['api', '--hostname', 'github.com', '--method', 'GET', path, '--jq', jq])
+if (api('repos/owner/repo', '.default_branch')) console.log('main')
+else if (api('repos/owner/repo/branches/docs%2Fhandoff', '.commit.sha')) console.log(config.sha)
+else if (api('repos/owner/repo/pulls/123', '.head.sha')) console.log(config.sha)
+else if (same(args, ['pr', 'create', '--repo', 'github.com/owner/repo', '--base', 'main', '--head', 'docs/handoff', '--title', 'Add handoff', '--body', 'Complete PR body'])) console.log('https://github.com/owner/repo/pull/123')
+else fail('gh invocation')
+`, { mode: 0o755 })
+  return { dir, log }
+}
+
+function allowHandoffApprovals(h) {
+  const dir = join(h.dir, 'node_modules/dsh-test-approval-answerer')
+  const log = join(h.home, 'approvals.jsonl')
+  const configPath = join(h.home, 'github-handoff-fake.json')
+  writeFileSync(configPath, JSON.stringify({ ...JSON.parse(readFileSync(configPath, 'utf8')), approvalLog: log }))
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'dsh-test-approval-answerer', version: '1.0.0', private: true, type: 'module', main: 'index.js' }))
+  writeFileSync(join(dir, 'index.js'), `import { appendFileSync, readFileSync } from 'node:fs'\nimport { join } from 'node:path'\nexport const name = 'dsh-test-approval-answerer'\nexport function apply(ctx) { ctx.on('approval/request', async (request) => {\n  const config = JSON.parse(readFileSync(join(process.env.HOME, 'github-handoff-fake.json'), 'utf8'))\n  appendFileSync(config.approvalLog, JSON.stringify({ toolName: request.toolName, reason: request.reason }) + '\\n')\n  if (process.env.HANDOFF_DENY === '1') return 'rejected'\n  const push = request.toolName === 'github_push' && request.reason.includes(config.sha) && request.reason.includes('owner/repo') && request.reason.includes(config.destination)\n  const pr = request.toolName === 'github_create_pull_request' && request.reason.includes(config.sha) && request.reason.includes('Complete PR body')\n  return push || pr ? 'allowed-once' : 'rejected'\n}) }\n`)
+  return log
+}
+
+const ANSWERER_PATCH = '\n- insert:\n    - id: test-approval-answerer\n      name: dsh-test-approval-answerer\n'
 
 async function scenario({ rules, files = {}, settings, extraEnv = {}, wrap, prompts, userPatch = '', setup }) {
   const h = makeHome({ bundles: BUNDLES, files: { 'proj/.git/HEAD': 'ref: refs/heads/main\n', ...files } })
@@ -123,6 +208,100 @@ test('oncall: a read on a listed host runs, a write is refused, an unknown host 
     assert.ok(requests.some((r) => JSON.stringify(r.messages).includes('SSH-OUT-CANARY')), 'the model saw the read output')
     // stderr is what the app copies into dsh.log.
     assert.match(results[0].stderr, /host_diagnostics ran exit=0 host=bastion target=- command="uptime"/)
+  } finally { h.cleanup() }
+})
+
+test('github handoff: both tools are composed and fail closed without an approval answerer', async () => {
+  let bin
+  const { h, results, requests } = await scenario({
+    rules: [
+      { when: 'hold push', reply: { tool: 'github_push', args: handoffPush('/tmp') } },
+      { when: 'hold pr', reply: { tool: 'github_create_pull_request', args: handoffPr() } },
+      { when: (text) => /requires approval, but no approval channel is available/i.test(text), reply: { text: 'HANDOFF-HELD' } },
+    ],
+    setup: (h) => { bin = fakeHandoffPrograms(h.home) },
+    extraEnv: () => ({ PATH: `${bin.dir}:${process.env.PATH}` }),
+    prompts: ['hold push', 'hold pr'],
+  })
+  try {
+    for (const [index, prompt] of ['hold push', 'hold pr'].entries()) {
+      assert.equal(results[index].code, 0, results[index].stderr)
+      assert.match(results[index].stdout, /HANDOFF-HELD/)
+      const request = agentRequestForPrompt(requests, prompt)
+      const tools = request.tools.map((tool) => tool.function.name)
+      assert.ok(tools.includes('github_push'))
+      assert.ok(tools.includes('github_create_pull_request'))
+    }
+    assert.deepEqual(unexpectedHandoffProcesses(bin.log), [], 'only the forge’s known read-only Git probes may run before approval')
+  } finally { h.cleanup() }
+})
+
+test('github handoff: approval allows exact push and PR operations through real DSH', async () => {
+  let bin
+  let root
+  let approvalLog
+  const { h, results, requests } = await scenario({
+    rules: [
+      { when: 'publish branch', reply: () => ({ tool: 'github_push', args: handoffPush(root) }) },
+      { when: (text) => /PUSHED/.test(text), reply: { tool: 'github_create_pull_request', args: handoffPr() } },
+      { when: (text) => /pull\/123/.test(text), reply: { text: 'HANDOFF-DONE' } },
+    ],
+    userPatch: ANSWERER_PATCH,
+    setup: (h) => {
+      root = join(h.home, 'proj')
+      bin = fakeHandoffPrograms(h.home)
+      approvalLog = allowHandoffApprovals(h)
+    },
+    extraEnv: () => ({ PATH: `${bin.dir}:${process.env.PATH}` }),
+    prompts: ['publish branch'],
+  })
+  try {
+    assert.equal(results[0].code, 0, results[0].stderr)
+    assert.match(results[0].stdout, /HANDOFF-DONE/)
+    const calls = readLog(bin.log)
+    const push = calls.find((call) => call.program === 'git' && call.args[0] === '--git-dir')
+    assert.match(push.args[1], /\/dsh-github-handoff-[^/]+$/)
+    // --no-verify is deliberate: a repository-controlled pre-push hook must not
+    // run with the Host's SSH agent.
+    assert.deepEqual(push.args, [
+      '--git-dir', push.args[1],
+      '-c', 'core.hooksPath=/dev/null',
+      '-c', 'credential.helper=',
+      '-c', 'core.sshCommand=ssh -o BatchMode=yes -o ConnectTimeout=10',
+      'push', '--no-verify', HANDOFF_DESTINATION, '--', `${HANDOFF_SHA}:refs/heads/docs/handoff`,
+    ])
+    const pr = calls.find((call) => call.program === 'gh' && call.args[0] === 'pr')
+    assert.deepEqual(pr.args, ['pr', 'create', '--repo', 'github.com/owner/repo', '--base', 'main', '--head', 'docs/handoff', '--title', 'Add handoff', '--body', 'Complete PR body'])
+    assert.ok(requests.some((request) => JSON.stringify(request.messages).includes('Complete PR body')))
+    const approvals = readLog(approvalLog)
+    assert.deepEqual(approvals.map((approval) => approval.toolName), ['github_push', 'github_create_pull_request'])
+    assert.ok(approvals.every((approval) => approval.reason.includes(HANDOFF_SHA)))
+    assert.ok(approvals[0].reason.includes(`Destination: ${HANDOFF_DESTINATION}`))
+    assert.ok(approvals[0].reason.includes(createHash('sha256').update(JSON.stringify(handoffPush(root))).digest('hex')))
+    assert.ok(approvals[1].reason.includes(createHash('sha256').update(JSON.stringify(handoffPr())).digest('hex')))
+    assert.match(approvals[1].reason, /Complete PR body/)
+  } finally { h.cleanup() }
+})
+
+test('github handoff: a rejected approval never executes', async () => {
+  let bin
+  const { h, results } = await scenario({
+    rules: [
+      { when: 'reject push', reply: { tool: 'github_push', args: handoffPush('/tmp') } },
+      { when: (text) => /reject|denied/i.test(text), reply: { text: 'HANDOFF-REJECTED' } },
+    ],
+    userPatch: ANSWERER_PATCH,
+    setup: (h) => {
+      bin = fakeHandoffPrograms(h.home)
+      allowHandoffApprovals(h)
+    },
+    extraEnv: () => ({ PATH: `${bin.dir}:${process.env.PATH}`, HANDOFF_DENY: '1' }),
+    prompts: ['reject push'],
+  })
+  try {
+    assert.equal(results[0].code, 0, results[0].stderr)
+    assert.match(results[0].stdout, /HANDOFF-REJECTED/)
+    assert.deepEqual(unexpectedHandoffProcesses(bin.log), [], 'a rejected approval must stop every handoff git/gh process, not only a bare push token')
   } finally { h.cleanup() }
 })
 
