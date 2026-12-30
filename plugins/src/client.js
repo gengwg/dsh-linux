@@ -123,6 +123,79 @@ window.__ModuleLoader__.load({
         setEnabled(value) { enabled = value !== false },
       }
     }
+    // A new approval card takes keyboard focus once unless another editor or
+    // dialog is active; Ctrl+Shift+A returns to it. dsh answers Enter (allow
+    // once) and Esc (reject) only while the card has focus, and does not focus
+    // a new card itself. This lives in the page rather than the Electron shell
+    // so the official desktop app gets it too. Leaving the card does not
+    // retrigger focus because each element is tracked once, so Enter outside
+    // the card cannot approve. Unlike type-to-focus this has no setting: it
+    // only moves focus once per new approval card.
+    const APPROVAL_SELECTOR = '[data-approval-key]:not([aria-busy="true"]) [data-approval-scroll]'
+    const createApprovalFocusHandler = ({
+      doc = document,
+      Observer = globalThis.MutationObserver,
+      requestFrame = typeof globalThis.requestAnimationFrame === 'function'
+        ? (callback) => globalThis.requestAnimationFrame(callback)
+        : undefined,
+    } = {}) => {
+      const only = (event, code, shift) => event.ctrlKey && event.shiftKey === shift && !event.altKey && !event.metaKey && event.code === code
+      const inDialog = (el) => el instanceof Element && !!el.closest('[role=dialog],[role=menu],[role=listbox]')
+      const typing = (el) => el instanceof Element && (el.isContentEditable || !!el.closest('input,textarea,select,[role=combobox],[role=textbox],[role=searchbox]'))
+      const findApproval = () => typeof doc.querySelector === 'function' ? doc.querySelector(APPROVAL_SELECTOR) : null
+      const focusApproval = (target) => {
+        target.scrollIntoView({ block: 'nearest' })
+        target.focus()
+      }
+      const focusedApprovals = new WeakSet()
+      const focusNewApproval = () => {
+        const target = findApproval()
+        if (!target || focusedApprovals.has(target)) return
+        focusedApprovals.add(target)
+        const active = doc.activeElement
+        if (inDialog(active) || (typing(active) && active.getClientRects().length)) return
+        focusApproval(target)
+      }
+      let disposed = false
+      let scheduled = false
+      // Streaming updates mutate the conversation many times per second; one
+      // scan per frame is enough to notice a new approval card.
+      const scheduleNewApproval = () => {
+        if (disposed || scheduled) return
+        scheduled = true
+        const run = () => {
+          scheduled = false
+          if (!disposed) focusNewApproval()
+        }
+        if (requestFrame !== undefined) requestFrame(run)
+        else run()
+      }
+      let observer
+      if (typeof Observer === 'function') {
+        observer = new Observer(scheduleNewApproval)
+        const root = doc.body ?? doc.documentElement
+        if (root) observer.observe(root, { childList: true, subtree: true })
+      }
+      focusNewApproval()
+      const handle = (event) => {
+        if (!only(event, 'KeyA', true)) return
+        if (inDialog(event.target)) return
+        const target = findApproval()
+        if (!target) return
+        event.preventDefault()
+        event.stopPropagation()
+        if (event.repeat) return
+        focusApproval(target)
+      }
+      return {
+        handle,
+        focusNewApproval,
+        dispose() {
+          disposed = true
+          observer?.disconnect()
+        },
+      }
+    }
     function createSessionAllowApi() {
       return {
         async remember(sessionId, toolName, reason, callId, decision) {
@@ -1728,11 +1801,13 @@ window.__ModuleLoader__.load({
         const sessionAllow = createSessionAllowApi()
         const readSource = createDocumentSourceReader(ctx.remote)
         const typeToFocus = createTypeToFocusHandler()
+        const approvalFocus = createApprovalFocusHandler()
         // Fail closed until the host reports the saved setting; the shell's
         // window.__dshLinuxTypeToFocus still overrides this while it is set.
         typeToFocus.setEnabled(false)
         let typeToFocusDisposed = false
         window.addEventListener?.('keydown', typeToFocus.handle, true)
+        window.addEventListener?.('keydown', approvalFocus.handle, true)
         void Promise.resolve()
           .then(() => fetchDsh(TYPE_TO_FOCUS_SETTINGS_PATH))
           .then((response) => (response?.ok ? response.json() : null))
@@ -1884,6 +1959,8 @@ window.__ModuleLoader__.load({
           disposed = true
           typeToFocusDisposed = true
           window.removeEventListener?.('keydown', typeToFocus.handle, true)
+          window.removeEventListener?.('keydown', approvalFocus.handle, true)
+          approvalFocus.dispose()
           messageActions.remove()
           modelFavoritesStyle.remove()
           modelFavorites.dispose()
@@ -1949,6 +2026,8 @@ window.__ModuleLoader__.load({
       _rememberDescriptionKey: rememberDescriptionKey,
       _createTypeToFocusHandler: createTypeToFocusHandler,
       _TYPE_TO_FOCUS_SETTINGS_PATH: TYPE_TO_FOCUS_SETTINGS_PATH,
+      _createApprovalFocusHandler: createApprovalFocusHandler,
+      _APPROVAL_SELECTOR: APPROVAL_SELECTOR,
     }
   },
 })
