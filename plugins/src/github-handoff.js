@@ -89,6 +89,7 @@ export function pushArgv(args, { gitDir, destination }) {
     '-c', 'core.hooksPath=/dev/null',
     '-c', 'credential.helper=',
     '-c', 'core.sshCommand=ssh -o BatchMode=yes -o ConnectTimeout=10',
+    // Never execute repository-controlled pre-push code with Host credentials.
     'push', '--no-verify', destination, '--', `${args.commit}:refs/heads/${args.branch}`,
   ]
 }
@@ -262,7 +263,8 @@ function approvalReason(tool, args) {
   if (tool === PUSH) {
     return `Push with the Host's SSH agent. Repository: ${args.repository}\nWorktree: ${args.cwd}\nBranch: ${args.branch}\nCommit: ${args.commit}\nRequest SHA-256: ${digest}`
   }
-  return `Create a GitHub pull request with the Host's gh login. Repository: ${args.repository}\nBase: ${args.base}\nHead: ${args.head} at ${args.commit}\nTitle:\n${args.title}\nBody:\n${args.body}\nRequest SHA-256: ${digest}`
+  const shownBody = args.body.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, (char) => char === '\r' ? '\\r' : `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`)
+  return `Create a GitHub pull request with the Host's gh login. Repository: ${args.repository}\nBase: ${args.base}\nHead: ${args.head} at ${args.commit}\nTitle:\n${args.title}\nBody:\n${shownBody}\nRequest SHA-256: ${digest}`
 }
 
 function target(args) {
