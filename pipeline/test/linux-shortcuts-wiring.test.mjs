@@ -24,7 +24,8 @@ test('development and upgrade installs apply the Linux shortcut patch before E2E
 test('page-keys no longer handles keys owned by the shortcut service', () => {
   const pageKeys = readFileSync(join(repo, 'shell/src/page-keys.js'), 'utf8')
   assert.doesNotMatch(pageKeys, /button\('New session'/)
-  assert.match(pageKeys, /only\(event, 'KeyA', true\)/)
+  assert.match(pageKeys, /only\(event, 'KeyB', false\)/)
+  assert.doesNotMatch(pageKeys, /only\(event, 'KeyA', true\)/, 'approval focus lives in the shared client bundle')
   const readme = readFileSync(join(repo, 'README.md'), 'utf8')
   assert.match(readme, /appear in Settings > Keyboard shortcuts/)
   assert.match(readme, /removed when upstream declares these Linux Web defaults itself/)
