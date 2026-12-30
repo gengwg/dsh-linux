@@ -39,10 +39,12 @@ copy/paste, not the credential boundary or the user's review of the action.
 
 Add `dsh-linux-plugins/github-handoff`, mounted by the default bundle.
 
-- `github_push({ cwd, repository, branch, commit })` accepts an absolute
-  worktree root, `owner/repo`, a non-default local branch and a full SHA. It
-  verifies the canonical worktree, current branch, HEAD, exactly one effective
-  GitHub SSH push URL and the live default branch. Fixed SSH, hook and credential
+- `github_push({ cwd, repository, branch, commit, destination })` accepts an
+  absolute worktree root, `owner/repo`, a non-default local branch, a full SHA,
+  and the exact effective push URL from `git remote get-url --push --all origin`.
+  It verifies the canonical worktree, current branch, HEAD, that URL as exactly
+  one credential-free GitHub SSH push URL for the repository, and the live
+  default branch. Fixed SSH, hook and credential
   configuration prevents repository-controlled helpers from running. A temporary
   Git directory shares only the object store and excludes repository/global/
   system configuration, so a post-approval config race cannot redirect the push.
@@ -58,10 +60,13 @@ Add `dsh-linux-plugins/github-handoff`, mounted by the default bundle.
   checks fail before the mutating command. A nonzero exit or failed readback
   reports an unknown outcome rather than suggesting a blind retry.
 - The `tools/pre-execute` hook always asks. Its reason includes a SHA-256 of the
-  complete request and the full title/body. Bodies over 6000 characters are
-  refused rather than hiding content from review. Both tools are excluded from
-  remembered session approvals and the remember checkbox. Full access and
-  delegated agents, which cannot prompt, get an explanatory refusal.
+  complete request, the validated push destination and the full title/body.
+  Control characters and Unicode format characters are escaped for display while
+  the digest stays over the raw values. Bodies over 6000 characters are refused
+  rather than hiding content from review. Both tools are excluded from remembered
+  session approvals and the remember checkbox. Full access, delegated agents,
+  and calls whose agent session or approval policy is unavailable get an
+  explanatory refusal.
 - `settings.json` may set `github.sshAuthSock` for a nonstandard agent socket;
   otherwise the Host environment is inherited. The custom path must be an
   existing socket owned by the current user. Child processes use an explicit

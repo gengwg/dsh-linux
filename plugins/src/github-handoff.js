@@ -24,6 +24,16 @@ const PR = 'github_create_pull_request'
 const REPOSITORY = /^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9_.-]{1,100}$/
 const COMMIT = /^[0-9a-f]{40}$/i
 const CONTROL = /[\u0000-\u001f\u007f]/
+// Approval text escapes control characters, line separators and Unicode
+// format characters so the card cannot render differently from what runs.
+// The request digest still covers the raw arguments.
+const UNSAFE_DISPLAY = /[\u0000-\u0008\u000b-\u001f\u007f\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g
+
+function shown(value) {
+  return value.replace(UNSAFE_DISPLAY, (char) => char === '\r'
+    ? '\\r'
+    : `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`)
+}
 
 function exactArguments(args, keys) {
   if (!args || typeof args !== 'object' || Array.isArray(args)) throw new Error('arguments must be an object')
@@ -52,9 +62,14 @@ function commit(value) {
 }
 
 export function validatePush(args) {
-  exactArguments(args, ['cwd', 'repository', 'branch', 'commit'])
+  exactArguments(args, ['cwd', 'repository', 'branch', 'commit', 'destination'])
   if (typeof args.cwd !== 'string' || !isAbsolute(args.cwd) || args.cwd.includes('\0')) throw new Error('cwd must be an absolute worktree root')
-  return { cwd: args.cwd, repository: repository(args.repository), branch: branch(args.branch), commit: commit(args.commit) }
+  const repo = repository(args.repository)
+  if (typeof args.destination !== 'string' || args.destination !== args.destination.trim()
+    || githubOriginRepository(args.destination) !== repo) {
+    throw new Error('destination must be the exact credential-free GitHub SSH push URL for repository')
+  }
+  return { cwd: args.cwd, repository: repo, branch: branch(args.branch), commit: commit(args.commit), destination: args.destination }
 }
 
 export function validatePullRequest(args) {
@@ -204,7 +219,9 @@ export async function executePush(args, config) {
   const head = await checked('git', ['-C', cwd, 'rev-parse', '--verify', 'HEAD'], config, 'git commit check')
   if (head.toLowerCase() !== input.commit) throw new Error('current HEAD does not match the approved commit')
   const origins = (await checked('git', ['-C', cwd, 'remote', 'get-url', '--push', '--all', 'origin'], config, 'git origin check')).split('\n').filter(Boolean)
-  if (origins.length !== 1 || githubOriginRepository(origins[0]) !== input.repository) throw new Error('origin push URL does not match exactly one approved GitHub SSH repository')
+  if (origins.length !== 1 || origins[0] !== input.destination || githubOriginRepository(origins[0]) !== input.repository) {
+    throw new Error('origin push URL does not match the approved destination for exactly one GitHub SSH repository')
+  }
   const commonDir = canonical(await checked('git', ['-C', cwd, 'rev-parse', '--path-format=absolute', '--git-common-dir'], config, 'git common directory check'), 'git common directory')
   const objectFormat = await checked('git', ['-C', cwd, 'rev-parse', '--show-object-format'], config, 'git object format check')
   if (!['sha1', 'sha256'].includes(objectFormat)) throw new Error(`unsupported Git object format ${objectFormat}`)
@@ -213,7 +230,7 @@ export async function executePush(args, config) {
   const gitDir = frozenGitDir(commonDir, objectFormat)
   let result
   try {
-    result = await run('git', pushArgv(input, { gitDir, destination: origins[0] }), options(config))
+    result = await run('git', pushArgv(input, { gitDir, destination: input.destination }), options(config))
   } finally {
     rmSync(gitDir, { recursive: true, force: true })
   }
@@ -261,14 +278,19 @@ export async function executePullRequest(args, config) {
 function approvalReason(tool, args) {
   const digest = createHash('sha256').update(JSON.stringify(args)).digest('hex')
   if (tool === PUSH) {
-    return `Push with the Host's SSH agent. Repository: ${args.repository}\nWorktree: ${args.cwd}\nBranch: ${args.branch}\nCommit: ${args.commit}\nRequest SHA-256: ${digest}`
+    return `Push with the Host's SSH agent. Destination: ${args.destination}\nRepository: ${args.repository}\nWorktree: ${shown(args.cwd)}\nBranch: ${args.branch}\nCommit: ${args.commit}\nRequest SHA-256: ${digest}`
   }
-  const shownBody = args.body.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, (char) => char === '\r' ? '\\r' : `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`)
-  return `Create a GitHub pull request with the Host's gh login. Repository: ${args.repository}\nBase: ${args.base}\nHead: ${args.head} at ${args.commit}\nTitle:\n${args.title}\nBody:\n${shownBody}\nRequest SHA-256: ${digest}`
+  return `Create a GitHub pull request with the Host's gh login. Repository: ${args.repository}\nBase: ${args.base}\nHead: ${args.head} at ${args.commit}\nTitle:\n${shown(args.title)}\nBody:\n${shown(args.body)}\nRequest SHA-256: ${digest}`
 }
 
 function target(args) {
   return `repository=${String(args?.repository)} branch=${String(args?.branch ?? args?.head)} commit=${String(args?.commit)}`
+}
+
+function approvalPolicy(ctx, exec) {
+  const session = exec.agent?.session
+  if (session === undefined || typeof ctx.approval?.effectivePolicy !== 'function') return undefined
+  try { return ctx.approval.effectivePolicy(session) } catch { return undefined }
 }
 
 const RESULT_FIELDS = {
@@ -287,6 +309,7 @@ export function apply(ctx, supplied) {
     parameters: {
       cwd: { type: 'string', required: true, description: 'Absolute repository or linked-worktree root.' },
       repository: { type: 'string', required: true, description: 'GitHub owner/repo; must match the only effective origin push URL.' },
+      destination: { type: 'string', required: true, description: 'Exact effective push URL from `git remote get-url --push --all origin`; must be the one credential-free GitHub SSH URL for repository and is shown in the approval.' },
       branch: { type: 'string', required: true, description: 'Current non-default local branch; the approved SHA is pushed to this origin branch without force.' },
       commit: { type: 'string', required: true, description: 'Full current HEAD SHA; this exact commit is pushed and verified remotely.' },
     },
@@ -332,9 +355,12 @@ export function apply(ctx, supplied) {
       log('refused', exec.arguments)
       return { kind: 'deny', reason: `GitHub handoff input refused: ${error.message}` }
     }
-    if (exec.agent && ctx.approval?.effectivePolicy?.(exec.agent.session) === 'never') {
+    const policy = approvalPolicy(ctx, exec)
+    if (policy !== 'ask') {
       log('approval-unavailable', exec.arguments)
-      return { kind: 'deny', reason: `${exec.name} changes GitHub and needs approval, but approval prompts are off for this agent. Use the main agent in a preset that asks, such as Workspace Write; it was refused automatically and the user was not asked.` }
+      return { kind: 'deny', reason: policy === 'never'
+        ? `${exec.name} changes GitHub and needs fresh approval, but approval prompts are off for this agent. Use the main agent in a preset that asks, such as Workspace Write; it was refused automatically and the user was not asked.`
+        : `${exec.name} changes GitHub and needs fresh approval, but the approval policy for this call is unavailable. It was refused automatically and no approval was requested.` }
     }
     log('asked', exec.arguments)
     return { kind: 'ask', reason: approvalReason(exec.name, exec.arguments) }

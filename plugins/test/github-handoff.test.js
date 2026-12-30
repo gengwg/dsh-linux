@@ -14,7 +14,10 @@ import settings from '../src/settings.cjs'
 
 const SHA = '0123456789abcdef0123456789abcdef01234567'
 const OTHER_SHA = 'fedcba9876543210fedcba9876543210fedcba98'
-const pushArgs = (cwd = '/tmp/work') => ({ cwd, repository: 'owner/repo', branch: 'docs/handoff', commit: SHA })
+const pushArgs = (cwd = '/tmp/work') => ({
+  cwd, repository: 'owner/repo', branch: 'docs/handoff', commit: SHA,
+  destination: 'git@github.com:owner/repo.git',
+})
 const prArgs = () => ({ repository: 'owner/repo', base: 'main', head: 'docs/handoff', commit: SHA, title: 'Add handoff', body: 'First line\n\nLast line' })
 const config = (env) => ({ ...Config({}), env, timeoutMs: 5000, maxChars: 2000 })
 
@@ -119,9 +122,16 @@ test('push input rejects options, refspecs, default branches and unexpected fiel
   for (const branch of ['main', 'master', '-f', 'HEAD:main', ':main', 'docs//x', 'docs/../x', 'docs/@{x}', 'docs/x.lock', 'docs x', '']) {
     assert.throws(() => validatePush(pushArgs().branch ? { ...pushArgs(), branch } : {}), /branch/, branch)
   }
-  for (const [key, value] of [['repository', 'owner/repo/extra'], ['repository', 'https://github.com/owner/repo'], ['commit', 'HEAD'], ['commit', 'x'.repeat(40)], ['cwd', 'relative/path']]) {
+  for (const [key, value] of [
+    ['repository', 'owner/repo/extra'], ['repository', 'https://github.com/owner/repo'],
+    ['commit', 'HEAD'], ['commit', 'x'.repeat(40)], ['cwd', 'relative/path'],
+    ['destination', 'https://github.com/owner/repo.git'], ['destination', 'git@github.com:other/repo.git'],
+    ['destination', 'git@github.com:owner/repo.git '], ['destination', ''],
+  ]) {
     assert.throws(() => validatePush({ ...pushArgs(), [key]: value }), new RegExp(key), `${key}=${value}`)
   }
+  const { destination, ...withoutDestination } = pushArgs()
+  assert.throws(() => validatePush(withoutDestination), /destination/)
   assert.throws(() => validatePush({ ...pushArgs(), force: true }), /unexpected/)
   assert.throws(() => validatePush({ ...pushArgs(), remote: 'upstream' }), /unexpected/)
 })
@@ -222,6 +232,8 @@ test('stale or redirected repository state never reaches push', async () => {
     { FAKE_BRANCH: 'docs/other' },
     { FAKE_COMMIT: OTHER_SHA },
     { FAKE_ORIGIN: 'git@github.com:other/repo.git' },
+    { FAKE_ORIGIN: 'git@github.com:owner/repo' },
+    { FAKE_ORIGIN: 'ssh://git@github.com/owner/repo.git' },
     { FAKE_ORIGIN: 'https://github.com/owner/repo.git' },
     { FAKE_ORIGIN: 'git@github.com:owner/repo.git\ngit@github.com:owner/other.git' },
     { FAKE_DEFAULT: 'docs/handoff' },
@@ -365,28 +377,39 @@ test('every handoff call asks with a distinct bounded request hash and preview',
     const ctx = {
       tools: { register: (tool) => tools.push(tool) },
       on: (event, fn) => { assert.equal(event, 'tools/pre-execute'); hook = fn },
+      approval: { effectivePolicy: () => 'ask' },
     }
     await apply(ctx, config(fakeGit(f)))
     assert.equal(tools.length, 2)
-    const push = await hook({ name: 'github_push', arguments: pushArgs(f.root) }, () => 'next')
+    const ask = (name, args) => hook({ name, arguments: args, agent: { session: {} } }, () => 'next')
+    const push = await ask('github_push', pushArgs(f.root))
     assert.equal(push.kind, 'ask')
-    for (const part of ['owner/repo', 'docs/handoff', SHA, 'SHA-256']) assert.ok(push.reason.includes(part), part)
-    const first = await hook({ name: 'github_create_pull_request', arguments: prArgs() }, () => 'next')
-    const changed = await hook({ name: 'github_create_pull_request', arguments: { ...prArgs(), body: 'changed' } }, () => 'next')
+    for (const part of ['owner/repo', 'docs/handoff', SHA, 'SHA-256', 'Destination: git@github.com:owner/repo.git']) {
+      assert.ok(push.reason.includes(part), part)
+    }
+    assert.ok(push.reason.includes(createHash('sha256').update(JSON.stringify(pushArgs(f.root))).digest('hex')))
+    const otherDestination = await ask('github_push', { ...pushArgs(f.root), destination: 'ssh://git@github.com/owner/repo.git' })
+    assert.equal(otherDestination.kind, 'ask')
+    assert.notEqual(push.reason, otherDestination.reason)
+    const first = await ask('github_create_pull_request', prArgs())
+    const changed = await ask('github_create_pull_request', { ...prArgs(), body: 'changed' })
     assert.equal(first.kind, 'ask')
     assert.match(first.reason, /Add handoff/)
     assert.match(first.reason, /First line\n\nLast line/)
     assert.ok(first.reason.includes(createHash('sha256').update(JSON.stringify(prArgs())).digest('hex')))
-    const controlArgs = { ...prArgs(), body: 'before\u001b[2J\r\nafter' }
-    const control = await hook({ name: 'github_create_pull_request', arguments: controlArgs }, () => 'next')
+    const controlArgs = { ...prArgs(), title: 'Add \u202ehandoff\u200b', body: 'before\u001b[2J\r\nafter' }
+    const control = await ask('github_create_pull_request', controlArgs)
     assert.equal(control.kind, 'ask')
     assert.doesNotMatch(control.reason, /\u001b/)
     assert.doesNotMatch(control.reason, /\r/)
+    assert.doesNotMatch(control.reason, /[\u200b\u202e]/)
     assert.match(control.reason, /\\u001b/)
     assert.match(control.reason, /\\r/)
+    assert.match(control.reason, /\\u202e/)
+    assert.match(control.reason, /\\u200b/)
     assert.ok(control.reason.includes(createHash('sha256').update(JSON.stringify(controlArgs)).digest('hex')))
     assert.notEqual(first.reason, changed.reason)
-    const long = await hook({ name: 'github_create_pull_request', arguments: { ...prArgs(), body: `start-${'x'.repeat(6000)}-end` } }, () => 'next')
+    const long = await ask('github_create_pull_request', { ...prArgs(), body: `start-${'x'.repeat(6000)}-end` })
     assert.equal(long.kind, 'deny')
     assert.equal(await hook({ name: 'bash', arguments: {} }, () => 'next'), 'next')
   } finally { f.cleanup() }
@@ -405,6 +428,28 @@ test('approval-off sessions get an explanatory refusal, not a silent write', asy
     const verdict = await hook({ name: 'github_push', arguments: pushArgs(f.root), agent: { session: {} } }, () => 'next')
     assert.equal(verdict.kind, 'deny')
     assert.match(verdict.reason, /approval prompts are off/)
+    assert.deepEqual(calls(f, 'git').filter((call) => call.args.includes('push')), [])
+  } finally { f.cleanup() }
+})
+
+test('missing agent, approval service or policy fails closed with a refusal', async () => {
+  const f = fixture()
+  try {
+    const env = fakeGit(f)
+    const cases = [
+      { label: 'no agent', approval: { effectivePolicy: () => 'ask' }, agent: undefined },
+      { label: 'no approval service', approval: undefined, agent: { session: {} } },
+      { label: 'policy throws', approval: { effectivePolicy: () => { throw new Error('gone') } }, agent: { session: {} } },
+      { label: 'unknown policy', approval: { effectivePolicy: () => undefined }, agent: { session: {} } },
+    ]
+    for (const { label, approval, agent } of cases) {
+      let hook
+      const ctx = { tools: { register: () => {} }, on: (_event, fn) => { hook = fn }, ...(approval ? { approval } : {}) }
+      await apply(ctx, config(env))
+      const verdict = await hook({ name: 'github_push', arguments: pushArgs(f.root), ...(agent ? { agent } : {}) }, () => 'next')
+      assert.equal(verdict.kind, 'deny', label)
+      assert.match(verdict.reason, /approval policy for this call is unavailable/, label)
+    }
     assert.deepEqual(calls(f, 'git').filter((call) => call.args.includes('push')), [])
   } finally { f.cleanup() }
 })
