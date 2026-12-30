@@ -6,9 +6,10 @@ import vm from 'node:vm'
 const APPROVAL_SELECTOR = '[data-approval-key]:not([aria-busy="true"]) [data-approval-scroll]'
 
 class FakeElement {
-  constructor({ visible = true, input = false, dialog = false, contentEditable = false } = {}) {
+  constructor({ visible = true, input = false, widget = false, dialog = false, contentEditable = false } = {}) {
     this.visible = visible
     this.input = input
+    this.widget = widget
     this.dialog = dialog
     this.isContentEditable = contentEditable
     this.focused = false
@@ -17,6 +18,7 @@ class FakeElement {
   closest(selector) {
     if (this.dialog && selector.includes('[role=dialog]')) return this
     if (this.input && selector.includes('input')) return this
+    if (this.widget && selector.includes('[role=combobox]')) return this
     return null
   }
   getClientRects() { return this.visible ? [{}] : [] }
@@ -101,7 +103,7 @@ test('a new approval takes focus once and a later approval takes it too', async 
 
 test('approval focus stays out of another editor or an open dialog', async () => {
   const module = await loadClient()
-  for (const active of [{ input: true }, { dialog: true }]) {
+  for (const active of [{ input: true }, { widget: true }, { dialog: true }]) {
     const doc = fakeDocument()
     const current = new FakeElement(active)
     current.ownerDocument = doc
@@ -155,4 +157,21 @@ test('disposing the handler disconnects its observer', async () => {
   assert.equal(observer.created[0].options.subtree, true)
   handler.dispose()
   assert.equal(observer.created[0].disconnected, true)
+})
+
+test('DOM mutations schedule one approval scan per frame', async () => {
+  const module = await loadClient()
+  const doc = fakeDocument()
+  const observer = fakeObserver()
+  const frames = []
+  const handler = module._createApprovalFocusHandler({ doc, Observer: observer.Observer, requestFrame: (callback) => frames.push(callback) })
+  const approval = new FakeElement()
+  approval.ownerDocument = doc
+  doc.approvals = [approval]
+  observer.created[0].trigger()
+  observer.created[0].trigger()
+  assert.equal(frames.length, 1, 'mutations in one frame coalesce into one scan')
+  assert.equal(approval.focused, false, 'the scan waits for the frame')
+  frames[0]()
+  assert.equal(approval.focused, true)
 })
