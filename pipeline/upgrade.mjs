@@ -385,8 +385,6 @@ if (!opt['only-compat']) {
   const needsShell = !opt['skip-app'] || opt.build
   if (needsShell) {
     check('desktop shell packages', () => provideShellDeps(join(repo, 'shell'), join(work, 'shell'), { npm, node: (args, o) => sh(process.execPath, args, o) }))
-  } else if (existsSync(join(repo, 'shell/node_modules'))) {
-    symlinkSync(join(repo, 'shell/node_modules'), join(work, 'shell/node_modules'))
   }
   const suites = e2eSuites(work)
   const e2e = (files) => e2eCheck(nodeTest, files)
