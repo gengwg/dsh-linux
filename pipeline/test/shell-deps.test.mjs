@@ -78,6 +78,8 @@ test('a failed install, or one that still does not match, fails the check and sa
   assert.deepEqual(provideShellDeps(a.checkout, a.scratch, { npm: () => ({ status: 1, stderr: 'npm error code E503' }), node: never('node') }), { ok: false, detail: 'npm ci in shell/ failed: npm error code E503' })
   const quiet = provideShellDeps(a.checkout, a.scratch, { npm: () => ({ status: 1, stderr: '', stdout: 'only here' }), node: never('node') })
   assert.match(quiet.detail, /only here/)
+  const long = provideShellDeps(a.checkout, a.scratch, { npm: () => ({ status: 1, stderr: `npm error code ERESOLVE\n${'detail '.repeat(200)}` }), node: never('node') })
+  assert.match(long.detail, /ERESOLVE/)
   const r = provideShellDeps(a.checkout, a.scratch, { npm: () => ({ status: 0 }), node: never('node') })
   assert.equal(r.ok, false)
   assert.match(r.detail, /still differ.*electron/)

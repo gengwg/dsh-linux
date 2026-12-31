@@ -24,7 +24,7 @@ export function provideShellDeps(checkout, scratch, { npm, node }) {
     symlinkSync(join(checkout, 'node_modules'), join(scratch, 'node_modules'))
     return { ok: true, detail: 'the checkout matches the lockfile' }
   }
-  const failure = (what, r) => ({ ok: false, detail: `${what} failed: ${(r.stderr || r.stdout || r.error?.message || `exit ${r.status}`).slice(-400)}` })
+  const failure = (what, r) => ({ ok: false, detail: `${what} failed: ${(r.stderr || r.stdout || r.error?.message || `exit ${r.status}`).slice(0, 400)}` })
   const install = npm(['ci', '--no-audit', '--no-fund', '--loglevel=error'], { cwd: scratch })
   if (install.status !== 0) return failure('npm ci in shell/', install)
   const left = staleShellDeps(scratch)
