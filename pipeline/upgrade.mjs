@@ -167,6 +167,10 @@ cpSync(repo, work, { recursive: true, filter: (src) => !skip.has(src.split('/').
 symlinkSync(join(repo, 'vendor'), join(work, 'vendor'))
 const runtimePkg = readJson(join(work, 'runtime/package.json'))
 runtimePkg.dependencies['@deepseek-ai/dsh'] = candidate
+// npm rejects a prerelease such as 0.4.1-alpha.1 for a peer range that does not
+// name 0.4.1, then fails or installs a second dsh. The plugin's engines.dsh,
+// checked below with prereleases included, decides whether it is supported.
+runtimePkg.overrides = { ...runtimePkg.overrides, 'dsh-noca': { '@deepseek-ai/dsh-tools': candidate } }
 writeFileSync(join(work, 'runtime/package.json'), `${JSON.stringify(runtimePkg, null, 2)}\n`)
 const bundlePkg = readJson(join(work, 'bundle/package.json'))
 const bundleDshPackages = ['@deepseek-ai/dsh-subagent-acp', '@deepseek-ai/dsh-browser-use', '@deepseek-ai/dsh-experimental-browser-use-playwright-mcp']

@@ -37,3 +37,12 @@ test('a compat run for the pinned release keeps upstream pins and drops only loc
   } }
   assert.deepEqual(Object.keys(dropFollowed(lock, { follow: false }).packages), ['', 'node_modules/@deepseek-ai/cordis', 'node_modules/@earendil-works/pi-ai', 'node_modules/zod'])
 })
+
+test('the dsh-noca entry is dropped so npm applies the candidate override to its peer', () => {
+  const lock = { packages: {
+    '': { name: 'runtime' },
+    'node_modules/dsh-noca': { version: '0.1.3', peerDependencies: { '@deepseek-ai/dsh-tools': '<0.5.0' } },
+    'node_modules/zod': { version: '4.1.0' },
+  } }
+  assert.deepEqual(Object.keys(dropFollowed(lock).packages), ['', 'node_modules/zod'])
+})
