@@ -20,6 +20,7 @@ import { dropFollowed } from './lock.mjs'
 import { e2eCheck, e2eSuites } from './e2e-suites.mjs'
 import { curatedSource, generatePluginIndex } from './plugin-index.mjs'
 import { auditSignatures } from './registry-retry.mjs'
+import { provideShellDeps } from './shell-deps.mjs'
 import { COPY_SKIP } from './copy-skip.mjs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -164,7 +165,6 @@ report.workDir = work
 const skip = new Set(COPY_SKIP)
 cpSync(repo, work, { recursive: true, filter: (src) => !skip.has(src.split('/').pop()) || src === repo })
 symlinkSync(join(repo, 'vendor'), join(work, 'vendor'))
-if (existsSync(join(repo, 'shell/node_modules'))) symlinkSync(join(repo, 'shell/node_modules'), join(work, 'shell/node_modules'))
 const runtimePkg = readJson(join(work, 'runtime/package.json'))
 runtimePkg.dependencies['@deepseek-ai/dsh'] = candidate
 writeFileSync(join(work, 'runtime/package.json'), `${JSON.stringify(runtimePkg, null, 2)}\n`)
@@ -382,6 +382,10 @@ if (pluginIndex) {
 }
 
 if (!opt['only-compat']) {
+  const needsShell = !opt['skip-app'] || opt.build
+  if (needsShell) {
+    check('desktop shell packages', () => provideShellDeps(join(repo, 'shell'), join(work, 'shell'), { npm, node: (args, o) => sh(process.execPath, args, o) }))
+  }
   const suites = e2eSuites(work)
   const e2e = (files) => e2eCheck(nodeTest, files)
   check('end-to-end: headless (context, memory, connectors, sandbox, keyring)', () => e2e(suites.headless))
